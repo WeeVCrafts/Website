@@ -3,9 +3,14 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/wecratfs/commerce/internal/adapters/shiprocket"
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/ports"
 )
@@ -59,6 +64,9 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7543 || quote.TransitDays != 2 {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
+	if len(quote.Shipments) != 1 || quote.Shipments[0].VariantID != fixture.variantID || quote.Shipments[0].ShippingCents != 6543 || quote.Shipments[0].TransitDays != 2 {
+		t.Fatalf("seller quote did not match checkout: %+v", quote.Shipments)
+	}
 	for route, cached := range repo.delivery.cache {
 		cached.expires = time.Now().Add(-time.Second)
 		repo.delivery.cache[route] = cached
@@ -87,6 +95,99 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM order_delivery_decisions WHERE order_id=$1`, order.ID)
 	})
+}
+
+func TestCheckoutQuotesMatchParcelGrouping(t *testing.T) {
+	pool := openIntegrationPool(t)
+	ctx := t.Context()
+	first := newCommerceFixture(t, pool, 3, 5)
+	sameMaker := newCommerceFixture(t, pool, 0, 5)
+	otherMaker := newCommerceFixture(t, pool, 0, 5)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE products SET seller_id=(SELECT seller_id FROM products WHERE id=$1) WHERE id=$2`, first.productID, sameMaker.productID)
+	for i, product := range []commerceFixture{first, sameMaker, otherMaker} {
+		weight := []int{500, 250, 250}[i]
+		exec(`UPDATE product_variants SET shipping_weight_g=$2,shipping_length_cm=15,shipping_width_cm=12,shipping_height_cm=9 WHERE id=$1`, product.variantID, weight)
+	}
+	for i, owner := range []commerceFixture{first, otherMaker} {
+		pin := []string{"110030", "500079"}[i]
+		exec(`INSERT INTO marketplace_shipping_profiles (seller_id,pickup_location,postal_code,verified)
+			SELECT id,'Fixture Pickup',$2,true FROM sellers WHERE owner_user_id=$1`, owner.ownerID, pin)
+		t.Cleanup(func() {
+			_, _ = pool.Exec(context.Background(), `DELETE FROM marketplace_shipping_profiles WHERE seller_id IN (SELECT id FROM sellers WHERE owner_user_id=$1)`, owner.ownerID)
+		})
+	}
+	exec(`UPDATE cart_items SET quantity=2 WHERE cart_id=$1`, first.cartIDs[0])
+	exec(`INSERT INTO cart_items (cart_id, variant_id, quantity) VALUES ($1,$2,1),($3,$4,1)`,
+		first.cartIDs[1], sameMaker.variantID, first.cartIDs[2], otherMaker.variantID)
+
+	type route struct{ pickup, destination, weight, height string }
+	rates := map[route]string{
+		{"110030", "411001", "0.500", "9"}:  "60.01",
+		{"110030", "411001", "1.000", "18"}: "80.01",
+		{"110030", "411001", "0.750", "18"}: "70.01",
+		{"500079", "411001", "0.250", "9"}:  "55.25",
+		{"110030", "400001", "1.000", "18"}: "95.01",
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/external/auth/login":
+			fmt.Fprint(w, `{"token":"fixture"}`)
+		case "GET /v1/external/courier/serviceability/":
+			q := r.URL.Query()
+			rate := rates[route{q.Get("pickup_postcode"), q.Get("delivery_postcode"), q.Get("weight"), q.Get("height")}]
+			if rate == "" || q.Get("cod") != "0" || q.Get("length") != "15" || q.Get("breadth") != "12" {
+				t.Errorf("unexpected carrier route: %s", r.URL)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			fmt.Fprintf(w, `{"data":{"available_courier_companies":[{"courier_company_id":1,"courier_name":"Fixture","rate":%s,"estimated_delivery_days":3}]}}`, rate)
+		default:
+			t.Errorf("unexpected carrier request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	gateway := shiprocket.New(server.URL, "fixture@example.invalid", "fixture")
+	repo := NewCommerceRepository(pool)
+	repo.ConfigureCheckoutDelivery(gateway, nil, "live")
+	var slug string
+	if err := pool.QueryRow(ctx, `SELECT slug FROM products WHERE id=$1`, first.productID).Scan(&slug); err != nil {
+		t.Fatal(err)
+	}
+	product, err := NewProductDeliveryRepository(pool, gateway, nil).ProductDelivery(ctx, slug, first.variantID, 1, "411001")
+	if err != nil || product.RateCents != 6001 {
+		t.Fatalf("single item estimate=%+v err=%v", product, err)
+	}
+	for _, tc := range []struct {
+		name    string
+		cart    int
+		pin     string
+		charges []int64
+	}{
+		{"two units of the same product", 0, "411001", []int64{8001}},
+		{"two products from the same maker", 1, "411001", []int64{7001}},
+		{"two products from different makers", 2, "411001", []int64{6001, 5525}},
+		{"new delivery PIN", 0, "400001", []int64{9501}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			quote, err := repo.QuoteOrderForDelivery(ctx, first.userIDs[tc.cart], first.cartIDs[tc.cart], "", tc.pin)
+			var charges []int64
+			var total int64
+			for _, shipment := range quote.Shipments {
+				charges = append(charges, shipment.ShippingCents)
+				total += shipment.ShippingCents
+			}
+			if err != nil || !slices.Equal(charges, tc.charges) || quote.ShippingCents != total || quote.TotalCents != 2000+total {
+				t.Fatalf("quote=%+v err=%v, expected shipment charges=%v", quote, err, tc.charges)
+			}
+		})
+	}
 }
 
 func (p *checkoutProvider) DeliveryAvailable(_ context.Context, origin, destination string, parcel ports.Parcel) (bool, error) {

@@ -21,15 +21,8 @@ func TestMediaLifecyclePersistsOnlyVerifiedReadyReferences(t *testing.T) {
 	defer cancel()
 	repository := NewMediaRepository(pool)
 	adminCatalog := NewCommerceRepository(pool)
-	approveGallery := func() {
-		t.Helper()
-		change, err := adminCatalog.ListingChange(ctx, fixture.userIDs[0], fixture.productID)
-		if err != nil || change.State != "pending" {
-			t.Fatalf("review media: %+v %v", change, err)
-		}
-		if err := adminCatalog.ReviewListingChange(ctx, fixture.userIDs[0], fixture.productID, change.Revision, true, "Reviewed media"); err != nil {
-			t.Fatalf("approve media: %v", err)
-		}
+	if _, err := pool.Exec(ctx, `UPDATE products SET status='pending_review' WHERE id=$1`, fixture.productID); err != nil {
+		t.Fatal(err)
 	}
 
 	mediaID, err := repository.PrepareUpload(ctx, fixture.ownerID, fixture.productID, "products/media-fixture/object", "image/png", 12)
@@ -60,13 +53,15 @@ func TestMediaLifecyclePersistsOnlyVerifiedReadyReferences(t *testing.T) {
 	if err != nil {
 		t.Fatalf("finalize media: %v", err)
 	}
-	if ready.Status != "ready" || ready.Visibility != "private" || ready.PublicPath == "" {
+	if ready.Status != "ready" || ready.Visibility != "public" || ready.PublicPath == "" {
 		t.Fatalf("unexpected ready media: %+v", ready)
 	}
 	if _, err := repository.GetPublicMedia(ctx, mediaID); !errors.Is(err, ports.ErrNotFound) {
-		t.Fatalf("media should remain private during review: %v", err)
+		t.Fatalf("media from an unapproved product must be inaccessible: %v", err)
 	}
-	approveGallery()
+	if err := adminCatalog.ApproveProduct(ctx, fixture.userIDs[0], fixture.productID, true, "Reviewed new product and media"); err != nil {
+		t.Fatal(err)
+	}
 	public, err := repository.GetPublicMedia(ctx, mediaID)
 	if err != nil || public.PublicPath != ready.PublicPath {
 		t.Fatalf("read public media: record=%+v err=%v", public, err)
@@ -114,7 +109,6 @@ func TestMediaLifecyclePersistsOnlyVerifiedReadyReferences(t *testing.T) {
 	if _, err := repository.FinalizeMedia(ctx, fixture.ownerID, secondMediaID, latestPath, "image/png", 16); err != nil {
 		t.Fatalf("finalize latest media: %v", err)
 	}
-	approveGallery()
 	detail, err = catalog.GetApprovedBySlug(ctx, productSlug)
 	if err != nil || detail.ImageURL != latestPath {
 		t.Fatalf("detail page did not select newest image: image=%q want=%q err=%v", detail.ImageURL, latestPath, err)
@@ -128,7 +122,6 @@ func TestMediaLifecyclePersistsOnlyVerifiedReadyReferences(t *testing.T) {
 	if _, err := repository.FinalizeMedia(ctx, fixture.ownerID, videoMediaID, videoPath, "video/mp4", 20); err != nil {
 		t.Fatalf("finalize video media: %v", err)
 	}
-	approveGallery()
 	detail, err = catalog.GetApprovedBySlug(ctx, productSlug)
 	if err != nil || detail.ImageURL != latestPath {
 		t.Fatalf("newer video replaced primary image: image=%q want=%q err=%v", detail.ImageURL, latestPath, err)

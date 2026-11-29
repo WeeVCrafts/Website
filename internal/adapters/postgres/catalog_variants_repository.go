@@ -94,22 +94,10 @@ func (r *CommerceRepository) createProductVariant(ctx context.Context, actorID, 
 		} else if err := lockSellerVariantProduct(txctx, tx, actorID, productID); err != nil {
 			return err
 		}
-		status := "active"
-		var published bool
-		if err := tx.QueryRow(txctx, `SELECT status='approved' FROM products WHERE id=$1`, productID).Scan(&published); err != nil {
-			return err
-		}
-		if !admin && published {
-			status = "pending_review"
-		}
+		const status = "active"
 		if err := tx.QueryRow(txctx, `INSERT INTO product_variants(product_id,name,sku,price_cents,compare_at_cents,cost_price_cents,status)
 			VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, productID, input.Name, input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, status).Scan(&variant.ID); err != nil {
 			return mapCommerceError(err)
-		}
-		if status == "pending_review" {
-			if err := stageListingPrice(txctx, tx, productID, variant.ID, input.PriceCents, input.CompareAtCents, true); err != nil {
-				return err
-			}
 		}
 		if _, err := tx.Exec(txctx, `INSERT INTO inventory_stock(variant_id,available_quantity) VALUES($1,$2)`, variant.ID, input.InitialStock); err != nil {
 			return err
@@ -158,31 +146,21 @@ func (r *CommerceRepository) updateProductVariant(ctx context.Context, actorID, 
 		} else if err := lockSellerVariantProduct(txctx, tx, actorID, productID); err != nil {
 			return err
 		}
-		var published bool
-		var status string
-		err := tx.QueryRow(txctx, `SELECT p.status='approved',v.status FROM product_variants v JOIN products p ON p.id=v.product_id
-			WHERE v.id=$1 AND p.id=$2 AND v.status IN ('active','pending_review')`, variantID, productID).Scan(&published, &status)
+		variant = commerce.ProductVariant{ID: variantID, ProductID: productID, Name: input.Name, SKU: input.SKU, CostPriceCents: input.CostPriceCents, Status: "active"}
+		err := tx.QueryRow(txctx, `UPDATE product_variants SET name=$3,sku=$4,price_cents=$5,
+			compare_at_cents=$6,cost_price_cents=$7,status='active',updated_at=now()
+			WHERE id=$1 AND product_id=$2 AND status IN ('active','pending_review')
+			RETURNING price_cents,COALESCE(compare_at_cents,0),compare_at_cents IS NOT NULL`,
+			variantID, productID, input.Name, input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents).
+			Scan(&variant.PriceCents, &variant.CompareAtCents, &variant.HasCompareAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrInvalidState
 		}
 		if err != nil {
-			return err
-		}
-		reviewPrice := (!admin && published) || status == "pending_review"
-		if reviewPrice {
-			if err := stageListingPrice(txctx, tx, productID, variantID, input.PriceCents, input.CompareAtCents, status == "pending_review"); err != nil {
-				return err
-			}
-		}
-		variant = commerce.ProductVariant{ID: variantID, ProductID: productID, Name: input.Name, SKU: input.SKU, CostPriceCents: input.CostPriceCents, Status: status}
-		err = tx.QueryRow(txctx, `UPDATE product_variants SET name=$3,sku=$4,
-			price_cents=CASE WHEN $8 THEN price_cents ELSE $5 END,
-			compare_at_cents=CASE WHEN $8 THEN compare_at_cents ELSE $6 END,cost_price_cents=$7,updated_at=now()
-			WHERE id=$1 AND product_id=$2 RETURNING price_cents,COALESCE(compare_at_cents,0),compare_at_cents IS NOT NULL`,
-			variantID, productID, input.Name, input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, reviewPrice).
-			Scan(&variant.PriceCents, &variant.CompareAtCents, &variant.HasCompareAt)
-		if err != nil {
 			return mapCommerceError(err)
+		}
+		if err := supersedeListingEdit(txctx, tx, productID, variantID, false); err != nil {
+			return err
 		}
 		if err := saveVariantParcel(txctx, tx, &variant, input.Parcel); err != nil {
 			return err

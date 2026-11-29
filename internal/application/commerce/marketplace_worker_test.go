@@ -174,3 +174,79 @@ func TestMarketplaceDoesNotSchedulePickupAfterCollection(t *testing.T) {
 		t.Fatalf("collected parcel was booked again %+v", gateway)
 	}
 }
+
+type trackingCourier struct {
+	marketplaceCourier
+	cancelCalls int
+	cancelOrder bool
+	trackedAWB  string
+}
+
+func (g *trackingCourier) Status(_ context.Context, s ports.Shipment) (ports.Shipment, error) {
+	if g.cancelOrder {
+		s.ProviderStatus = "CANCELED"
+	}
+	return s, nil
+}
+func (g *trackingCourier) Cancel(_ context.Context, _ ports.Shipment) error {
+	g.cancelCalls++
+	g.cancelOrder = true
+	return nil
+}
+func (g *trackingCourier) TrackAWB(_ context.Context, awb string) (ports.TrackingHistory, error) {
+	g.trackedAWB = awb
+	return ports.TrackingHistory{Scans: []ports.TrackingScan{{Location: "Jaipur", Status: "IN TRANSIT"}}}, nil
+}
+
+type trackingMemory struct {
+	marketplaceMemory
+	savedScans []ports.TrackingScan
+	pkgs       []ports.MarketplacePackage
+	completed  bool
+}
+
+func (s *trackingMemory) SavePackageTracking(_ context.Context, _ int64, h ports.TrackingHistory) error {
+	s.savedScans = append([]ports.TrackingScan(nil), h.Scans...)
+	return nil
+}
+func (s *trackingMemory) CancellationPackages(context.Context, int64) ([]ports.MarketplacePackage, error) {
+	return s.pkgs, nil
+}
+func (s *trackingMemory) CompleteCancellation(context.Context, int64) error {
+	s.completed = true
+	return nil
+}
+
+func TestMarketplaceWorkerPrefersCheckoutCourierAndSyncsTracking(t *testing.T) {
+	store := &trackingMemory{marketplaceMemory: marketplaceMemory{
+		order: ports.ShippingOrder{Shipment: ports.Shipment{Reference: "pref-ref", CheckoutCourierID: 11}},
+	}}
+	gateway := &trackingCourier{}
+	processor := &MarketplaceProcessor{Store: store, Shipping: gateway, BookingsEnabled: true}
+	if err := processor.Process(t.Context(), 1); err != nil {
+		t.Fatal(err)
+	}
+	if len(gateway.assigned) != 1 || gateway.assigned[0] != 11 {
+		t.Fatalf("expected checkout courier 11 first, assigned=%v", gateway.assigned)
+	}
+	if gateway.trackedAWB != "confirmed-waybill" || len(store.savedScans) != 1 {
+		t.Fatalf("expected TrackAWB scan persistence, awb=%q scans=%+v", gateway.trackedAWB, store.savedScans)
+	}
+}
+
+func TestMarketplaceWorkerCancelItemsRetriesOrderCancelWhenAWBCleared(t *testing.T) {
+	store := &trackingMemory{
+		pkgs: []ports.MarketplacePackage{{
+			ID:       55,
+			Shipment: ports.Shipment{Reference: "wc-ref", ProviderOrderID: 42, ProviderShipmentID: 17, ProviderStatus: "PICKUP SCHEDULED", PendingAction: "cancel"},
+		}},
+	}
+	gateway := &trackingCourier{}
+	processor := &MarketplaceProcessor{Store: store, Shipping: gateway}
+	if err := processor.cancelItems(t.Context(), 9); err != nil {
+		t.Fatal(err)
+	}
+	if gateway.cancelCalls != 1 || !store.completed {
+		t.Fatalf("expected order-level cancel retry when AWB cleared: cancelCalls=%d completed=%t", gateway.cancelCalls, store.completed)
+	}
+}

@@ -34,6 +34,7 @@ var assets embed.FS
 type Handler struct {
 	catalog             *applicationcatalog.Service
 	auth                *applicationauth.Service
+	phoneOTP            *applicationauth.PhoneOTPService
 	roleAdminService    *applicationauth.RoleAdminService
 	sessions            *applicationauth.SessionService
 	commerceCatalog     *applicationcommerce.CatalogService
@@ -65,79 +66,103 @@ type Handler struct {
 }
 
 type pageData struct {
-	Brand              string
-	Tagline            string
-	Description        string
-	Title              string
-	Category           string
-	SearchQuery        string
-	SearchCategory     string
-	SearchSort         string
-	SearchPage         int
-	SearchHasNext      bool
-	SearchHasPrevious  bool
-	SearchNextURL      string
-	SearchPreviousURL  string
-	SearchFacets       []ports.SearchFacet
-	Products           []domain.Product
-	Brands             []BrandSummary
-	BrandName          string
-	BrandSlug          string
-	Product            domain.Product
-	HasProduct         bool
-	Error              string
-	Authenticated      bool
-	AccountUserID      int64
-	CSRFToken          string
-	CurrentSessionID   string
-	Sessions           []ports.SessionRecord
-	FormEmail          string
-	FormName           string
-	Cart               domaincommerce.Cart
-	HasCart            bool
-	ManagedProducts    []domaincommerce.ManagedProduct
-	ManagedProduct     domaincommerce.ManagedProduct
-	HasManagedProduct  bool
-	StaffMembers       []domaincommerce.SellerStaffMember
-	Inventory          []domaincommerce.InventoryItem
-	SellerOrders       []domaincommerce.SellerOrder
-	SellerReport       domaincommerce.SellerReport
-	SellerApplications []domaincommerce.SellerAdminEntry
-	AuditEntries       []domaincommerce.AuditEntry
-	RoleAssignments    []domainidentity.RoleAssignment
-	AdminOrders        []domaincommerce.AdminOrder
-	AdminBrands        []domaincommerce.AdminBrand
-	AdminCustomers     []domainidentity.AdminCustomer
-	FinanceEntries     []domaincommerce.FinanceEntry
-	FinanceView        string
-	SupportTickets     []domaincommerce.SupportTicket
-	SupportAgent       bool
-	SupportSeller      bool
-	Returns            []domaincommerce.ReturnRequest
-	ReturnRequest      domaincommerce.ReturnRequest
-	HasReturnRequest   bool
-	ReturnEnabled      bool
-	SellerProfile      domaincommerce.Seller
-	HasSellerProfile   bool
-	PendingProducts    []domaincommerce.ManagedProduct
-	Orders             []domaincommerce.Order
-	OrderDetail        domaincommerce.OrderDetail
-	HasOrderDetail     bool
-	PaymentIntent      domaincommerce.PaymentIntent
-	HasPayment         bool
-	PaymentPublicKey   string
-	RefundKey          string
-	ActionToken        string
-	FirebaseAction     bool
-	FormUsername       string
-	FormPhone          string
-	FormConsent        bool
-	UsernameInvalid    bool
-	AuthNext           string
-	RecoveryEnabled    bool
-	Wishlist           []domaincommerce.WishlistItem
-	Notice             string
-	PrivacyCenter      domainprivacy.Center
+	Brand                     string
+	Tagline                   string
+	Description               string
+	Title                     string
+	Category                  string
+	SearchQuery               string
+	SearchCategory            string
+	SearchSort                string
+	SearchPage                int
+	SearchHasNext             bool
+	SearchHasPrevious         bool
+	SearchNextURL             string
+	SearchPreviousURL         string
+	SearchFacets              []ports.SearchFacet
+	Products                  []domain.Product
+	Brands                    []BrandSummary
+	BrandName                 string
+	BrandSlug                 string
+	Product                   domain.Product
+	HasProduct                bool
+	Error                     string
+	Authenticated             bool
+	AccountUserID             int64
+	CSRFToken                 string
+	CurrentSessionID          string
+	Sessions                  []ports.SessionRecord
+	FormEmail                 string
+	FormName                  string
+	Cart                      domaincommerce.Cart
+	HasCart                   bool
+	ManagedProducts           []domaincommerce.ManagedProduct
+	ManagedProduct            domaincommerce.ManagedProduct
+	HasManagedProduct         bool
+	StaffMembers              []domaincommerce.SellerStaffMember
+	Inventory                 []domaincommerce.InventoryItem
+	SellerOrders              []domaincommerce.SellerOrder
+	SellerReport              domaincommerce.SellerReport
+	SellerApplications        []domaincommerce.SellerAdminEntry
+	AuditEntries              []domaincommerce.AuditEntry
+	RoleAssignments           []domainidentity.RoleAssignment
+	AdminOrders               []domaincommerce.AdminOrder
+	AdminBrands               []domaincommerce.AdminBrand
+	AdminCustomers            []domainidentity.AdminCustomer
+	FinanceEntries            []domaincommerce.FinanceEntry
+	FinanceView               string
+	SupportTickets            []domaincommerce.SupportTicket
+	SupportAgent              bool
+	SupportSeller             bool
+	Returns                   []domaincommerce.ReturnRequest
+	ReturnRequest             domaincommerce.ReturnRequest
+	HasReturnRequest          bool
+	ReturnEnabled             bool
+	SellerProfile             domaincommerce.Seller
+	HasSellerProfile          bool
+	PendingProducts           []domaincommerce.ManagedProduct
+	Orders                    []domaincommerce.Order
+	OrderDetail               domaincommerce.OrderDetail
+	HasOrderDetail            bool
+	PaymentIntent             domaincommerce.PaymentIntent
+	HasPayment                bool
+	PaymentPublicKey          string
+	RefundKey                 string
+	ActionToken               string
+	FirebaseAction            bool
+	FormUsername              string
+	FormPhone                 string
+	FormConsent               bool
+	UsernameInvalid           bool
+	AuthNext                  string
+	RecoveryEnabled           bool
+	FormRole                  string
+	FormWhatsAppPhone         string
+	FormWhatsAppSameAsPhone   bool
+	FormOTPToken              string
+	FormStoreName             string
+	FormSellerType            string
+	FormBusinessRegistered    bool
+	FormGSTRegistered         bool
+	FormLegalName             string
+	FormGSTIN                 string
+	FormWarehouseLine1        string
+	FormWarehouseLine2        string
+	FormWarehouseCity         string
+	FormWarehouseState        string
+	FormWarehousePostal       string
+	FormPickupSameAsWarehouse bool
+	FormPickupLabel           string
+	FormPickupContactName     string
+	FormPickupPhone           string
+	FormPickupLine1           string
+	FormPickupLine2           string
+	FormPickupCity            string
+	FormPickupState           string
+	FormPickupPostal          string
+	Wishlist                  []domaincommerce.WishlistItem
+	Notice                    string
+	PrivacyCenter             domainprivacy.Center
 }
 
 type productCardData struct {
@@ -547,6 +572,10 @@ func (h *Handler) SetReturnService(service *applicationcommerce.ReturnService) {
 	h.returnService = service
 }
 
+func (h *Handler) SetPhoneOTPService(service *applicationauth.PhoneOTPService) {
+	h.phoneOTP = service
+}
+
 func (h *Handler) home(w http.ResponseWriter, r *http.Request, category string) {
 	products, err := h.catalog.List(r.Context(), category, 24)
 	if err != nil {
@@ -693,13 +722,78 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		h.renderAuth(w, r, "register", http.StatusBadRequest, "", "We could not read that form.")
 		return
 	}
-	user, err := h.auth.Register(r.Context(), applicationauth.RegisterInput{
-		Username:      r.FormValue("username"),
-		Email:         r.FormValue("email"),
-		DisplayName:   r.FormValue("display_name"),
-		Phone:         r.FormValue("phone"),
-		Password:      r.FormValue("password"),
-		AcceptedTerms: r.FormValue("consent") == "on",
+	if action := strings.TrimSpace(r.FormValue("otp_action")); action != "" && h.phoneOTP != nil {
+		if action == "send" {
+			res, otpErr := h.phoneOTP.SendOTP(r.Context(), r.FormValue("phone"), "register")
+			if otpErr != nil {
+				status, message := http.StatusServiceUnavailable, "We could not send a verification code. Please try again."
+				switch {
+				case errors.Is(otpErr, applicationauth.ErrInvalidRegistration):
+					status, message = http.StatusUnprocessableEntity, "Enter a valid mobile number to receive a verification code."
+				case errors.Is(otpErr, ports.ErrOTPRateLimited):
+					status, message = http.StatusTooManyRequests, "Please wait before requesting another verification code."
+				}
+				h.renderAuth(w, r, "register", status, r.FormValue("email"), message)
+				return
+			}
+			msg := "Verification code sent to your mobile number."
+			if res.DevPreviewCode != "" {
+				msg = "Local dev OTP issued: " + res.DevPreviewCode + " (enter below to verify)."
+			}
+			h.renderAuthNotice(w, r, "register", http.StatusOK, r.FormValue("email"), msg, "")
+			return
+		}
+		if action == "verify" {
+			res, otpErr := h.phoneOTP.VerifyOTP(r.Context(), r.FormValue("phone"), "register", r.FormValue("otp_code"))
+			if otpErr != nil {
+				h.renderAuth(w, r, "register", http.StatusUnprocessableEntity, r.FormValue("email"), "That OTP code is invalid or expired. Check the 6-digit code and try again.")
+				return
+			}
+			r.Form.Set("otp_verification_token", res.VerificationToken)
+			r.PostForm.Set("otp_verification_token", res.VerificationToken)
+			h.renderAuthNotice(w, r, "register", http.StatusOK, r.FormValue("email"), "Phone number verified. Complete your registration below.", res.VerificationToken)
+			return
+		}
+	}
+	waSame := r.FormValue("whatsapp_same_as_phone") == "on" || r.FormValue("whatsapp_same_as_phone") == "true" || !r.PostForm.Has("whatsapp_same_as_phone")
+	pickupSame := r.FormValue("pickup_same_as_warehouse") == "on" || r.FormValue("pickup_same_as_warehouse") == "true" || !r.PostForm.Has("pickup_same_as_warehouse")
+	user, err := h.auth.RegisterAccount(r.Context(), applicationauth.RegisterAccountInput{
+		AccountRole:          r.FormValue("account_role"),
+		Username:             r.FormValue("username"),
+		Email:                r.FormValue("email"),
+		DisplayName:          r.FormValue("display_name"),
+		Phone:                r.FormValue("phone"),
+		WhatsAppSameAsPhone:  waSame,
+		WhatsAppPhone:        r.FormValue("whatsapp_phone"),
+		Password:             r.FormValue("password"),
+		ConfirmPassword:      r.FormValue("confirm_password"),
+		AcceptedTerms:        r.FormValue("consent") == "on",
+		OTPVerificationToken: r.FormValue("otp_verification_token"),
+		StoreName:            r.FormValue("store_name"),
+		SellerType:           r.FormValue("seller_type"),
+		BusinessRegistered:   r.FormValue("business_registered") == "on" || r.FormValue("business_registered") == "yes",
+		GSTRegistered:        r.FormValue("gst_registered") == "on" || r.FormValue("gst_registered") == "yes",
+		LegalName:            r.FormValue("legal_name"),
+		GSTIN:                r.FormValue("gstin"),
+		WarehouseAddress: applicationauth.SellerAddressInput{
+			Label:      r.FormValue("warehouse_label"),
+			Line1:      r.FormValue("warehouse_line1"),
+			Line2:      r.FormValue("warehouse_line2"),
+			City:       r.FormValue("warehouse_city"),
+			State:      r.FormValue("warehouse_state"),
+			PostalCode: r.FormValue("warehouse_postal_code"),
+		},
+		PickupSameAsWarehouse: pickupSame,
+		PickupAddress: applicationauth.SellerAddressInput{
+			Label:       r.FormValue("pickup_label"),
+			ContactName: r.FormValue("pickup_contact_name"),
+			Phone:       r.FormValue("pickup_phone"),
+			Line1:       r.FormValue("pickup_line1"),
+			Line2:       r.FormValue("pickup_line2"),
+			City:        r.FormValue("pickup_city"),
+			State:       r.FormValue("pickup_state"),
+			PostalCode:  r.FormValue("pickup_postal_code"),
+		},
 	})
 	if err != nil {
 		message := "Please check your name, email, password, and privacy notice agreement. Use at least 12 characters."
@@ -711,6 +805,16 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 			status, message = http.StatusConflict, "An account with that email already exists."
 		case errors.Is(err, applicationauth.ErrInvalidUsername):
 			message = applicationauth.ErrInvalidUsername.Error() + "."
+		case errors.Is(err, applicationauth.ErrPasswordMismatch):
+			message = "Password and confirm password must match."
+		case errors.Is(err, ports.ErrOTPRequired):
+			message = "Verify your phone number with OTP before creating a seller account."
+		case errors.Is(err, applicationauth.ErrInvalidGSTIN):
+			message = applicationauth.ErrInvalidGSTIN.Error() + "."
+		case errors.Is(err, applicationauth.ErrInvalidPostalCode):
+			message = applicationauth.ErrInvalidPostalCode.Error() + "."
+		case errors.Is(err, applicationauth.ErrInvalidSellerData):
+			message = "Complete your store name, seller details, and valid warehouse/pickup address with 6-digit PIN code."
 		}
 		h.renderAuth(w, r, "register", status, r.FormValue("email"), message)
 		return
@@ -721,7 +825,9 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSessionCookie(w, session)
-	h.mergeGuestCart(r.Context(), user.ID, r)
+	if len(user.Roles) == 1 && user.Roles[0] == domainidentity.RoleCustomer {
+		h.mergeGuestCart(r.Context(), user.ID, r)
+	}
 	h.clearCSRFCookie(w)
 	h.redirect(w, r, authRedirectDestination(user.Roles, r.FormValue("next")))
 }
@@ -825,25 +931,75 @@ func verificationNotice(r *http.Request) string {
 }
 
 func (h *Handler) renderAuth(w http.ResponseWriter, r *http.Request, mode string, status int, email, formError string) {
+	h.renderAuthNotice(w, r, mode, status, email, "", "", formError)
+}
+
+func (h *Handler) renderAuthNotice(w http.ResponseWriter, r *http.Request, mode string, status int, email, notice, overrideOTPToken string, formErrorOpt ...string) {
+	formError := ""
+	if len(formErrorOpt) > 0 {
+		formError = formErrorOpt[0]
+	}
 	csrf := h.ensureCSRFCookie(w, r)
 	name := ""
+	role := r.URL.Query().Get("role")
+	waSame := true
+	pickupSame := true
+	otpToken := overrideOTPToken
 	if r.Method == http.MethodPost {
 		name = r.FormValue("display_name")
+		role = r.FormValue("account_role")
+		waSame = r.FormValue("whatsapp_same_as_phone") == "on" || r.FormValue("whatsapp_same_as_phone") == "true"
+		pickupSame = r.FormValue("pickup_same_as_warehouse") == "on" || r.FormValue("pickup_same_as_warehouse") == "true"
+		if otpToken == "" {
+			otpToken = r.FormValue("otp_verification_token")
+		}
+	}
+	if role != "seller" {
+		role = "customer"
+	}
+	sellerType := r.FormValue("seller_type")
+	if sellerType != "business" {
+		sellerType = "individual"
 	}
 	data := pageData{
-		Brand:           identity.Name,
-		Tagline:         identity.Tagline,
-		Description:     identity.Description,
-		Title:           titleMode(mode) + " · " + identity.Name,
-		CSRFToken:       csrf,
-		FormEmail:       email,
-		FormName:        name,
-		AuthNext:        r.FormValue("next"),
-		FormUsername:    r.FormValue("username"),
-		FormPhone:       r.FormValue("phone"),
-		FormConsent:     r.FormValue("consent") == "on",
-		UsernameInvalid: mode == "register" && (formError == applicationauth.UsernameTakenMessage || formError == applicationauth.ErrInvalidUsername.Error()+"."),
-		Error:           formError,
+		Brand:                     identity.Name,
+		Tagline:                   identity.Tagline,
+		Description:               identity.Description,
+		Title:                     titleMode(mode) + " · " + identity.Name,
+		CSRFToken:                 csrf,
+		FormEmail:                 email,
+		FormName:                  name,
+		AuthNext:                  r.FormValue("next"),
+		FormUsername:              r.FormValue("username"),
+		FormPhone:                 r.FormValue("phone"),
+		FormRole:                  role,
+		FormWhatsAppPhone:         r.FormValue("whatsapp_phone"),
+		FormWhatsAppSameAsPhone:   waSame,
+		FormOTPToken:              otpToken,
+		FormStoreName:             r.FormValue("store_name"),
+		FormSellerType:            sellerType,
+		FormBusinessRegistered:    r.FormValue("business_registered") == "on" || r.FormValue("business_registered") == "yes",
+		FormGSTRegistered:         r.FormValue("gst_registered") == "on" || r.FormValue("gst_registered") == "yes",
+		FormLegalName:             r.FormValue("legal_name"),
+		FormGSTIN:                 r.FormValue("gstin"),
+		FormWarehouseLine1:        r.FormValue("warehouse_line1"),
+		FormWarehouseLine2:        r.FormValue("warehouse_line2"),
+		FormWarehouseCity:         r.FormValue("warehouse_city"),
+		FormWarehouseState:        r.FormValue("warehouse_state"),
+		FormWarehousePostal:       r.FormValue("warehouse_postal_code"),
+		FormPickupSameAsWarehouse: pickupSame,
+		FormPickupLabel:           r.FormValue("pickup_label"),
+		FormPickupContactName:     r.FormValue("pickup_contact_name"),
+		FormPickupPhone:           r.FormValue("pickup_phone"),
+		FormPickupLine1:           r.FormValue("pickup_line1"),
+		FormPickupLine2:           r.FormValue("pickup_line2"),
+		FormPickupCity:            r.FormValue("pickup_city"),
+		FormPickupState:           r.FormValue("pickup_state"),
+		FormPickupPostal:          r.FormValue("pickup_postal_code"),
+		FormConsent:               r.FormValue("consent") == "on",
+		UsernameInvalid:           mode == "register" && (formError == applicationauth.UsernameTakenMessage || formError == applicationauth.ErrInvalidUsername.Error()+"."),
+		Error:                     formError,
+		Notice:                    notice,
 	}
 	h.render(w, status, mode, data)
 }

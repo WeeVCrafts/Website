@@ -17,6 +17,11 @@ var (
 	ErrEmailUnavailable        = errors.New("email delivery is unavailable")
 	ErrRoleState               = errors.New("role assignment state is invalid")
 	ErrSellerPendingWork       = errors.New("seller has unfinished orders or returns")
+	ErrOTPRateLimited          = errors.New("wait before requesting another verification code")
+	ErrOTPInvalid              = errors.New("verification code is incorrect")
+	ErrOTPExpired              = errors.New("verification code expired; request a new code")
+	ErrOTPTooManyAttempts      = errors.New("too many incorrect verification attempts")
+	ErrOTPRequired             = errors.New("verify your phone number with OTP before continuing")
 )
 
 type UserRepository interface {
@@ -24,6 +29,57 @@ type UserRepository interface {
 	GetCredentialsByEmail(ctx context.Context, email string) (domainidentity.Credentials, error)
 	RecordFailedLogin(ctx context.Context, userID int64) error
 	ResetFailedLogin(ctx context.Context, userID int64) error
+}
+
+type OTPRepository interface {
+	IssuePhoneOTP(ctx context.Context, phone, purpose, codeHash string, resendAfter, expiresAt time.Time) (retryAfterSeconds int, err error)
+	VerifyPhoneOTP(ctx context.Context, phone, purpose, codeHash, tokenHash string) error
+}
+
+type SellerAddressInput struct {
+	Label       string
+	AddressType string
+	ContactName string
+	Phone       string
+	Line1       string
+	Line2       string
+	City        string
+	State       string
+	PostalCode  string
+	IsDefault   bool
+}
+
+type SellerRegistrationProfile struct {
+	StoreName          string
+	SellerType         string
+	BusinessRegistered bool
+	GSTRegistered      bool
+	LegalName          string
+	GSTIN              string
+	WarehouseAddress   SellerAddressInput
+	PickupAddress      *SellerAddressInput
+}
+
+type AccountRegistrationParams struct {
+	AccountRole          string
+	Username             string
+	Email                string
+	DisplayName          string
+	Phone                string
+	OTPPhone             string
+	WhatsAppPhone        string
+	WhatsAppSameAsPhone  bool
+	PasswordHash         string
+	OTPVerificationToken string
+	OTPTokenHash         string
+	SellerProfile        *SellerRegistrationProfile
+}
+
+// AccountRegistrationRepository is separate from UserRepository so existing
+// unit test doubles remain source-compatible while customer/seller self-registration
+// writes WhatsApp preferences, verified OTP proofs, seller profiles, and addresses atomically.
+type AccountRegistrationRepository interface {
+	CreateRegisteredAccount(ctx context.Context, params AccountRegistrationParams) (domainidentity.User, error)
 }
 
 type UserStatusChecker interface {

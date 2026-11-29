@@ -28,6 +28,8 @@ type Product struct {
 type ProductMedia struct {
 	ID, URL, ContentType, Size string
 	IsVideo                    bool
+	SortOrder                  int
+	IsPrimary                  bool
 }
 
 type CustomerSupportTicket struct {
@@ -168,10 +170,27 @@ type CustomerPage struct {
 	Sessions                                         []CustomerSession
 	Notifications                                    []CustomerNotification
 	NotificationsNextURL                             string
-	Route, Title, Query, Category, Sort, Notice      string
-	AuthError, FormUsername, FormEmail               string
-	FormName, FormPhone                              string
-	FormConsent, UsernameInvalid, FirebaseAction     bool
+	Route, Title, Query, Category, Sort, Notice string
+	AuthError, FormUsername, FormEmail          string
+	FormName, FormPhone                         string
+	FormRole                                    string
+	FormWhatsAppPhone                           string
+	FormWhatsAppSameAsPhone                     bool
+	FormOTPToken                                string
+	FormStoreName, FormSellerType               string
+	FormBusinessRegistered, FormGSTRegistered   bool
+	FormLegalName, FormGSTIN                    string
+	FormWarehouseLine1, FormWarehouseLine2      string
+	FormWarehouseCity, FormWarehouseState       string
+	FormWarehousePostal                         string
+	FormPickupSameAsWarehouse                   bool
+	FormPickupLabel, FormPickupContactName      string
+	FormPickupPhone                             string
+	FormPickupLine1, FormPickupLine2            string
+	FormPickupCity, FormPickupState             string
+	FormPickupPostal                            string
+	IndianStates                                []domaincommerce.IndianState
+	FormConsent, UsernameInvalid, FirebaseAction bool
 	CouponCode                                       string
 	Brand, Tagline, Description                      string
 	UserName, UserEmail, MemberSince                 string

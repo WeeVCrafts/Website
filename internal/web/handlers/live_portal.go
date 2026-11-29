@@ -481,6 +481,9 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.updateSellerLowStockThreshold(w, r)
 				return
 			}
+			if h.handleSellerStudioPost(w, r, session.UserID, session.CSRFToken) {
+				return
+			}
 			if legacy := canonicalSellerMutationPath(r.URL.Path); legacy != "" {
 				if r.URL.Path == "/seller-admin/products" || isSellerProductEditPath(strings.TrimPrefix(r.URL.Path, "/seller-admin/")) {
 					h.delegateSellerProduct(w, r, legacy, session.UserID, session.CSRFToken)
@@ -530,11 +533,20 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			denyPortalAccess(w, r)
 			return
 		}
-		if r.URL.Path == "/seller-admin/account" {
-			http.Redirect(w, r, "/seller-admin/profile", http.StatusSeeOther)
+		switch strings.TrimSuffix(r.URL.Path, "/") {
+		case "/seller-admin/account":
+			redirectPortalDestination(w, r, "/seller-admin/settings")
+			return
+		case "/seller-admin/profile":
+			query := r.URL.Query()
+			query.Set("tab", "security")
+			http.Redirect(w, r, "/seller-admin/settings?"+query.Encode(), http.StatusSeeOther)
 			return
 		}
 		name := h.userDisplayName(r, session.UserID)
+		if h.handleSellerStudioGet(w, r, session.UserID) {
+			return
+		}
 		if r.URL.Path == "/seller-admin/products/new" || isSellerProductFormPath(r.URL.Path) {
 			h.renderSellerProductForm(w, r, session.UserID, name, true, nil, session.CSRFToken)
 			return
@@ -1999,39 +2011,40 @@ func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request,
 	var component templ.Component
 	switch page.Active {
 	case "dashboard":
-		component = sellerpages.PortalDashboard(page)
+		component = sellerpages.StudioDashboard(page)
 	case "onboarding":
 		component = sellerpages.PortalOnboarding(page)
 	case "products":
-		component = sellerpages.PortalProducts(page)
+		component = sellerpages.StudioProducts(page)
 	case "inventory":
-		component = sellerpages.PortalInventory(page)
+		component = sellerpages.StudioInventory(page)
 	case "orders":
-		component = sellerpages.PortalOrders(page)
+		component = sellerpages.StudioOrders(page)
 	case "returns":
 		component = sellerpages.PortalReturns(page)
 	case "earnings":
-		component = sellerpages.PortalEarnings(page)
+		component = sellerpages.StudioEarnings(page)
 	case "analytics":
-		component = sellerpages.PortalAnalytics(page)
+		component = sellerpages.StudioAnalytics(page)
+	case "storefront":
+		component = sellerpages.PortalStorefront(page)
 	case "settings":
-		component = sellerpages.PortalSettings(page)
-	case "profile":
-		page.Title = "Account profile"
-		page.Subtitle = "Manage your account photo, name, phone, and addresses."
-		if h.storefrontPreview != nil {
-			email, phone, name, hasAvatar, _ := h.storefrontPreview.LoadUserProfile(r.Context(), userID)
-			page.UserEmail = email
-			page.UserPhone = phone
-			if name != "" {
-				page.DisplayName = name
+		if page.SettingsTab == "security" && h.storefrontPreview != nil {
+			if email, phone, name, hasAvatar, err := h.storefrontPreview.LoadUserProfile(r.Context(), userID); err == nil {
+				page.UserEmail, page.UserPhone, page.HasAvatar = email, phone, hasAvatar
+				if name != "" {
+					page.DisplayName, page.Initials = name, initials(name)
+				}
+			} else {
+				page.DataWarning = joinPortalWarning(page.DataWarning, "Personal details could not be loaded. Refresh the page to try again.")
 			}
-			page.HasAvatar = hasAvatar
-			page.Addresses, _ = h.storefrontPreview.UserAddresses(r.Context(), userID)
+			var err error
+			page.Addresses, err = h.storefrontPreview.UserAddresses(r.Context(), userID)
+			if err != nil {
+				page.DataWarning = joinPortalWarning(page.DataWarning, "Personal addresses could not be loaded. Refresh the page to try again.")
+			}
 		}
-		page.ProfileError = r.URL.Query().Get("error")
-		page.Notice = r.URL.Query().Get("notice")
-		component = sellerpages.PortalProfile(page)
+		component = sellerpages.StudioSettings(page)
 	default:
 		component = sellerpages.PortalUnavailable(page)
 	}
@@ -2128,6 +2141,13 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 		}
 		form.InitialStock = strconv.FormatInt(stock, 10)
 		form.Action = "/seller-admin/products/" + idText + "/edit"
+		if form.Status == "rejected" {
+			if err := h.queryRow(r, `SELECT COALESCE((SELECT metadata->>'reason' FROM audit_logs
+				WHERE resource_type='product' AND resource_id=$1 AND action='catalog.product_reviewed'
+				ORDER BY id DESC LIMIT 1),'')`, idText).Scan(&form.ReviewNote); err != nil {
+				page.DataWarning = joinPortalWarning(page.DataWarning, "The review note could not be loaded. Refresh the page to try again.")
+			}
+		}
 		if err := h.queryRow(r, `SELECT COALESCE((SELECT status FROM listing_change_reviews WHERE product_id=$1),'')`, id).Scan(&form.ListingReviewState); err != nil {
 			http.Error(w, "Product review status unavailable", http.StatusServiceUnavailable)
 			return
@@ -2150,9 +2170,10 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 	}
 	applySellerProductInput(r, &form)
 	page.Pagination = viewmodels.PortalPagination{}
-	page.Subtitle = "Add the product details, price, and packed measurements. Save your work and submit when it’s ready."
+	page.OwnContentHeading = true
+	page.Subtitle = "Add the details and price. Save a draft or send the product for review."
 	if form.Status == "approved" {
-		page.Subtitle = "Routine changes go live when saved. Price and media changes go to Super Admin for review."
+		page.Subtitle = "Save changes to update the live listing."
 	}
 	if form.ID != "" {
 		if err := h.queryRow(r, `SELECT array_to_string(search_tags,', ') FROM products WHERE id=$1`, form.ID).Scan(&form.SearchTags); err != nil {
@@ -2160,7 +2181,8 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 			return
 		}
 	}
-	h.render(w, r, sellerpages.ProductForm(page, form))
+	h.enrichSellerProductForm(r, &form, 0)
+	h.render(w, r, sellerpages.StudioProductForm(page, form))
 }
 
 func productSlugForPortal(value string) string {
@@ -2180,7 +2202,7 @@ func productSlugForPortal(value string) string {
 }
 
 func productMediaViews(ctx context.Context, pool *pgxpool.Pool, productID int64) ([]viewmodels.ProductMedia, error) {
-	rows, err := pool.Query(ctx, `SELECT id,public_url,content_type,byte_size FROM product_media WHERE product_id=$1 AND status='ready' AND visibility='public' ORDER BY created_at,id`, productID)
+	rows, err := pool.Query(ctx, `SELECT id,public_url,content_type,byte_size,COALESCE(sort_order,0),COALESCE(is_primary,false) FROM product_media WHERE product_id=$1 AND status='ready' AND visibility='public' ORDER BY is_primary DESC,sort_order ASC,created_at ASC,id ASC`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -2188,11 +2210,13 @@ func productMediaViews(ctx context.Context, pool *pgxpool.Pool, productID int64)
 	media := make([]viewmodels.ProductMedia, 0)
 	for rows.Next() {
 		var id, byteSize int64
+		var sortOrder int
+		var isPrimary bool
 		var path, contentType string
-		if err := rows.Scan(&id, &path, &contentType, &byteSize); err != nil {
+		if err := rows.Scan(&id, &path, &contentType, &byteSize, &sortOrder, &isPrimary); err != nil {
 			return nil, err
 		}
-		media = append(media, viewmodels.ProductMedia{ID: strconv.FormatInt(id, 10), URL: path, ContentType: contentType, Size: strconv.FormatInt(byteSize, 10), IsVideo: strings.HasPrefix(contentType, "video/")})
+		media = append(media, viewmodels.ProductMedia{ID: strconv.FormatInt(id, 10), URL: path, ContentType: contentType, Size: strconv.FormatInt(byteSize, 10), IsVideo: strings.HasPrefix(contentType, "video/"), SortOrder: sortOrder, IsPrimary: isPrimary})
 	}
 	return media, rows.Err()
 }
@@ -2252,10 +2276,9 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 	var sellerID int64
 	var name, sellerStatus string
 	var lowStockThreshold int
-	var canPublish bool
-	if err := h.queryRow(r, `SELECT s.id,s.display_name,s.status,s.low_stock_threshold,
-		seller_catalog_can_publish(s.id) FROM sellers s WHERE s.owner_user_id=$1 ORDER BY s.id LIMIT 1`, userID).
-		Scan(&sellerID, &name, &sellerStatus, &lowStockThreshold, &canPublish); err != nil {
+	if err := h.queryRow(r, `SELECT s.id,s.display_name,s.status,s.low_stock_threshold
+		FROM sellers s WHERE s.owner_user_id=$1 ORDER BY s.id LIMIT 1`, userID).
+		Scan(&sellerID, &name, &sellerStatus, &lowStockThreshold); err != nil {
 		return viewmodels.SellerAdminPage{Active: active, Title: "Seller workspace", Subtitle: "No seller profile is assigned to this account.", DataWarning: projectionWarning(r, "")}
 	}
 	period := r.URL.Query().Get("range")
@@ -2263,8 +2286,8 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 		period = "week"
 	}
 	rangeLabel := map[string]string{"day": "Today", "week": "This week", "month": "This month"}[period]
-	page := viewmodels.SellerAdminPage{CanPublishListings: canPublish, LocalDeliverySimulation: h.localMode, Active: active, Workspace: active, Title: title(active), Subtitle: name + " · seller workspace", Query: r.URL.Query().Get("q"), Tab: r.URL.Query().Get("tab"), Range: period, RangeLabel: rangeLabel, Notice: r.URL.Query().Get("notice"), SellerName: name, SellerStatus: sellerStatus, LowStockThreshold: lowStockThreshold}
-	if (active == "dashboard" || active == "products") && sellerPortalAllowed("/seller-admin/products", isOwner, permissions) {
+	page := viewmodels.SellerAdminPage{LocalDeliverySimulation: h.localMode, Active: active, Workspace: active, Title: title(active), Subtitle: name + " · seller workspace", Query: r.URL.Query().Get("q"), Tab: r.URL.Query().Get("tab"), Range: period, RangeLabel: rangeLabel, Notice: r.URL.Query().Get("notice"), SellerName: name, SellerStatus: sellerStatus, LowStockThreshold: lowStockThreshold}
+	if (active == "dashboard" || active == "products" || active == "storefront") && sellerPortalAllowed("/seller-admin/products", isOwner, permissions) {
 		page.Products = h.sellerProducts(r, sellerID, portalQuery(page.Query))
 		if page.Products == nil {
 			page.DataWarning = joinPortalWarning(page.DataWarning, "The product list could not be loaded. Refresh the page to try again.")
@@ -2292,24 +2315,9 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 		page.Ledger = h.sellerLedger(r, sellerID)
 		page.Settlements = h.sellerSettlements(r, sellerID)
 	}
-	if isOwner {
-		if active == "settings" {
-			_ = h.queryRow(r, `SELECT public_location,public_story,public_technique,public_portrait FROM sellers WHERE id=$1`, sellerID).Scan(&page.PublicLocation, &page.PublicStory, &page.PublicTechnique, &page.PublicPortrait)
-		}
-	}
 	page.ReturnStatus = sellerReturnStatus(r.URL.Query().Get("status"))
 	page.ReturnRange = sellerReturnRange(r.URL.Query().Get("range"))
-	page.Stats = h.sellerWorkspaceStats(r, sellerID, page)
-	if active == "settings" {
-		page.Title = "Store profile"
-		page.Subtitle = "Manage your maker details and public storefront information."
-	}
-	if active == "settings" && sellerStatus == "active" {
-		var published bool
-		if h.queryRow(r, `SELECT EXISTS(SELECT 1 FROM products WHERE seller_id=$1 AND status='approved')`, sellerID).Scan(&published) == nil && published {
-			page.StorefrontURL = "/makers/" + liveSlug(name)
-		}
-	}
+	page.Stats = h.sellerWorkspaceStatsInto(r, sellerID, &page)
 	page.InventoryFilter = sellerStockFilter(r.URL.Query().Get("stock"))
 	if active == "inventory" {
 		if variantID, err := strconv.ParseInt(r.URL.Query().Get("variant"), 10, 64); err == nil && variantID > 0 {
@@ -2332,6 +2340,7 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 			page.LowStock = append(page.LowStock, item)
 		}
 	}
+	h.enrichSellerStudioPage(r, &page, sellerID, userID, isOwner)
 	return page
 }
 
@@ -2446,7 +2455,7 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 			COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id
 				AND pm.status='ready' AND pm.visibility='public' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),
 			COALESCE(cr.ready_count,0),COALESCE(cr.next_step,'Add an active product option'),COALESCE(stock.skus,''),
-			COALESCE(review.status,'')
+			COALESCE(review.status,''),p.slug,p.category_slug,COALESCE(p.product_type,'')
 		FROM products p JOIN categories c ON c.slug=p.category_slug
 		LEFT JOIN marketplace_product_checkout_summary cr ON cr.product_id=p.id
 		LEFT JOIN listing_change_reviews review ON review.product_id=p.id AND p.status='approved'
@@ -2472,13 +2481,14 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 		var name, sku, category, status, image, searchSKUs string
 		var price, stock int64
 		var variants, ready int
-		var nextStep, reviewState string
-		if rows.Scan(&id, &name, &sku, &category, &price, &status, &stock, &variants, &image, &ready, &nextStep, &searchSKUs, &reviewState) != nil {
+		var nextStep, reviewState, prodSlug, catSlug, prodType string
+		if rows.Scan(&id, &name, &sku, &category, &price, &status, &stock, &variants, &image, &ready, &nextStep, &searchSKUs, &reviewState, &prodSlug, &catSlug, &prodType) != nil {
 			return nil
 		}
 		image = productImagePreviewURL(strings.TrimSpace(image))
-		product := viewmodels.SellerAdminProduct{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, SearchSKUs: searchSKUs, Category: category, Price: money(price), Stock: strconv.FormatInt(stock, 10), Status: status, Variants: strconv.Itoa(variants), Availability: "D", Image: image, ListingReviewState: reviewState}
+		product := viewmodels.SellerAdminProduct{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, SearchSKUs: searchSKUs, Category: category, CategorySlug: catSlug, ProductType: prodType, Price: money(price), Stock: strconv.FormatInt(stock, 10), Status: status, StatusKey: status, Variants: strconv.Itoa(variants), Availability: "D", Image: image, ListingReviewState: reviewState}
 		if status == "approved" {
+			product.PublicURL = "/products/" + prodSlug
 			product.Buyability = nextStep
 			switch {
 			case checkoutEnabled && ready > 0 && ready == variants:
@@ -2541,9 +2551,9 @@ func (h *LivePortalHandler) sellerOrders(r *http.Request, sellerID int64) []view
 
 		LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=$1
 		LEFT JOIN LATERAL (SELECT CASE WHEN refunded_amount_cents>0 AND refunded_amount_cents<amount_cents THEN 'partially_refunded' ELSE status END AS status FROM payment_attempts WHERE order_id=o.id ORDER BY id DESC LIMIT 1) pa ON TRUE
-		WHERE oi.seller_id=$1 AND (pa.status IN ('captured','partially_refunded','refunded') OR o.funding_status='funded') AND ((o.workflow_version=2 AND sf.order_id IS NOT NULL) OR (o.workflow_version<>2 AND o.status IN ('paid','processing','shipped','delivered','cancelled','refunded'))) AND ($2='' OR concat_ws(' ',o.order_number,u.display_name,CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END,COALESCE(pa.status,o.status)) ILIKE '%'||$2||'%' OR EXISTS(SELECT 1 FROM order_items search_item  WHERE search_item.order_id=o.id AND search_item.seller_id=$1 AND concat_ws(' ',search_item.product_name,search_item.sku) ILIKE '%'||$2||'%')) AND ($3='' OR CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END=$3)
+		WHERE oi.seller_id=$1 AND (pa.status IN ('captured','partially_refunded','refunded') OR o.funding_status='funded') AND ((o.workflow_version=2 AND sf.order_id IS NOT NULL) OR (o.workflow_version<>2 AND o.status IN ('paid','processing','shipped','delivered','cancelled','refunded'))) AND ($2='' OR concat_ws(' ',o.order_number,u.display_name,CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END,COALESCE(pa.status,o.status)) ILIKE '%'||$2||'%' OR EXISTS(SELECT 1 FROM order_items search_item  WHERE search_item.order_id=o.id AND search_item.seller_id=$1 AND concat_ws(' ',search_item.product_name,search_item.sku) ILIKE '%'||$2||'%')) AND ($3='' OR CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END=$3) AND ($4='' OR ($4='today' AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date=(NOW() AT TIME ZONE 'Asia/Kolkata')::date) OR ($4='7d' AND o.created_at>=NOW()-INTERVAL '7 days') OR ($4='30d' AND o.created_at>=NOW()-INTERVAL '30 days'))
 		GROUP BY o.id, u.display_name, sf.status,sf.lifecycle_status, sf.revision, pa.status
-		ORDER BY o.created_at DESC, o.id DESC`, sellerID, portalQuery(r.URL.Query().Get("q")), sellerOrderProjectionStatus(r))
+		ORDER BY o.created_at DESC, o.id DESC`, sellerID, portalQuery(r.URL.Query().Get("q")), sellerOrderProjectionStatus(r), sellerOrderPeriod(r))
 	if err != nil {
 		return nil
 	}
@@ -3061,9 +3071,13 @@ func initials(value string) string {
 
 func sellerProductProjectionStatus(r *http.Request) string {
 	switch r.URL.Query().Get("tab") {
+	case "active", "approved":
+		return "approved"
+	case "out_of_stock", "out", "stock":
+		return "stock"
 	case "review", "approval":
 		return "pending_review"
-	case "draft", "approved", "rejected", "archived", "stock", "ready", "needs-action":
+	case "draft", "rejected", "archived", "ready", "needs-action":
 		return r.URL.Query().Get("tab")
 	case "changes":
 		return "changes_requested"

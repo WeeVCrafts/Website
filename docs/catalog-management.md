@@ -28,6 +28,15 @@ referenced by any product or commission rule cannot be deleted. Sellers choose
 existing categories and cannot create taxonomy or submit cross-listing fields.
 These actions retain server role checks, CSRF protection and audit records.
 
+Seller Studio sends each new product to Super Admin for approval before it
+appears in the shop. Sellers can save drafts and resubmit products when changes
+are requested. After approval, sellers can save edits, photos and options
+directly. Checkout readiness still depends on verified fulfillment setup.
+
+Removing a product archives it, keeps past orders available, and hides it from
+customers. Restoring a previously live product removed by the seller returns it
+to the shop. Other archived products return as drafts.
+
 The homepage shares one responsive hero across all widths. It advances every
 three seconds and has arrows, slide selectors and touch swipe, with no Pause/Play
 buttons as requested. Hover and keyboard focus pause rotation; leaving the hero

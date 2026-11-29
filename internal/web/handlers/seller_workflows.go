@@ -69,8 +69,13 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 	h.delegateWithPortalRedirect(response, mutation, "/seller-admin")
 	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable {
 		input := make(map[string]string)
-		for _, name := range []string{"name", "category_slug", "category_name", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm"} {
+		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm"} {
 			input[name] = mutation.FormValue(name)
+		}
+		for k, vals := range mutation.Form {
+			if strings.HasPrefix(k, "craft_attr_") && len(vals) > 0 {
+				input[k] = vals[0]
+			}
 		}
 		for _, prefix := range []string{"price", "compare_at", "cost_price"} {
 			if _, present := mutation.Form[prefix+"_rupees"]; !present {

@@ -21,6 +21,7 @@ type MarketplaceProcessor struct {
 	BookingsEnabled bool
 	Handlers        map[string]func(context.Context) error
 	NotifyEmail     func(context.Context, int64) error
+	OpsAlert        func(context.Context, int64) error
 }
 
 func (p *MarketplaceProcessor) Process(ctx context.Context, id int64) error {
@@ -59,6 +60,10 @@ func (p *MarketplaceProcessor) Process(ctx context.Context, id int64) error {
 		}
 	case "ndr":
 		err = p.ndr(runCtx, job.ResourceID)
+	case "ops_alert":
+		if p.OpsAlert != nil {
+			err = p.OpsAlert(runCtx, job.ResourceID)
+		}
 	default:
 		if handler := p.Handlers[job.Kind]; handler != nil {
 			err = handler(runCtx)
@@ -175,6 +180,9 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 		s = order.Shipment
 	}
 	if ports.ShipmentCancelled(s.ProviderStatus) || s.ProviderStatus == "DELIVERED" || strings.HasPrefix(s.ProviderStatus, "RTO") {
+		if s.AWB != "" {
+			p.syncTracking(ctx, id, s.AWB)
+		}
 		return nil
 	}
 	if !p.BookingsEnabled {
@@ -186,6 +194,21 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 		return ports.ErrShippingPending
 	}
 	if s.ProviderOrderID == 0 {
+		if s.PickupPostalCode != "" {
+			locations, ok := p.Shipping.(interface {
+				PickupPostcodes(context.Context) (map[string]string, error)
+			})
+			if !ok {
+				return ports.ErrShippingUnavailable
+			}
+			pins, err := locations.PickupPostcodes(ctx)
+			if err != nil {
+				return err
+			}
+			if pins[s.PickupLocation] != s.PickupPostalCode {
+				return ports.ErrShippingInput
+			}
+		}
 		if err = p.Store.StartPackageAction(ctx, id, "create"); err != nil {
 			return err
 		}
@@ -227,6 +250,13 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 				return ports.ErrShippingUnavailable
 			}
 			sort.SliceStable(options, func(i, j int) bool {
+				if s.CheckoutCourierID > 0 {
+					iCheckout := options[i].ID == s.CheckoutCourierID
+					jCheckout := options[j].ID == s.CheckoutCourierID
+					if iCheckout != jCheckout {
+						return iCheckout
+					}
+				}
 				if options[i].Recommended != options[j].Recommended {
 					return options[i].Recommended
 				}
@@ -284,7 +314,24 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 		}
 		s = fresh
 	}
+	if s.AWB != "" {
+		p.syncTracking(ctx, id, s.AWB)
+	}
 	return nil
+}
+
+func (p *MarketplaceProcessor) syncTracking(ctx context.Context, id int64, awb string) {
+	tracker, ok := p.Shipping.(ports.TrackingHistoryGateway)
+	if !ok {
+		return
+	}
+	scanStore, ok := p.Store.(ports.PackageTrackingStore)
+	if !ok {
+		return
+	}
+	if history, err := tracker.TrackAWB(ctx, awb); err == nil {
+		_ = scanStore.SavePackageTracking(ctx, id, history)
+	}
 }
 
 func (p *MarketplaceProcessor) reject(ctx context.Context, id int64, action string, courier int64, err error) {
@@ -340,6 +387,23 @@ func (p *MarketplaceProcessor) cancelItems(ctx context.Context, id int64) error 
 				return ports.ErrShippingPending
 			}
 			if parcel.PendingAction == "cancel" {
+				// If Shiprocket detached/cancelled the AWB while leaving the Shiprocket
+				// order active (or AWB is now empty), issue an order-level cancel.
+				if s.AWB == "" && s.ProviderOrderID > 0 {
+					if err = g.Cancel(ctx, s); err != nil {
+						return err
+					}
+					s, err = p.Shipping.Status(ctx, s)
+					if err != nil {
+						return err
+					}
+					if ports.ShipmentCancelled(s.ProviderStatus) {
+						if err = p.Store.SavePackage(ctx, parcel.ID, s, ""); err != nil {
+							return err
+						}
+						continue
+					}
+				}
 				return ports.ErrShippingPending
 			}
 			if err = p.Store.StartPackageAction(ctx, parcel.ID, "cancel"); err != nil {

@@ -9,8 +9,13 @@ import (
 )
 
 templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section) {
+	{{ deliveryFormShown := false }}
 	for _,s:=range storefrontDisplaySections(p,sections) {
 		if !s.Hidden {
+			if s.Type == "products" && p.Route == "/" && p.LiveDeliveryRates && !deliveryFormShown && len(p.SectionProducts[s.ID]) > 0 {
+				@HomeDeliveryPricing()
+				{{ deliveryFormShown = true }}
+			}
 			<div id={ "section-" + s.ID } class={ "sf-section",templ.KV("sf-hide-desktop",s.Responsive.HideDesktop),templ.KV("sf-hide-tablet",s.Responsive.HideTablet),templ.KV("sf-hide-mobile",s.Responsive.HideMobile),templ.KV("home-gifts-band",s.Style=="band") } style={ storefrontSectionStyle(s) } data-storefront-section={ s.ID }>
 				if s.Type=="hero" && p.Storefront!=nil {
 					@StorefrontHero(p, p.Storefront.OrderedSlides())

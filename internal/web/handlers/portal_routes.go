@@ -43,7 +43,7 @@ func sellerPortalAllowed(path string, isOwner bool, permissions []string) bool {
 	}
 	relative := strings.Trim(strings.TrimPrefix(path, "/seller-admin"), "/")
 	switch relative {
-	case "", "products", "products/new", "inventory", "orders", "returns", "earnings", "analytics", "settings", "profile", "account", "onboarding", "support", "terms", "addresses":
+	case "", "products", "products/new", "inventory", "orders", "returns", "earnings", "analytics", "storefront", "settings", "profile", "account", "onboarding", "support", "terms", "addresses", "earnings/export.csv", "analytics/export.csv":
 		return true
 	}
 	return isSellerProductEditPath(relative) || sellerOrderDetailPath(relative)
@@ -61,7 +61,7 @@ func sellerOrderDetailPath(relative string) bool {
 		return false
 	}
 	number := strings.TrimPrefix(relative, "orders/")
-	return number != "" && !strings.Contains(number, "/") && number != "fulfill" && number != "shiprocket"
+	return number != "" && !strings.Contains(number, "/") && number != "fulfill" && number != "shiprocket" && number != "decision"
 }
 
 func isSellerProductEditPath(relative string) bool {

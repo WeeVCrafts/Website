@@ -24,17 +24,35 @@ func sellerReturnRange(value string) string {
 }
 
 func (h *LivePortalHandler) sellerWorkspaceStats(r *http.Request, sellerID int64, page viewmodels.SellerAdminPage) []viewmodels.SellerAdminStat {
+	return h.sellerWorkspaceStatsInto(r, sellerID, &page)
+}
+
+func (h *LivePortalHandler) sellerWorkspaceStatsInto(r *http.Request, sellerID int64, page *viewmodels.SellerAdminPage) []viewmodels.SellerAdminStat {
 	var values [4]int64
 	var labels, icons, tones [4]string
 	var err error
 	switch page.Active {
 	case "products":
-		err = h.queryRow(r, `SELECT COUNT(*),COUNT(*) FILTER(WHERE p.status='approved'),COUNT(DISTINCT p.category_slug),COUNT(*) FILTER(WHERE COALESCE((SELECT SUM(i.available_quantity) FROM product_variants v JOIN inventory_stock i ON i.variant_id=v.id WHERE v.product_id=p.id AND v.status='active'),0)=0) FROM products p WHERE p.seller_id=$1 AND p.status<>'archived'`, sellerID).Scan(&values[0], &values[1], &values[2], &values[3])
+		var draftCount, reviewCount, archivedCount, approvedOut, approvedLow int
+		err = h.queryRow(r, `SELECT COUNT(*) FILTER(WHERE p.status<>'archived'),COUNT(*) FILTER(WHERE p.status='approved'),COUNT(DISTINCT p.category_slug) FILTER(WHERE p.status<>'archived'),COUNT(*) FILTER(WHERE p.status<>'archived' AND COALESCE((SELECT SUM(i.available_quantity) FROM product_variants v JOIN inventory_stock i ON i.variant_id=v.id WHERE v.product_id=p.id AND v.status='active'),0)=0),COUNT(*) FILTER(WHERE p.status='draft'),COUNT(*) FILTER(WHERE p.status='pending_review'),COUNT(*) FILTER(WHERE p.status='archived'),COUNT(*) FILTER(WHERE p.status='approved' AND COALESCE((SELECT SUM(i.available_quantity) FROM product_variants v JOIN inventory_stock i ON i.variant_id=v.id WHERE v.product_id=p.id AND v.status='active'),0)<=0),COUNT(*) FILTER(WHERE p.status='approved' AND COALESCE((SELECT SUM(i.available_quantity) FROM product_variants v JOIN inventory_stock i ON i.variant_id=v.id WHERE v.product_id=p.id AND v.status='active'),0) BETWEEN 1 AND 5) FROM products p WHERE p.seller_id=$1`, sellerID).Scan(&values[0], &values[1], &values[2], &values[3], &draftCount, &reviewCount, &archivedCount, &approvedOut, &approvedLow)
+		if err == nil {
+			page.ProductsAllCount = int(values[0])
+			page.ProductsActiveCount = int(values[1])
+			page.ProductsDraftCount = draftCount
+			page.ProductsReviewCount = reviewCount
+			page.ProductsArchivedCount = archivedCount
+			page.ProductsOutCount = approvedOut
+			page.ProductsLowStockCount = approvedLow
+		}
 		labels = [4]string{"Total products", "Active listings", "Categories", "Out of stock"}
 		icons = [4]string{"inventory_2", "sell", "category", "shopping_cart"}
 		tones = [4]string{"green", "orange", "gold", "green"}
 	case "inventory":
-		err = h.queryRow(r, `SELECT COUNT(*),COALESCE(SUM(i.available_quantity),0),COALESCE(SUM(i.reserved_quantity),0),COUNT(*) FILTER(WHERE COALESCE(i.available_quantity,0)<$2) FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_stock i ON i.variant_id=v.id WHERE p.seller_id=$1 AND v.status='active'`, sellerID, page.LowStockThreshold).Scan(&values[0], &values[1], &values[2], &values[3])
+		var prodCount int
+		err = h.queryRow(r, `SELECT COUNT(*),COALESCE(SUM(i.available_quantity),0),COALESCE(SUM(i.reserved_quantity),0),COUNT(*) FILTER(WHERE COALESCE(i.available_quantity,0)<$2),COUNT(DISTINCT p.id) FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_stock i ON i.variant_id=v.id WHERE p.seller_id=$1 AND v.status='active'`, sellerID, page.LowStockThreshold).Scan(&values[0], &values[1], &values[2], &values[3], &prodCount)
+		if err == nil {
+			page.ProductsAllCount = prodCount
+		}
 		labels = [4]string{"Total variants", "Available stock", "Reserved stock", "Low stock (< " + strconv.Itoa(page.LowStockThreshold) + ")"}
 		icons = [4]string{"inventory_2", "category", "bookmark", "bar_chart"}
 		tones = [4]string{"green", "gold", "orange", "blue"}

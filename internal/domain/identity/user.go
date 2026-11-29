@@ -19,13 +19,17 @@ func ValidRole(role Role) bool {
 func CompanyRole(role Role) bool { return role == RoleAdmin || role == RoleSuperAdmin }
 
 type User struct {
-	ID            int64     `json:"id"`
-	Email         string    `json:"email"`
-	DisplayName   string    `json:"display_name"`
-	Status        string    `json:"status"`
-	EmailVerified bool      `json:"email_verified"`
-	Roles         []Role    `json:"roles"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID                 int64     `json:"id"`
+	Email              string    `json:"email"`
+	DisplayName        string    `json:"display_name"`
+	Phone              string    `json:"phone,omitempty"`
+	WhatsAppPhone      string    `json:"whatsapp_phone,omitempty"`
+	WhatsAppSameAsPhone bool     `json:"whatsapp_same_as_phone,omitempty"`
+	PhoneVerified      bool      `json:"phone_verified,omitempty"`
+	Status             string    `json:"status"`
+	EmailVerified      bool      `json:"email_verified"`
+	Roles              []Role    `json:"roles"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 type RoleAssignment struct {

@@ -17,6 +17,7 @@ templ MarketplaceWorkspace(p viewmodels.MarketplacePage) {
   if p.Role=="super_admin" && p.Number=="" {
    <nav class="fulfillment-tabs" aria-label="Fulfillment sections">
     <a href={templ.SafeURL(p.Root+"?tab=operations")} aria-current={tabCurrent(p.Tab=="operations")}>Operations</a>
+    <a href={templ.SafeURL(p.Root+"?tab=analytics")} aria-current={tabCurrent(p.Tab=="analytics")}>Analytics</a>
     <a href={templ.SafeURL(p.SetupURL())} aria-current={tabCurrent(p.Tab=="setup")}>Setup</a>
    </nav>
   }
@@ -26,6 +27,8 @@ templ MarketplaceWorkspace(p viewmodels.MarketplacePage) {
 }
   if p.Tab=="setup" && p.Setup!=nil {
    @MarketplaceSetupWorkspace(p)
+  } else if p.Tab=="analytics" {
+   @MarketplaceAnalytics(p)
   } else {
    @MarketplaceOperations(p)
   }
@@ -153,5 +156,98 @@ templ MarketplacePickupSetup(p viewmodels.MarketplacePage) {
 } else if p.SetupContext.Get("pickup_choices")=="1" && p.PickupError=="" {
 <p>No verified pickup locations are available. Complete pickup verification in Shiprocket, then refresh.</p>
 }
+ </section>
+}
+
+templ MarketplaceAnalytics(p viewmodels.MarketplacePage) {
+ <section class="commerce-panel">
+  <h2>Fulfillment analytics</h2>
+  if p.AnalyticsUnavailable || p.Analytics==nil {
+   <p role="status">Fulfillment metrics are temporarily unavailable. <a href={templ.SafeURL(p.Root+"?tab=analytics")}>Reload analytics</a>.</p>
+  } else {
+   <p>Metrics refresh about every 15 minutes. Each table shows up to 30 results by volume.</p>
+   <h3>Courier performance by destination</h3>
+   if len(p.Analytics.CourierLanes)==0 {
+    <p>No courier shipments recorded.</p>
+   } else {
+    <div class="ui-table-region" tabindex="0" role="region" aria-label="Courier performance by destination">
+     <table class="ui-table ui-table--records">
+      <thead><tr>
+       <th scope="col">Courier</th><th scope="col">State</th><th scope="col">Shipments</th>
+       <th scope="col">Delivered</th><th scope="col">Delivery exceptions</th><th scope="col">Returns to origin</th>
+       <th scope="col">Average transit (hours)</th><th scope="col">On time / tracked estimates</th>
+      </tr></thead>
+      <tbody>
+       for _,lane:=range p.Analytics.CourierLanes {
+        <tr>
+         <th scope="row">{lane.Courier}</th><td>{lane.DestinationState}</td><td>{fmt.Sprint(lane.TotalShipments)}</td>
+         <td>{fmt.Sprint(lane.DeliveredCount)}</td><td>{fmt.Sprint(lane.NDRCount)}</td><td>{fmt.Sprint(lane.RTOCount)}</td>
+         <td>{marketplaceMetricHours(lane.AvgTransitHours)}</td>
+         <td>
+          if lane.EDDTrackedCount>0 {
+           {fmt.Sprintf("%d / %d",lane.OnTimeCount,lane.EDDTrackedCount)}
+          } else {
+           —
+          }
+         </td>
+        </tr>
+       }
+      </tbody>
+     </table>
+    </div>
+   }
+   <h3>Seller acceptance and handover</h3>
+   if len(p.Analytics.SellerSLAs)==0 {
+    <p>No seller activity recorded.</p>
+   } else {
+    <div class="ui-table-region" tabindex="0" role="region" aria-label="Seller acceptance and handover">
+     <table class="ui-table ui-table--records">
+      <thead><tr>
+       <th scope="col">Seller</th><th scope="col">Orders</th><th scope="col">Accepted</th>
+       <th scope="col">Median acceptance (hours)</th><th scope="col">Median handover (hours)</th>
+       <th scope="col">24-hour reminders</th><th scope="col">48-hour escalations</th>
+      </tr></thead>
+      <tbody>
+       for _,seller:=range p.Analytics.SellerSLAs {
+        <tr>
+         <th scope="row">{seller.SellerName}</th><td>{fmt.Sprint(seller.TotalOrders)}</td><td>{fmt.Sprint(seller.AcceptedCount)}</td>
+         <td>{marketplaceMetricHours(seller.MedianAcceptHours)}</td><td>{marketplaceMetricHours(seller.MedianHandoverHrs)}</td>
+         <td>{fmt.Sprint(seller.Overdue24hCount)}</td><td>{fmt.Sprint(seller.Escalated48hCount)}</td>
+        </tr>
+       }
+      </tbody>
+     </table>
+    </div>
+   }
+   <h3>Checkout shipping quotes</h3>
+   if len(p.Analytics.ShippingMargins)==0 {
+    <p>No checkout shipping quote history recorded.</p>
+   } else {
+    <div class="ui-table-region" tabindex="0" role="region" aria-label="Checkout shipping quotes">
+     <table class="ui-table ui-table--records">
+      <thead><tr>
+       <th scope="col">Seller</th><th scope="col">Courier</th><th scope="col">Packages</th>
+       <th scope="col">Total quoted</th><th scope="col">Average quote</th><th scope="col">Average weight (g)</th>
+      </tr></thead>
+      <tbody>
+       for _,quote:=range p.Analytics.ShippingMargins {
+        <tr>
+         <th scope="row">{quote.SellerName}</th><td>{quote.Courier}</td><td>{fmt.Sprint(quote.PackageCount)}</td>
+         <td>{commerceMoney(quote.TotalQuotedCents)}</td>
+         <td>
+          if quote.AvgQuotedCents>0 {
+           {commerceMoney(quote.AvgQuotedCents)}
+          } else {
+           —
+          }
+         </td>
+         <td>{fmt.Sprint(quote.AvgWeightGrams)}</td>
+        </tr>
+       }
+      </tbody>
+     </table>
+    </div>
+   }
+  }
  </section>
 }

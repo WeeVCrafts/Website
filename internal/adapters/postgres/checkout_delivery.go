@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"strconv"
 	"sync"
@@ -15,14 +16,15 @@ import (
 )
 
 type DeliveryProfile struct {
-	PostalCode              string
-	PackingGrams, PackingCM int
+	PostalCode, PickupLocation string
+	PackingGrams, PackingCM    int
 }
 
 type checkoutDelivery struct {
 	checker     ports.CheckoutDeliveryChecker
 	environment string
 	profiles    map[int64]DeliveryProfile
+	sharedCache ports.Cache
 	mu          sync.Mutex
 	cache       map[deliveryRoute]deliveryCacheEntry
 }
@@ -39,23 +41,43 @@ type deliveryCacheEntry struct {
 	expires   time.Time
 }
 
+type cachedDeliveryPayload struct {
+	Available bool                `json:"available"`
+	Days      int                 `json:"days"`
+	Rate      ports.CourierOption `json:"rate"`
+}
+
 type deliveryLine struct {
-	variant, seller int64
-	price           int64
-	quantity        int
-	parcel          ports.Parcel
-	verifiedPickup  string
+	variant, seller                int64
+	price                          int64
+	quantity                       int
+	parcel                         ports.Parcel
+	verifiedPickup, pickupLocation string
 }
 type deliveryDecision struct {
-	seller   int64
-	method   string
-	days     int
-	estimate ports.Parcel
-	rate     ports.CourierOption
+	seller, variant                  int64
+	method                           string
+	days                             int
+	estimate                         ports.Parcel
+	rate                             ports.CourierOption
+	pickupLocation, pickupPostalCode string
 }
 
 func (r *CommerceRepository) ConfigureCheckoutDelivery(checker ports.CheckoutDeliveryChecker, profiles map[int64]DeliveryProfile, environment string) {
-	r.delivery = &checkoutDelivery{checker: checker, environment: environment, profiles: maps.Clone(profiles), cache: make(map[deliveryRoute]deliveryCacheEntry)}
+	var shared ports.Cache
+	if r.delivery != nil {
+		shared = r.delivery.sharedCache
+	}
+	r.delivery = &checkoutDelivery{checker: checker, environment: environment, profiles: maps.Clone(profiles), sharedCache: shared, cache: make(map[deliveryRoute]deliveryCacheEntry)}
+}
+
+// WithDeliveryCache attaches a shared cache (e.g. Redis) for checkout delivery
+// quotes so multi-instance traffic shares courier rates across replicas.
+func (r *CommerceRepository) WithDeliveryCache(cache ports.Cache) *CommerceRepository {
+	if r.delivery != nil {
+		r.delivery.sharedCache = cache
+	}
+	return r
 }
 
 func (r *CommerceRepository) LiveDeliveryRates() bool {
@@ -87,7 +109,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 			return nil, err
 		}
 	}
-	query := `SELECT v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,COALESCE(sp.postal_code,'')
+	query := `SELECT v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,COALESCE(sp.postal_code,''),COALESCE(sp.pickup_location,'')
 	FROM carts c JOIN cart_items ci ON ci.cart_id=c.id JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id
 	JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id
 	LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=p.seller_id AND sp.verified
@@ -100,7 +122,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 	var lines []deliveryLine
 	for rows.Next() {
 		var l deliveryLine
-		if err := rows.Scan(&l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.verifiedPickup); err != nil {
+		if err := rows.Scan(&l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.verifiedPickup, &l.pickupLocation); err != nil {
 			return nil, err
 		}
 		lines = append(lines, l)
@@ -145,6 +167,11 @@ func summarizeCheckoutDelivery(decisions []deliveryDecision) domain.CheckoutDeli
 		if decision.method != "shiprocket" {
 			result.State = "assisted"
 		}
+		if decision.method == "shiprocket" && decision.rate.RateCents > 0 {
+			result.Shipments = append(result.Shipments, domain.CheckoutShipmentEstimate{
+				VariantID: decision.variant, ShippingCents: decision.rate.RateCents, TransitDays: decision.days,
+			})
+		}
 		allEstimated = allEstimated && decision.days > 0
 		result.TransitDays = max(result.TransitDays, decision.days)
 	}
@@ -180,6 +207,7 @@ func (r *CommerceRepository) deliveryProfiles(lines []deliveryLine) map[int64]De
 		if line.verifiedPickup != "" {
 			profile := r.delivery.profiles[line.seller]
 			profile.PostalCode = line.verifiedPickup
+			profile.PickupLocation = line.pickupLocation
 			profiles[line.seller] = profile
 		}
 	}
@@ -194,7 +222,7 @@ func estimateCheckoutParcels(lines []deliveryLine, profiles map[int64]DeliveryPr
 		if !ok {
 			i = len(decisions)
 			indexes[line.seller] = i
-			decisions = append(decisions, deliveryDecision{seller: line.seller, method: "manual"})
+			decisions = append(decisions, deliveryDecision{seller: line.seller, variant: line.variant, method: "manual"})
 		}
 		if _, mapped := profiles[line.seller]; !mapped {
 			continue
@@ -267,6 +295,8 @@ func (d *checkoutDelivery) check(ctx context.Context, lines []deliveryLine, pin 
 			return nil, ports.ErrDeliveryUnavailable
 		}
 		decision.method = "shiprocket"
+		decision.pickupLocation = profile.PickupLocation
+		decision.pickupPostalCode = profile.PostalCode
 		decision.days = quote.days
 		decision.rate = quote.rate
 	}
@@ -280,6 +310,22 @@ func (d *checkoutDelivery) available(ctx context.Context, route deliveryRoute, p
 	d.mu.Unlock()
 	if ok && now.Before(entry.expires) {
 		return entry, nil
+	}
+	cacheKey := fmt.Sprintf("delivery:route:%s:%t:%s:%s:%d:%dx%dx%d",
+		d.environment, priced, route.origin, route.destination, route.parcel.WeightGrams, route.parcel.LengthCM, route.parcel.WidthCM, route.parcel.HeightCM)
+	if d.sharedCache != nil {
+		if raw, cacheErr := d.sharedCache.Get(ctx, cacheKey); cacheErr == nil {
+			var payload cachedDeliveryPayload
+			if json.Unmarshal(raw, &payload) == nil {
+				loaded := deliveryCacheEntry{available: payload.Available, days: payload.Days, rate: payload.Rate, expires: now.Add(time.Minute)}
+				d.mu.Lock()
+				if len(d.cache) < 4096 {
+					d.cache[route] = loaded
+				}
+				d.mu.Unlock()
+				return loaded, nil
+			}
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return deliveryCacheEntry{}, err
@@ -302,6 +348,17 @@ func (d *checkoutDelivery) available(ctx context.Context, route deliveryRoute, p
 	if err != nil {
 		return deliveryCacheEntry{}, err
 	}
+	ttl := time.Minute
+	ttlSeconds := 60
+	if entry.available {
+		ttl = 5 * time.Minute
+		ttlSeconds = 300
+	}
+	if d.sharedCache != nil {
+		if raw, marshalErr := json.Marshal(cachedDeliveryPayload{Available: entry.available, Days: entry.days, Rate: entry.rate}); marshalErr == nil {
+			_ = d.sharedCache.Set(ctx, cacheKey, raw, ttlSeconds)
+		}
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if len(d.cache) >= 4096 {
@@ -312,7 +369,7 @@ func (d *checkoutDelivery) available(ctx context.Context, route deliveryRoute, p
 		}
 	}
 	if len(d.cache) < 4096 {
-		entry.expires = now.Add(5 * time.Minute)
+		entry.expires = now.Add(ttl)
 		d.cache[route] = entry
 	}
 	return entry, nil
@@ -322,9 +379,11 @@ func (d *checkoutDelivery) saveDecisions(ctx context.Context, tx pgx.Tx, order i
 	for _, decision := range decisions {
 		estimate, err := json.Marshal(struct {
 			ports.Parcel
-			CourierID int64 `json:"courier_id,omitempty"`
-			RateCents int64 `json:"rate_cents,omitempty"`
-		}{decision.estimate, decision.rate.ID, decision.rate.RateCents})
+			CourierID        int64  `json:"courier_id,omitempty"`
+			RateCents        int64  `json:"rate_cents,omitempty"`
+			PickupLocation   string `json:"pickup_location,omitempty"`
+			PickupPostalCode string `json:"pickup_postal_code,omitempty"`
+		}{decision.estimate, decision.rate.ID, decision.rate.RateCents, decision.pickupLocation, decision.pickupPostalCode})
 		if err != nil {
 			return err
 		}

@@ -202,7 +202,9 @@ func (h *LiveStorefrontHandler) saveCustomerProfile(w http.ResponseWriter, r *ht
 		if !active {
 			return ports.ErrForbidden
 		}
-		if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$1,phone=$2,updated_at=NOW() WHERE id=$3`, name, phone, userID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE users
+			SET display_name=$1,phone=$2,phone_verified_at=CASE WHEN phone IS DISTINCT FROM $2 THEN NULL ELSE phone_verified_at END,updated_at=NOW()
+			WHERE id=$3`, name, phone, userID); err != nil {
 			return err
 		}
 		if remove {

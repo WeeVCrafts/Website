@@ -247,7 +247,11 @@ templ ProductCard(product viewmodels.Product, showAction bool, priority ...bool)
       <p class="product-review-empty">No reviews yet</p>
     }
 
-    <div class="card-price-row"><div class="price"><strong>{ product.Price }</strong><del>{ product.CompareAt }</del>
+    <div class="card-price-row"><div class="price"><strong data-card-base-price>{ product.Price }</strong>
+      if product.InStock && product.VariantID > 0 && product.PriceCents > 0 {
+        <strong data-card-delivery-price={ fmt.Sprint(product.PriceCents) } data-card-delivery-variant={ fmt.Sprint(product.VariantID) } hidden></strong>
+      }
+      <del>{ product.CompareAt }</del>
       if product.Discount != "" {
     <mark>{ product.Discount }</mark>
     }
@@ -260,6 +264,9 @@ templ ProductCard(product viewmodels.Product, showAction bool, priority ...bool)
         Sold out
       }
     </span></div>
+    if product.InStock && product.VariantID > 0 && product.PriceCents > 0 {
+      <small data-card-delivery-detail hidden></small>
+    }
     <div class="card-actions">
     if showAction {
     <a class="outline-button quick-view-link" href={ "/products/" + product.Slug } data-quick-view aria-label={ "Quick view " + product.Name }>Quick view</a>

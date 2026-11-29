@@ -21,6 +21,11 @@ func NewProductSearchRepository(pool *pgxpool.Pool) *ProductSearchRepository {
 	return &ProductSearchRepository{pool: pool}
 }
 
+func (r *ProductSearchRepository) RefreshFeaturedPopularity(ctx context.Context) error {
+	_, err := r.pool.Exec(ctx, `SELECT refresh_featured_popularity()`)
+	return err
+}
+
 func (r *ProductSearchRepository) Search(ctx context.Context, query, categorySlug string, limit, offset int) ([]domaincatalog.Product, int, error) {
 	return r.SearchWithOptions(ctx, ports.ProductSearchOptions{Query: query, CategorySlug: categorySlug, Limit: limit, Offset: offset})
 }
@@ -47,9 +52,6 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 		orderBy = "catalog_search_score(sd,$1) DESC,p.id ASC"
 	}
 	if options.Featured {
-		if _, err := r.pool.Exec(ctx, `SELECT refresh_featured_popularity()`); err != nil {
-			return nil, 0, err
-		}
 		orderBy = "p.featured_pinned DESC,CASE WHEN p.featured_pinned THEN p.featured_rank ELSE 1000001 END,coalesce(fp.paid_units,0) DESC,p.created_at DESC,p.id ASC"
 	}
 	switch options.Sort {

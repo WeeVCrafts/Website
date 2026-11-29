@@ -279,3 +279,51 @@ test('operator can reach the delivery queue and approve manual dispatch by keybo
   await shipment.getByRole('button', { name: 'Allow manual dispatch' }).press('Enter');
   await expect(page).toHaveURL(/delivery-exceptions\?notice=saved$/);
 });
+
+test('package tracking and redelivery work with the keyboard on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/orders/QA-DELIVERY?tab=packages');
+  await expect(page.getByText(/Last scan/)).toContainText('Hyderabad');
+  await page.locator('summary').filter({ hasText: 'Tracking history' }).press('Enter');
+  await expect(page.getByText('Delivery attempted')).toBeVisible();
+  await page.locator('summary').filter({ hasText: 'Request redelivery' }).press('Space');
+  const request = page.locator('form').filter({ has: page.getByRole('button', { name: 'Request redelivery' }) });
+  await expect(request.getByLabel('Preferred delivery date')).toHaveAttribute('required', '');
+  await expect(request.locator('[name=package_id]')).toHaveValue('42');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+
+  await page.goto('/orders/QA-DELIVERY?tab=packages&pending=1');
+  await expect(page.getByText('A redelivery request is awaiting courier confirmation.')).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'Request redelivery' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Documents', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'parcel.mp4' })).toHaveAttribute('href', '/account/fulfillment?order=QA-DELIVERY&packing_video=19');
+});
+
+test('seller quick packing and video upload use separate forms', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/seller-admin/orders/QA-DELIVERY?tab=packages');
+  await page.locator('summary').filter({ hasText: 'Pack remaining items in one parcel' }).press('Enter');
+  const packing = page.locator('form').filter({ has: page.getByRole('button', { name: 'Save package and mark ready to ship' }) });
+  await expect(packing.getByText('Ceramic mug × 2')).toBeVisible();
+  await expect(packing.getByLabel('Pre-dispatch quality-check evidence')).toHaveAttribute('required', '');
+  await expect(packing.locator('[name=revision]')).toHaveValue('3');
+  await page.locator('summary').filter({ hasText: 'Add packing video' }).press('Enter');
+  const upload = page.locator('form').filter({ has: page.getByRole('button', { name: 'Upload packing video' }) });
+  await expect(upload).toHaveAttribute('enctype', 'multipart/form-data');
+  await expect(upload.getByLabel('Packing video')).toHaveAttribute('type', 'file');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
+test('Super Admin can find queued job recovery and fulfillment analytics', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/super-admin/fulfillment-preview');
+  const recovery = page.locator('form').filter({ has: page.getByRole('button', { name: 'Run now' }) });
+  await expect(recovery.getByLabel('Reason for running now')).toHaveAttribute('required', '');
+  await expect(recovery.locator('[name=case_id]')).toHaveValue('42');
+  await page.getByRole('navigation', { name: 'Fulfillment sections' }).getByRole('link', { name: 'Analytics' }).click();
+  const table = page.getByRole('region', { name: 'Courier performance by destination' });
+  await expect(table.getByRole('rowheader', { name: 'Fixture courier' })).toBeVisible();
+  await table.focus();
+  await expect(table).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});

@@ -181,3 +181,117 @@ func TestShiprocketDocumentURLAllowsSandboxCDNOnlyInSandbox(t *testing.T) {
 		}
 	}
 }
+
+type memoryTokenCache struct {
+	data map[string][]byte
+}
+
+func (m *memoryTokenCache) Get(_ context.Context, key string) ([]byte, error) {
+	if v, ok := m.data[key]; ok {
+		return v, nil
+	}
+	return nil, ports.ErrCacheMiss
+}
+func (m *memoryTokenCache) Set(_ context.Context, key string, value []byte, _ int) error {
+	if m.data == nil {
+		m.data = map[string][]byte{}
+	}
+	m.data[key] = append([]byte(nil), value...)
+	return nil
+}
+func (m *memoryTokenCache) Delete(_ context.Context, key string) error {
+	delete(m.data, key)
+	return nil
+}
+
+func TestShiprocketCancelFallsBackToOrderCancelWhenPrePickupAWBCancelLeavesOrderActive(t *testing.T) {
+	awbCancelled := false
+	orderCancelled := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/external/auth/login":
+			fmt.Fprint(w, `{"token":"tok"}`)
+		case "POST /v1/external/orders/cancel/shipment/awbs":
+			awbCancelled = true
+			fmt.Fprint(w, `{"message":"AWB cancellation requested"}`)
+		case "POST /v1/external/orders/cancel":
+			orderCancelled = true
+			fmt.Fprint(w, `{"message":"Order cancelled"}`)
+		case "GET /v1/external/orders/show/42":
+			if orderCancelled {
+				fmt.Fprint(w, `{"data":{"id":42,"channel_order_id":"WC-1-S2","status":"CANCELED","shipments":[{"id":17,"awb":"","courier":"","status":"PICKUP SCHEDULED"}]}}`)
+				return
+			}
+			fmt.Fprint(w, `{"data":{"id":42,"channel_order_id":"WC-1-S2","status":"PICKUP SCHEDULED","shipments":[{"id":17,"awb":"","courier":"DTDC","status":"PICKUP SCHEDULED"}]}}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, "ops@example.com", "secret")
+	if err := client.Cancel(t.Context(), ports.Shipment{Reference: "WC-1-S2", ProviderOrderID: 42, ProviderShipmentID: 17, AWB: "AWB99", ProviderStatus: "PICKUP SCHEDULED"}); err != nil {
+		t.Fatalf("cancel fallback failed: %v", err)
+	}
+	if !awbCancelled || !orderCancelled {
+		t.Fatalf("expected AWB cancel then order cancel fallback: awb=%t order=%t", awbCancelled, orderCancelled)
+	}
+	s, err := client.Status(t.Context(), ports.Shipment{Reference: "WC-1-S2", ProviderOrderID: 42, ProviderShipmentID: 17})
+	if err != nil || !ports.ShipmentCancelled(s.ProviderStatus) {
+		t.Fatalf("order-level CANCELED should take priority over stale shipment status: err=%v status=%q", err, s.ProviderStatus)
+	}
+}
+
+func TestShiprocketTrackAWBParsesScanHistoryAndEDD(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/external/auth/login":
+			fmt.Fprint(w, `{"token":"tok"}`)
+		case "GET /v1/external/courier/track/awb/AWB123":
+			fmt.Fprint(w, `{"tracking_data":{"etd":"2026-11-30 18:00:00","shipment_status":6,"shipment_track":[{"current_status":"In Transit"}],"shipment_track_activities":[{"date":"2026-11-26 10:00:00","activity":"Picked Up","location":"Jaipur Hub","sr-status-label":"PICKED UP"},{"date":"2026-11-27 14:30:00","activity":"Reached Hub","location":"Delhi Gateway","sr-status-label":"IN TRANSIT"}]}}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	client := New(server.URL, "ops@example.com", "secret")
+	history, err := client.TrackAWB(t.Context(), "AWB123")
+	if err != nil {
+		t.Fatalf("track awb: %v", err)
+	}
+	if history.EstimatedDeliveryAt == nil || len(history.Scans) != 2 || history.Scans[0].Location != "Jaipur Hub" || history.Scans[1].Status != "IN TRANSIT" {
+		t.Fatalf("unexpected tracking history: %+v", history)
+	}
+}
+
+func TestShiprocketTokenCacheReusesAndInvalidatesOn401(t *testing.T) {
+	logins := 0
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/external/auth/login":
+			logins++
+			fmt.Fprintf(w, `{"token":"tok-%d"}`, logins)
+		case "/v1/external/settings/company/pickup":
+			calls++
+			if calls == 2 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"data":{"shipping_address":[]}}`)
+		}
+	}))
+	defer server.Close()
+	cache := &memoryTokenCache{}
+	c1 := New(server.URL, "ops@example.com", "secret").WithTokenCache(cache)
+	if _, err := c1.PickupLocations(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	c2 := New(server.URL, "ops@example.com", "secret").WithTokenCache(cache)
+	if _, err := c2.PickupLocations(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if logins != 2 {
+		t.Fatalf("expected initial cached token reuse across instances followed by refresh after 401: logins=%d calls=%d", logins, calls)
+	}
+}

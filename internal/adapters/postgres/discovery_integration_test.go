@@ -65,8 +65,11 @@ func TestDiscoverySearchTagsTyposFacetsAndFeatured(t *testing.T) {
 	}
 	must(`INSERT INTO order_items(order_id,variant_id,product_name,sku,unit_price_cents,quantity,line_total_cents) VALUES($1,$2,'Copper bowl','saved-sku',10000,2,20000)`, order, variants[1])
 	must(`INSERT INTO payment_attempts(order_id,provider,status,amount_cents) VALUES($1,'qa','captured',20000),($1,'qa','captured',20000)`, order)
-	// Advance the existing snapshot before asserting newly recorded sales.
+	// Advance the existing snapshot and invoke the worker refresh helper before asserting newly recorded sales.
 	must(`UPDATE featured_popularity SET refreshed_at=now()-interval '16 minutes'`)
+	if err := repository.RefreshFeaturedPopularity(ctx); err != nil {
+		t.Fatal(err)
+	}
 	options := ports.ProductSearchOptions{CategorySlug: category, Featured: true, InStock: true, Limit: 24}
 	products, _, err = repository.SearchWithOptions(ctx, options)
 	if err != nil || products[0].ID != ids[1] {
@@ -88,6 +91,9 @@ func TestDiscoverySearchTagsTyposFacetsAndFeatured(t *testing.T) {
 	}
 	must(`INSERT INTO payment_refunds(order_id,request_key,amount_cents,currency,status) VALUES($1,$2,20000,'INR','processed')`, order, suffix)
 	must(`UPDATE featured_popularity SET refreshed_at=now()-interval '16 minutes'`)
+	if err := repository.RefreshFeaturedPopularity(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err = repository.SearchWithOptions(ctx, options); err != nil {
 		t.Fatal(err)
 	}

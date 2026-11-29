@@ -21,6 +21,7 @@ import (
 const confirmationOrder = "QA-PAYMENT"
 
 func registerRecoveryRoutes(mux *http.ServeMux) {
+	registerFulfillmentUpdateRoutes(mux)
 	for _, route := range []string{"/super-admin/navigation-reference", "/super-admin/fulfillment"} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			p := fixtureAdminOrderPage(r)

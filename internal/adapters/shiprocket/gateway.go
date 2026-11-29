@@ -3,6 +3,7 @@ package shiprocket
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ type Gateway struct {
 	client                *http.Client
 	mu                    sync.Mutex
 	token                 string
+	tokenCache            ports.Cache
 	courierResult         func(bool, error)
 	authDone              chan struct{}
 }
@@ -34,6 +36,18 @@ func New(base, email, password string) *Gateway {
 	}}
 }
 
+// WithTokenCache stores the Shiprocket bearer token in a shared cache (e.g. Redis)
+// so restarts and replicas reuse the existing token until expiry or 401.
+func (g *Gateway) WithTokenCache(cache ports.Cache) *Gateway {
+	g.tokenCache = cache
+	return g
+}
+
+func (g *Gateway) tokenCacheKey() string {
+	sum := sha256.Sum256([]byte(g.base + "|" + g.email))
+	return fmt.Sprintf("shiprocket:auth:token:%x", sum[:8])
+}
+
 func (g *Gateway) ObserveCourierResults(observer func(bool, error)) { g.courierResult = observer }
 
 func (g *Gateway) authenticate(ctx context.Context, expired string) (string, error) {
@@ -43,6 +57,9 @@ func (g *Gateway) authenticate(ctx context.Context, expired string) (string, err
 			token := g.token
 			g.mu.Unlock()
 			return token, nil
+		}
+		if expired != "" && g.token == expired {
+			g.token = ""
 		}
 		if g.authDone == nil {
 			g.authDone = make(chan struct{})
@@ -63,6 +80,19 @@ func (g *Gateway) authenticate(ctx context.Context, expired string) (string, err
 		g.authDone = nil
 		g.mu.Unlock()
 	}()
+	if g.tokenCache != nil {
+		if expired != "" {
+			_ = g.tokenCache.Delete(ctx, g.tokenCacheKey())
+		} else if cached, err := g.tokenCache.Get(ctx, g.tokenCacheKey()); err == nil && len(cached) > 0 {
+			token := string(cached)
+			if token != expired {
+				g.mu.Lock()
+				g.token = token
+				g.mu.Unlock()
+				return token, nil
+			}
+		}
+	}
 	var response struct {
 		Token string `json:"token"`
 	}
@@ -80,6 +110,9 @@ func (g *Gateway) authenticate(ctx context.Context, expired string) (string, err
 	g.mu.Lock()
 	g.token = response.Token
 	g.mu.Unlock()
+	if g.tokenCache != nil {
+		_ = g.tokenCache.Set(ctx, g.tokenCacheKey(), []byte(response.Token), 86400)
+	}
 	return g.token, nil
 }
 

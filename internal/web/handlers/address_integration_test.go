@@ -102,7 +102,7 @@ func TestAddressEditRejectsForeignOrMissingAddressWithoutCreatingOne(t *testing.
 			return response
 		}
 		fields := map[string]string{
-			"return_to": "/seller-admin/profile", "recipient_name": "QA recipient", "phone": "9000000000",
+			"return_to": "/seller-admin/settings?tab=security", "recipient_name": "QA recipient", "phone": "9000000000",
 			"line1": "3 QA Lane", "city": "Bengaluru", "state": "Karnataka", "postal_code": "560001", "country_code": "IN",
 		}
 		for _, token := range []string{"", "incorrect"} {
@@ -114,7 +114,7 @@ func TestAddressEditRejectsForeignOrMissingAddressWithoutCreatingOne(t *testing.
 		}
 		fields["csrf_token"] = session.CSRFToken
 		response := post("/seller-admin/addresses", fields, handler.saveAddress)
-		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/seller-admin/profile?notice=Address+saved" {
+		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/seller-admin/settings?tab=security&notice=Address+saved" {
 			t.Fatalf("valid save returned %d: %s", response.Code, response.Body.String())
 		}
 		var savedID int64
@@ -122,10 +122,10 @@ func TestAddressEditRejectsForeignOrMissingAddressWithoutCreatingOne(t *testing.
 			t.Fatal(err)
 		}
 		deleteFields := map[string]string{
-			"csrf_token": session.CSRFToken, "address_id": fmt.Sprint(savedID), "return_to": "/seller-admin/profile",
+			"csrf_token": session.CSRFToken, "address_id": fmt.Sprint(savedID), "return_to": "/seller-admin/settings?tab=security",
 		}
 		response = post("/seller-admin/addresses/delete", deleteFields, handler.deleteAddress)
-		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/seller-admin/profile?notice=Address+deleted" {
+		if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/seller-admin/settings?tab=security&notice=Address+deleted" {
 			t.Fatalf("valid delete returned %d: %s", response.Code, response.Body.String())
 		}
 		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM addresses WHERE user_id=$1`, otherID).Scan(&count); err != nil || count != 0 {

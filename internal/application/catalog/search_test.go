@@ -80,8 +80,12 @@ func (c *searchCache) Set(_ context.Context, _ string, value []byte, _ int) erro
 }
 func (c *searchCache) Delete(context.Context, string) error { return nil }
 
-func TestSearchServiceIgnoresIndexAndPreservesDatabaseTotal(t *testing.T) {
-	repository := &searchRepository{searchProducts: []domain.Product{{Slug: "soap"}}, searchTotal: 7}
+func TestSearchServiceUsesEngineAndHydratesFromDatabase(t *testing.T) {
+	repository := &searchRepository{
+		hydrated:       []domain.Product{{Slug: "soap"}},
+		searchProducts: []domain.Product{{Slug: "fallback"}},
+		searchTotal:    1,
+	}
 	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"soap", "soap", ""}, Total: 7}}
 	service := NewSearchServiceWithEngine(repository, nil, engine)
 
@@ -92,24 +96,28 @@ func TestSearchServiceIgnoresIndexAndPreservesDatabaseTotal(t *testing.T) {
 	if total != 7 || len(products) != 1 || products[0].Slug != "soap" {
 		t.Fatalf("unexpected hydrated search result: total=%d products=%+v", total, products)
 	}
-	if engine.calls != 0 || repository.hydrateCalls != 0 || repository.searchCalls != 1 {
-		t.Fatalf("expected canonical PostgreSQL path, engine=%d hydrate=%d postgres=%d", engine.calls, repository.hydrateCalls, repository.searchCalls)
+	if engine.calls != 1 || repository.hydrateCalls != 1 || repository.searchCalls != 0 {
+		t.Fatalf("expected Meilisearch + DB hydration path, engine=%d hydrate=%d postgres=%d", engine.calls, repository.hydrateCalls, repository.searchCalls)
 	}
 }
 
-func TestSearchServiceUsesDatabaseForUnfilteredSearch(t *testing.T) {
+func TestSearchServiceUsesDatabaseForEmptyQueryOrDatabaseOnly(t *testing.T) {
 	repository := &searchRepository{searchProducts: []domain.Product{{Slug: "soap"}}, searchTotal: 1}
 	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"soap"}, Total: 1}}
 	service := NewSearchServiceWithEngine(repository, nil, engine)
 
-	products, total, err := service.SearchWithOptions(context.Background(), "soap", "", SearchSortRelevance, 12, 0)
+	products, total, err := service.SearchWithOptions(context.Background(), "", "", SearchSortRelevance, 12, 0)
 	if err != nil || total != 1 || len(products) != 1 {
 		t.Fatalf("search options failed: total=%d products=%+v err=%v", total, products, err)
 	}
 	if engine.calls != 0 || repository.searchCalls != 1 {
-		t.Fatal("optional index changed canonical search")
+		t.Fatal("empty query should browse directly from PostgreSQL")
 	}
 
+	_, _, _, err = service.SearchWithFilters(context.Background(), ports.ProductSearchOptions{Query: "soap", DatabaseOnly: true, Limit: 12})
+	if err != nil || engine.calls != 0 || repository.searchCalls != 2 {
+		t.Fatalf("DatabaseOnly search should skip engine: engine=%d postgres=%d err=%v", engine.calls, repository.searchCalls, err)
+	}
 }
 
 func TestSearchServiceNormalizesAndForwardsListingFilters(t *testing.T) {
@@ -163,7 +171,10 @@ func TestSearchServiceUsesDatabaseForLiveListingFilters(t *testing.T) {
 }
 
 func TestSearchServiceReturnsFacetsAndObservesBackend(t *testing.T) {
-	repository := &searchRepository{searchProducts: []domain.Product{{Slug: "soap"}}, searchTotal: 3, facets: []ports.SearchFacet{{Value: "natural-care", Label: "Natural care", Count: 3}}}
+	repository := &searchRepository{
+		hydrated: []domain.Product{{Slug: "soap"}},
+		facets:   []ports.SearchFacet{{Value: "natural-care", Label: "Natural care", Count: 3}},
+	}
 	observer := &searchObserver{}
 	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"soap"}, Total: 3, Facets: []ports.SearchFacet{{Value: "stale-primary", Label: "Old name", Count: 1}}}}
 	service := NewSearchServiceWithEngineAndObserver(repository, nil, engine, observer)
@@ -172,7 +183,7 @@ func TestSearchServiceReturnsFacetsAndObservesBackend(t *testing.T) {
 	if err != nil || total != 3 || len(facets) != 1 || facets[0].Value != "natural-care" {
 		t.Fatalf("unexpected search facets: total=%d facets=%+v err=%v", total, facets, err)
 	}
-	if len(observer.observations) != 1 || observer.observations[0].Backend != "postgresql" || observer.observations[0].Error {
+	if len(observer.observations) != 1 || observer.observations[0].Backend != "meilisearch" || observer.observations[0].Error {
 		t.Fatalf("unexpected search observation: %+v", observer.observations)
 	}
 }

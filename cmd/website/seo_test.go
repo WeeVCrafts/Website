@@ -117,10 +117,10 @@ func TestCanonicalRedirectPreservesDiscoveryPathAndQuery(t *testing.T) {
 }
 
 func TestSitemapIncludesOnlyVisibleCanonicalContentPages(t *testing.T) {
-	config := storefront.Config{Pages: []storefront.Page{{Slug: "returns"}, {Slug: "shipping", Legacy: true}, {Slug: "hidden", Hidden: true}}}
+	config := storefront.Config{Pages: []storefront.Page{{Slug: "returns"}, {Slug: "gift-guide"}, {Slug: "shipping", Legacy: true}, {Slug: "hidden", Hidden: true}}}
 	paths := sitemapContentPaths(config)
 	joined := strings.Join(paths, " ")
-	if !strings.Contains(joined, "/pages/returns") || !strings.Contains(joined, "/shipping") || strings.Contains(joined, "/pages/shipping") || strings.Contains(joined, "hidden") {
+	if !strings.Contains(joined, "/pages/gift-guide") || !strings.Contains(joined, "/shipping") || strings.Contains(joined, "/pages/returns") || strings.Contains(joined, "/pages/shipping") || strings.Contains(joined, "hidden") {
 		t.Fatalf("sitemap content paths = %v", paths)
 	}
 }

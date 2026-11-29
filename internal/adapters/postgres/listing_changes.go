@@ -71,50 +71,7 @@ func (r *CommerceRepository) ListingChange(ctx context.Context, actorID, product
 	return out, tx.Commit(ctx)
 }
 
-// The caller locks the product row before preparing or reviewing a change.
-func openListingChange(ctx context.Context, tx pgx.Tx, productID int64) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO listing_change_reviews(product_id) VALUES($1)
-		ON CONFLICT(product_id) DO UPDATE SET revision=listing_change_reviews.revision+1,
-		status='pending',updated_at=now(),
-		cover_base=CASE WHEN listing_change_reviews.status='approved' THEN NULL ELSE listing_change_reviews.cover_base END,
-		cover_proposed=CASE WHEN listing_change_reviews.status='approved' THEN NULL ELSE listing_change_reviews.cover_proposed END,
-		review_note=CASE WHEN listing_change_reviews.status='approved' THEN '' ELSE listing_change_reviews.review_note END`, productID); err != nil {
-		return err
-	}
-	return nil
-}
-
-func stageListingPrice(ctx context.Context, tx pgx.Tx, productID, variantID, price int64, compareAt *int64, newVariant bool) error {
-	var changed bool
-	if err := tx.QueryRow(ctx, `SELECT $3 OR price_cents IS DISTINCT FROM $4 OR compare_at_cents IS DISTINCT FROM $5
-		FROM product_variants WHERE id=$1 AND product_id=$2`, variantID, productID, newVariant, price, compareAt).Scan(&changed); err != nil {
-		return err
-	}
-	if !changed {
-		return nil
-	}
-	if err := openListingChange(ctx, tx, productID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO listing_price_changes(product_id,variant_id,base_price,base_compare_at,proposed_price,proposed_compare_at,new_variant)
-		SELECT product_id,id,price_cents,compare_at_cents,$3,$4,$5 FROM product_variants WHERE id=$1 AND product_id=$2
-		ON CONFLICT(product_id,variant_id) DO UPDATE SET base_price=EXCLUDED.base_price,base_compare_at=EXCLUDED.base_compare_at,
-		proposed_price=EXCLUDED.proposed_price,proposed_compare_at=EXCLUDED.proposed_compare_at,new_variant=EXCLUDED.new_variant`,
-		variantID, productID, price, compareAt, newVariant)
-	return err
-}
-
-func stageListingCover(ctx context.Context, tx pgx.Tx, productID int64, path string) error {
-	if path == "" {
-		return nil
-	}
-	var current string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(image_url,'') FROM products WHERE id=$1`, productID).Scan(&current); err != nil {
-		return err
-	}
-	if current == path {
-		return nil
-	}
+func validateListingCover(ctx context.Context, tx pgx.Tx, productID int64, path string) error {
 	u, err := url.Parse(path)
 	if err != nil || u.User != nil || (u.Scheme != "https" && (u.Host != "" || !strings.HasPrefix(u.Path, "/"))) {
 		return ports.ErrInvalidState
@@ -123,7 +80,7 @@ func stageListingCover(ctx context.Context, tx pgx.Tx, productID int64, path str
 		var owned bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM product_media
 			WHERE product_id=$1 AND public_url=$2 AND status='ready' AND content_type LIKE 'image/%'
-			AND (visibility='public' OR EXISTS(SELECT 1 FROM listing_media_changes c WHERE c.media_id=product_media.id AND c.publish)))`,
+			AND visibility='public')`,
 			productID, path).Scan(&owned); err != nil {
 			return err
 		}
@@ -131,19 +88,28 @@ func stageListingCover(ctx context.Context, tx pgx.Tx, productID int64, path str
 			return ports.ErrInvalidState
 		}
 	}
-	if err := openListingChange(ctx, tx, productID); err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `UPDATE listing_change_reviews SET cover_base=$2,cover_proposed=$3 WHERE product_id=$1`, productID, current, path)
-	return err
+	return nil
 }
 
-func stageListingMedia(ctx context.Context, tx pgx.Tx, productID, mediaID int64, publish bool) error {
-	if err := openListingChange(ctx, tx, productID); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `INSERT INTO listing_media_changes(product_id,media_id,publish) VALUES($1,$2,$3)
-		ON CONFLICT(product_id,media_id) DO UPDATE SET publish=EXCLUDED.publish`, productID, mediaID, publish)
+// Direct saves replace any legacy proposal for the same field. Bump the
+// revision so a reviewer cannot apply a decision made before the save.
+func supersedeListingEdit(ctx context.Context, tx pgx.Tx, productID, variantID int64, coverChanged bool) error {
+	_, err := tx.Exec(ctx, `WITH removed AS (
+		DELETE FROM listing_price_changes WHERE product_id=$1 AND variant_id=$2 RETURNING variant_id
+	), changes AS (
+		SELECT c.product_id,
+			$3 AND p.image_url IS DISTINCT FROM c.cover_base AND c.cover_proposed IS NOT NULL AS clear_cover,
+			EXISTS(SELECT 1 FROM removed) AS clear_price,
+			EXISTS(SELECT 1 FROM listing_price_changes other WHERE other.product_id=$1 AND other.variant_id<>$2)
+				OR EXISTS(SELECT 1 FROM listing_media_changes m WHERE m.product_id=$1) AS remaining
+		FROM listing_change_reviews c JOIN products p ON p.id=c.product_id WHERE c.product_id=$1
+	)
+	UPDATE listing_change_reviews c SET revision=revision+1,updated_at=now(),
+		cover_base=CASE WHEN changes.clear_cover THEN NULL ELSE c.cover_base END,
+		cover_proposed=CASE WHEN changes.clear_cover THEN NULL ELSE c.cover_proposed END,
+		status=CASE WHEN NOT changes.remaining AND (changes.clear_cover OR c.cover_proposed IS NULL) THEN 'approved' ELSE c.status END
+	FROM changes WHERE c.product_id=changes.product_id AND (changes.clear_cover OR changes.clear_price)`,
+		productID, variantID, coverChanged)
 	return err
 }
 

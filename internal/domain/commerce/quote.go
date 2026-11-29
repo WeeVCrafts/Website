@@ -2,9 +2,16 @@ package commerce
 
 import "context"
 
+type CheckoutShipmentEstimate struct {
+	VariantID     int64 `json:"variant_id"`
+	ShippingCents int64 `json:"shipping_cents"`
+	TransitDays   int   `json:"transit_days,omitempty"`
+}
+
 type CheckoutDelivery struct {
-	State       string `json:"delivery_state,omitempty"`
-	TransitDays int    `json:"delivery_transit_days,omitempty"`
+	State       string                     `json:"delivery_state,omitempty"`
+	TransitDays int                        `json:"delivery_transit_days,omitempty"`
+	Shipments   []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
 }
 
 type CheckoutQuote struct {

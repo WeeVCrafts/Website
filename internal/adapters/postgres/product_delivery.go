@@ -2,9 +2,11 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"strconv"
 	"sync"
 	"time"
 
@@ -15,13 +17,14 @@ import (
 )
 
 type ProductDeliveryRepository struct {
-	pool     *pgxpool.Pool
-	gateway  ports.DeliveryEstimateGateway
-	profiles map[int64]DeliveryProfile
-	mu       sync.Mutex
-	cache    map[deliveryRoute]productDeliveryCacheEntry
-	requests singleflight.Group
-	slots    chan struct{}
+	pool        *pgxpool.Pool
+	gateway     ports.DeliveryEstimateGateway
+	profiles    map[int64]DeliveryProfile
+	sharedCache ports.Cache
+	mu          sync.Mutex
+	cache       map[deliveryRoute]productDeliveryCacheEntry
+	requests    singleflight.Group
+	slots       chan struct{}
 }
 
 type productDeliveryCacheEntry struct {
@@ -29,30 +32,65 @@ type productDeliveryCacheEntry struct {
 	expires time.Time
 }
 
+type cachedProductDeliveryMeta struct {
+	Seller         int64        `json:"seller"`
+	Pickup         string       `json:"pickup"`
+	AvailableStock int          `json:"available_stock"`
+	Parcel         ports.Parcel `json:"parcel"`
+}
+
 func NewProductDeliveryRepository(pool *pgxpool.Pool, gateway ports.DeliveryEstimateGateway, profiles map[int64]DeliveryProfile) *ProductDeliveryRepository {
 	return &ProductDeliveryRepository{pool: pool, gateway: gateway, profiles: maps.Clone(profiles),
 		cache: make(map[deliveryRoute]productDeliveryCacheEntry), slots: make(chan struct{}, 4)}
+}
+
+// WithCache attaches a shared cache (e.g. Redis) for PDP product delivery
+// metadata and Shiprocket PIN serviceability quotes.
+func (r *ProductDeliveryRepository) WithCache(cache ports.Cache) *ProductDeliveryRepository {
+	r.sharedCache = cache
+	return r
 }
 
 func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug string, variant int64, quantity int, pin string) (ports.ProductDeliveryResult, error) {
 	var line deliveryLine
 	var pickup string
 	var availableStock int
-	err := r.pool.QueryRow(ctx, `
-		SELECT p.seller_id,COALESCE(sp.postal_code,''),COALESCE(i.available_quantity,0),
-			parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm
-		FROM products p JOIN sellers s ON s.id=p.seller_id AND s.status='active'
-		JOIN product_variants v ON v.product_id=p.id AND v.status='active'
-		JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id
-		LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=p.seller_id AND sp.verified
-		LEFT JOIN inventory_stock i ON i.variant_id=v.id
-		WHERE p.slug=$1 AND p.status='approved' AND v.id=$2
-	`, slug, variant).Scan(&line.seller, &pickup, &availableStock, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.ProductDeliveryResult{}, ports.ErrNotFound
+	metaLoaded := false
+	metaKey := fmt.Sprintf("product:delivery:meta:%s:%d", slug, variant)
+	if r.sharedCache != nil {
+		if raw, err := r.sharedCache.Get(ctx, metaKey); err == nil {
+			var meta cachedProductDeliveryMeta
+			if json.Unmarshal(raw, &meta) == nil {
+				line.seller = meta.Seller
+				pickup = meta.Pickup
+				availableStock = meta.AvailableStock
+				line.parcel = meta.Parcel
+				metaLoaded = true
+			}
+		}
 	}
-	if err != nil {
-		return ports.ProductDeliveryResult{}, err
+	if !metaLoaded {
+		err := r.pool.QueryRow(ctx, `
+			SELECT p.seller_id,COALESCE(sp.postal_code,''),COALESCE(i.available_quantity,0),
+				parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm
+			FROM products p JOIN sellers s ON s.id=p.seller_id AND s.status='active'
+			JOIN product_variants v ON v.product_id=p.id AND v.status='active'
+			JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id
+			LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=p.seller_id AND sp.verified
+			LEFT JOIN inventory_stock i ON i.variant_id=v.id
+			WHERE p.slug=$1 AND p.status='approved' AND v.id=$2
+		`, slug, variant).Scan(&line.seller, &pickup, &availableStock, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ports.ProductDeliveryResult{}, ports.ErrNotFound
+		}
+		if err != nil {
+			return ports.ProductDeliveryResult{}, err
+		}
+		if r.sharedCache != nil {
+			if raw, marshalErr := json.Marshal(cachedProductDeliveryMeta{Seller: line.seller, Pickup: pickup, AvailableStock: availableStock, Parcel: line.parcel}); marshalErr == nil {
+				_ = r.sharedCache.Set(ctx, metaKey, raw, 60)
+			}
+		}
 	}
 	unavailable := ports.ProductDeliveryResult{State: "unavailable"}
 	if r.gateway == nil || pickup == "" || quantity < 1 || quantity > availableStock {
@@ -69,12 +107,12 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 }
 
 func (r *ProductDeliveryRepository) estimate(ctx context.Context, route deliveryRoute) (ports.ProductDeliveryResult, error) {
-	if result, ok := r.cached(route); ok {
+	if result, ok := r.cached(ctx, route); ok {
 		return result, nil
 	}
 	key := fmt.Sprintf("%s/%s/%+v", route.origin, route.destination, route.parcel)
 	call := r.requests.DoChan(key, func() (any, error) {
-		if result, ok := r.cached(route); ok {
+		if result, ok := r.cached(ctx, route); ok {
 			return result, nil
 		}
 		select {
@@ -85,15 +123,22 @@ func (r *ProductDeliveryRepository) estimate(ctx context.Context, route delivery
 		}
 		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
-		available, days, err := r.gateway.DeliveryEstimate(checkCtx, route.origin, route.destination, route.parcel)
+		result, err := r.quoteRoute(checkCtx, route)
 		if err != nil {
 			return nil, err
 		}
-		result := ports.ProductDeliveryResult{State: "unserviceable"}
 		ttl := time.Minute
-		if available {
-			result = ports.ProductDeliveryResult{State: "available", TransitDays: days}
+		if result.State == "available" {
 			ttl = 5 * time.Minute
+		}
+		expires := time.Now().Add(ttl)
+		if result.RateCents > 0 {
+			result.RateExpiresAt = &expires
+		}
+		if r.sharedCache != nil {
+			if raw, marshalErr := json.Marshal(result); marshalErr == nil {
+				_ = r.sharedCache.Set(ctx, productDeliveryRouteKey(route), raw, int(ttl/time.Second))
+			}
 		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -105,7 +150,7 @@ func (r *ProductDeliveryRepository) estimate(ctx context.Context, route delivery
 			}
 		}
 		if len(r.cache) < 1024 {
-			r.cache[route] = productDeliveryCacheEntry{result, time.Now().Add(ttl)}
+			r.cache[route] = productDeliveryCacheEntry{result, expires}
 		}
 		return result, nil
 	})
@@ -120,9 +165,60 @@ func (r *ProductDeliveryRepository) estimate(ctx context.Context, route delivery
 	}
 }
 
-func (r *ProductDeliveryRepository) cached(route deliveryRoute) (ports.ProductDeliveryResult, bool) {
+func (r *ProductDeliveryRepository) quoteRoute(ctx context.Context, route deliveryRoute) (ports.ProductDeliveryResult, error) {
+	unserviceable := ports.ProductDeliveryResult{State: "unserviceable"}
+	if gateway, ok := r.gateway.(ports.PricedDeliveryGateway); ok {
+		option, err := gateway.DeliveryRate(ctx, route.origin, route.destination, route.parcel)
+		if errors.Is(err, ports.ErrDeliveryUnavailable) {
+			return unserviceable, nil
+		}
+		if err != nil {
+			return ports.ProductDeliveryResult{}, err
+		}
+		days, _ := strconv.Atoi(option.EstimatedDays)
+		return ports.ProductDeliveryResult{State: "available", TransitDays: days, RateCents: option.RateCents}, nil
+	}
+	available, days, err := r.gateway.DeliveryEstimate(ctx, route.origin, route.destination, route.parcel)
+	if err != nil || !available {
+		return unserviceable, err
+	}
+	return ports.ProductDeliveryResult{State: "available", TransitDays: days}, nil
+}
+
+func productDeliveryRouteKey(route deliveryRoute) string {
+	return fmt.Sprintf("product:delivery:route:v2:%s:%s:%d:%dx%dx%d",
+		route.origin, route.destination, route.parcel.WeightGrams, route.parcel.LengthCM, route.parcel.WidthCM, route.parcel.HeightCM)
+}
+
+func (r *ProductDeliveryRepository) cached(ctx context.Context, route deliveryRoute) (ports.ProductDeliveryResult, bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	entry, ok := r.cache[route]
-	return entry.result, ok && time.Now().Before(entry.expires)
+	r.mu.Unlock()
+	if ok && time.Now().Before(entry.expires) {
+		return entry.result, true
+	}
+	if r.sharedCache != nil {
+		if raw, err := r.sharedCache.Get(ctx, productDeliveryRouteKey(route)); err == nil {
+			var result ports.ProductDeliveryResult
+			if json.Unmarshal(raw, &result) == nil {
+				now := time.Now()
+				expires := now.Add(time.Minute)
+				if result.RateExpiresAt != nil {
+					if !now.Before(*result.RateExpiresAt) {
+						return ports.ProductDeliveryResult{}, false
+					}
+					if result.RateExpiresAt.Before(expires) {
+						expires = *result.RateExpiresAt
+					}
+				}
+				r.mu.Lock()
+				if len(r.cache) < 1024 {
+					r.cache[route] = productDeliveryCacheEntry{result, expires}
+				}
+				r.mu.Unlock()
+				return result, true
+			}
+		}
+	}
+	return ports.ProductDeliveryResult{}, false
 }

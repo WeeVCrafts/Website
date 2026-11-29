@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -47,6 +49,9 @@ func (r *MarketplaceRepository) ClaimJob(ctx context.Context, id int64) (ports.M
 func (r *MarketplaceRepository) FinishJob(ctx context.Context, j ports.MarketplaceJob, workErr error) error {
 	status, message := "done", ""
 	delay := time.Duration(1<<min(j.Attempts, 8)) * time.Minute
+	if j.Kind == "cancel_items" && delay > 5*time.Minute {
+		delay = 5 * time.Minute
+	}
 	if workErr != nil {
 		status = "queued"
 		message = "Operation needs provider reconciliation or configuration review"
@@ -109,7 +114,7 @@ func (r *MarketplaceRepository) recordCancellationJobFailure(ctx context.Context
 
 func (r *MarketplaceRepository) ShippingOrder(ctx context.Context, id int64) (ports.ShippingOrder, error) {
 	var s ports.ShippingOrder
-	err := r.pool.QueryRow(ctx, `SELECT p.order_id,p.seller_id,p.requested_by,o.order_number,p.reference,p.pickup_location,p.weight_grams,p.length_cm,p.width_cm,p.height_cm,COALESCE(p.provider_order_id,0),COALESCE(p.provider_shipment_id,0),p.pending_action,p.provider_status,p.awb,p.courier,p.pickup_reference,p.label_url,p.manifest_url,o.address_snapshot,o.created_at,u.email,COALESCE(o.address_snapshot->>'postal_code','') FROM marketplace_packages p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.id=$1`, id).Scan(&s.OrderID, &s.SellerID, &s.RequestedBy, &s.OrderNumber, &s.Reference, &s.PickupLocation, &s.WeightGrams, &s.LengthCM, &s.WidthCM, &s.HeightCM, &s.ProviderOrderID, &s.ProviderShipmentID, &s.PendingAction, &s.ProviderStatus, &s.AWB, &s.Courier, &s.PickupReference, &s.LabelURL, &s.ManifestURL, &s.Address, &s.PlacedAt, &s.Email, &s.DeliveryPostalCode)
+	err := r.pool.QueryRow(ctx, `SELECT p.order_id,p.seller_id,p.requested_by,o.order_number,p.reference,p.pickup_location,p.weight_grams,p.length_cm,p.width_cm,p.height_cm,COALESCE(p.provider_order_id,0),COALESCE(p.provider_shipment_id,0),p.pending_action,p.provider_status,p.awb,p.courier,p.pickup_reference,p.label_url,p.manifest_url,o.address_snapshot,o.created_at,u.email,COALESCE(o.address_snapshot->>'postal_code',''),COALESCE(p.checkout_courier_id,0),COALESCE(p.checkout_rate_cents,0),COALESCE(p.pickup_address_snapshot->>'postal_code','') FROM marketplace_packages p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.id=$1`, id).Scan(&s.OrderID, &s.SellerID, &s.RequestedBy, &s.OrderNumber, &s.Reference, &s.PickupLocation, &s.WeightGrams, &s.LengthCM, &s.WidthCM, &s.HeightCM, &s.ProviderOrderID, &s.ProviderShipmentID, &s.PendingAction, &s.ProviderStatus, &s.AWB, &s.Courier, &s.PickupReference, &s.LabelURL, &s.ManifestURL, &s.Address, &s.PlacedAt, &s.Email, &s.DeliveryPostalCode, &s.CheckoutCourierID, &s.CheckoutRateCents, &s.PickupPostalCode)
 	if err != nil {
 		return s, err
 	}
@@ -194,6 +199,12 @@ func (r *MarketplaceRepository) SavePackage(ctx context.Context, id int64, s por
 					SELECT order_id,seller_id,id,'pickup_clearance','Verify that this AWB was removed from the courier pickup or that the courier closed the pickup without collecting it.'
 					FROM marketplace_packages WHERE id=$1 AND delivery_method='shiprocket' AND (awb<>'' OR pickup_reference<>'')
 					ON CONFLICT DO NOTHING`, id); err != nil {
+					return err
+				}
+				// Wake any backed-off cancel_items job for this package immediately.
+				if _, err = tx.Exec(ctx, `UPDATE marketplace_jobs SET available_at=now()
+					WHERE kind='cancel_items' AND status='queued'
+					  AND resource_id IN (SELECT mc.id FROM marketplace_cancellations mc JOIN marketplace_package_items pi ON pi.order_item_id=mc.order_item_id WHERE pi.package_id=$1 AND mc.status='requested')`, id); err != nil {
 					return err
 				}
 			}
@@ -313,7 +324,7 @@ func (r *MarketplaceRepository) QueueMaintenance(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO notifications(user_id,kind,title,body,link_url) SELECT s.owner_user_id,'order','Order acceptance overdue','Please confirm availability for order '||o.order_number,'/seller-admin/orders/'||o.order_number||'/fulfillment' FROM seller_fulfillments sf JOIN orders o ON o.id=sf.order_id JOIN sellers s ON s.id=sf.seller_id WHERE sf.lifecycle_status='new' AND sf.reminded_at IS NULL AND sf.created_at<=now()-interval '24 hours' AND o.status='paid'`)
+		_, err = tx.Exec(ctx, `INSERT INTO notifications(user_id,kind,event_type,title,body,link_url) SELECT s.owner_user_id,'order','seller.acceptance_overdue','Order acceptance overdue','Please confirm availability for order '||o.order_number,'/seller-admin/orders/'||o.order_number||'/fulfillment' FROM seller_fulfillments sf JOIN orders o ON o.id=sf.order_id JOIN sellers s ON s.id=sf.seller_id WHERE sf.lifecycle_status='new' AND sf.reminded_at IS NULL AND sf.created_at<=now()-interval '24 hours' AND o.status='paid'`)
 		if err != nil {
 			return err
 		}
@@ -362,12 +373,125 @@ func (r *MarketplaceRepository) SaveShippingProfile(ctx context.Context, actor, 
 // WakePackage is called only by the authenticated delivery callback. It records
 // a hint; the worker obtains status using the provider's authenticated API.
 func (r *MarketplaceRepository) WakePackage(ctx context.Context, provider int64, reference, awb string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE marketplace_packages SET next_check_at=LEAST(next_check_at,now()) WHERE provider_order_id=$1 AND reference=$2 AND (awb='' OR awb=$3) AND status NOT IN ('delivered','cancelled')`, provider, reference, awb)
-	if err != nil {
+	var pkgID int64
+	err := r.pool.QueryRow(ctx, `UPDATE marketplace_packages SET next_check_at=LEAST(next_check_at,now()) WHERE provider_order_id=$1 AND reference=$2 AND (awb='' OR awb=$3) AND status NOT IN ('delivered','cancelled') RETURNING id`, provider, reference, awb).Scan(&pkgID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
+	}
+	if pkgID > 0 {
+		var jobID int64
+		if r.pool.QueryRow(ctx, `SELECT id FROM marketplace_jobs WHERE kind='book_package' AND resource_id=$1 AND status='queued' ORDER BY id DESC LIMIT 1`, pkgID).Scan(&jobID) == nil && jobID > 0 {
+			_, _ = r.pool.Exec(ctx, `UPDATE marketplace_jobs SET available_at=LEAST(available_at,now()) WHERE id=$1`, jobID)
+			r.wakeOutboxJobs(ctx, jobID)
+		}
 	}
 	_, err = r.pool.Exec(ctx, `UPDATE marketplace_claims SET next_check_at=LEAST(next_check_at,now()) WHERE return_order_id=$1 AND return_reference=$2 AND (return_awb='' OR return_awb=$3) AND status IN ('approved','pickup_pending')`, provider, reference, awb)
 	return err
+}
+
+func (r *MarketplaceRepository) SavePackageTracking(ctx context.Context, packageID int64, history ports.TrackingHistory) error {
+	return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		for _, scan := range history.Scans {
+			hash := fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%d|%d|%s|%s|%s", packageID, scan.ScannedAt.Unix(), strings.TrimSpace(scan.Location), strings.TrimSpace(scan.Activity), strings.TrimSpace(scan.Status))))
+			if _, err := tx.Exec(ctx, `INSERT INTO marketplace_package_scans(package_id,scanned_at,location,activity,sr_status,dedupe_hash) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(package_id,dedupe_hash) DO NOTHING`,
+				packageID, scan.ScannedAt, scan.Location, scan.Activity, scan.Status, hash); err != nil {
+				return err
+			}
+		}
+		var latestLoc string
+		var latestAt *time.Time
+		if len(history.Scans) > 0 {
+			best := history.Scans[0]
+			for _, s := range history.Scans[1:] {
+				if s.ScannedAt.After(best.ScannedAt) {
+					best = s
+				}
+			}
+			latestLoc = best.Location
+			t := best.ScannedAt
+			latestAt = &t
+		}
+		_, err := tx.Exec(ctx, `UPDATE marketplace_packages
+			SET estimated_delivery_at=COALESCE($2,estimated_delivery_at),
+			    last_scan_location=CASE WHEN $3<>'' THEN $3 ELSE last_scan_location END,
+			    last_scan_at=COALESCE($4,last_scan_at),
+			    updated_at=now()
+			WHERE id=$1`, packageID, history.EstimatedDeliveryAt, latestLoc, latestAt)
+		return err
+	})
+}
+
+func (r *MarketplaceRepository) AuthorizePackingVideo(ctx context.Context, actor, orderID, sellerID int64, write bool) error {
+	var allowed bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM orders o
+		JOIN users u ON u.id=$1 AND u.status='active'
+		JOIN user_roles ur ON ur.user_id=u.id
+		LEFT JOIN sellers s ON s.owner_user_id=u.id AND s.status='active'
+		WHERE o.id=$2 AND (
+			(NOT $4 AND ur.role_slug='customer' AND o.user_id=$1)
+			OR (NOT $4 AND ur.role_slug IN ('admin','super_admin','shipping_support'))
+			OR (ur.role_slug='seller' AND s.id=$3 AND EXISTS(SELECT 1 FROM order_items oi WHERE oi.order_id=o.id AND oi.seller_id=$3))
+		)
+	)`, actor, orderID, sellerID, write).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ports.ErrForbidden
+	}
+	return nil
+}
+
+func (r *MarketplaceRepository) SavePackingVideo(ctx context.Context, actor, orderID, sellerID, packageID int64, key, name, kind string, size int64) error {
+	if err := r.AuthorizePackingVideo(ctx, actor, orderID, sellerID, true); err != nil {
+		return err
+	}
+	result, err := r.pool.Exec(ctx, `INSERT INTO marketplace_packing_videos(order_id,seller_id,package_id,uploaded_by,object_key,filename,content_type,size_bytes)
+		SELECT $1,$2,NULLIF($3::bigint,0),$4,$5,$6,$7,$8
+        WHERE $3=0 OR EXISTS(SELECT 1 FROM marketplace_packages WHERE id=$3 AND order_id=$1 AND seller_id=$2)`, orderID, sellerID, packageID, actor, key, name, kind, size)
+	if err == nil && result.RowsAffected() == 0 {
+		return ports.ErrInvalidState
+	}
+	return err
+}
+
+func (r *MarketplaceRepository) PackingVideoObject(ctx context.Context, actor, videoID int64) (key, name, kind string, err error) {
+	var orderID, sellerID int64
+	if err = r.pool.QueryRow(ctx, `SELECT order_id,seller_id,object_key,filename,content_type FROM marketplace_packing_videos WHERE id=$1`, videoID).Scan(&orderID, &sellerID, &key, &name, &kind); err != nil {
+		return
+	}
+	if err = r.AuthorizePackingVideo(ctx, actor, orderID, sellerID, false); err != nil {
+		return "", "", "", err
+	}
+	return key, name, kind, nil
+}
+
+func (r *MarketplaceRepository) LoadOpsAlert(ctx context.Context, caseID int64) (ports.OpsAlert, bool, error) {
+	var alert ports.OpsAlert
+	err := r.pool.QueryRow(ctx, `SELECT c.id,o.order_number,c.kind,c.reason,c.created_at
+		FROM marketplace_cases c JOIN orders o ON o.id=c.order_id
+		WHERE c.id=$1 AND c.status='open'`, caseID).Scan(&alert.CaseID, &alert.OrderNumber, &alert.Kind, &alert.Reason, &alert.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return alert, false, nil
+	}
+	if err != nil {
+		return alert, false, err
+	}
+	alert.ActionURL = "/super-admin/orders/" + alert.OrderNumber + "?tab=support&case_id=" + fmt.Sprint(alert.CaseID)
+	return alert, true, nil
+}
+
+func (r *MarketplaceRepository) RefreshFulfillmentAnalytics(ctx context.Context) error {
+	for _, view := range []string{"mv_courier_lane_metrics", "mv_seller_sla_metrics", "mv_shipping_margin_metrics"} {
+		if _, err := r.pool.Exec(ctx, `REFRESH MATERIALIZED VIEW CONCURRENTLY `+view); err != nil {
+			// Fall back to blocking refresh if view was never populated or lacks concurrent state.
+			if _, fallbackErr := r.pool.Exec(ctx, `REFRESH MATERIALIZED VIEW `+view); fallbackErr != nil {
+				return fallbackErr
+			}
+		}
+	}
+	return nil
 }
 
 func (r *MarketplaceRepository) CancellationPackages(ctx context.Context, id int64) ([]ports.MarketplacePackage, error) {

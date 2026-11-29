@@ -52,8 +52,10 @@ type Config struct {
 	S3SecretKey             string
 	S3Bucket                string
 	S3Secure                bool
+	OpsAlertWebhookURL      string
 	Shipping                ShippingConfig
 	SMS                     SMSConfig
+	WhatsApp                WhatsAppConfig
 }
 
 func FromEnv() Config {
@@ -65,8 +67,10 @@ func FromEnv() Config {
 	}
 	return Config{
 		CheckoutRecoveryEmails:  boolEnv("WECRATFS_CHECKOUT_RECOVERY_EMAILS", false),
+		OpsAlertWebhookURL:      strings.TrimSpace(env("WECRATFS_OPS_ALERT_WEBHOOK_URL", "")),
 		Shipping:                parseShippingConfig(),
 		SMS:                     parseSMSConfig(),
+		WhatsApp:                parseWhatsAppConfig(),
 		CheckoutEnabled:         boolEnv("WECRATFS_CHECKOUT_ENABLED", false),
 		PublicContentApproved:   boolEnv("WECRATFS_PUBLIC_CONTENT_APPROVED", false),
 		OperationalMetricsToken: env("WECRATFS_METRICS_TOKEN", ""),

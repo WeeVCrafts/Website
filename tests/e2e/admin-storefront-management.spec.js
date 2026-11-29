@@ -95,10 +95,11 @@ test('Homepage rows, product order and slide controls retain the published store
 
 test('Seller profile links and bookmarks resolve without exposing customer account mutations',async({page})=>{
  await login(page,'owner01');
- await page.goto('/seller-admin');await ready(page);await expect(page.locator('.seller-user')).toHaveAttribute('href','/seller-admin/settings');await page.locator('.seller-user').click();await expect(page.getByRole('heading',{name:'Your public maker story',exact:true})).toBeVisible();
- for(const route of ['/seller-admin/profile','/seller-admin/account','/account','/account/profile']){const response=await page.goto(route);expect(response.status()).toBe(200);await expect(page).toHaveURL(/\/seller-admin\/settings$/);}
+ await page.goto('/seller-admin');await ready(page);await expect(page.locator('.seller-user')).toHaveAttribute('href','/seller-admin/settings');await page.locator('.seller-user').click();await expect(page.getByRole('heading',{name:'Shop Profile',exact:true})).toBeVisible();
+ const profile=await page.goto('/seller-admin/profile');expect(profile.status()).toBe(200);await expect(page).toHaveURL(/\/seller-admin\/settings\?tab=security$/);
+ for(const route of ['/seller-admin/account','/account','/account/profile']){const response=await page.goto(route);expect(response.status()).toBe(200);await expect(page).toHaveURL(/\/seller-admin\/settings$/);}
  await page.goto('/');await page.getByRole('button',{name:'Open profile menu',exact:true}).click();await expect(page.locator('#profile-dropdown').getByRole('link',{name:'Account & profile',exact:true})).toHaveAttribute('href','/seller-admin/settings');
  expect((await page.request.post('/account/profile',{form:{name:'Not a customer profile',phone:'+919876543210',csrf_token:await token(page)}})).status()).toBe(403);
- await page.goto('/seller-admin/settings');const form=page.locator('form[action="/seller-admin/settings"]');await form.getByLabel('Reason for change').fill('QA verifies seller profile save on own account');await form.getByRole('button',{name:'Save maker story',exact:true}).click();await expect(page).toHaveURL(/notice=Public/);await expect(page.getByRole('heading',{name:'Your public maker story',exact:true})).toBeVisible();
+ await page.goto('/seller-admin/settings');const form=page.locator('form[action="/seller-admin/settings"]');await form.getByLabel('Reason for change').fill('QA verifies seller profile save on own account');await form.getByRole('button',{name:'Save profile changes',exact:true}).click();await expect(page).toHaveURL(/notice=Public/);await expect(page.getByRole('heading',{name:'Shop Profile',exact:true})).toBeVisible();
  for(const width of [390,1440]){await page.setViewportSize({width,height:900});await page.screenshot({path:path.join(output,`seller-profile-${width}.png`)});}
 });

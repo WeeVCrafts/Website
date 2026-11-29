@@ -169,18 +169,18 @@ func (p *customerPush) Process(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	rows, err = p.pool.Query(ctx, `SELECT s.token_hash,s.token,s.session_hash,s.user_id,COALESCE((SELECT max(n.id) FROM notifications n WHERE n.user_id=s.user_id AND n.kind='order' AND n.id>s.last_notification_id AND n.created_at>NOW()-INTERVAL '1 day'),0) FROM customer_push_subscriptions s LEFT JOIN notification_preferences p ON p.user_id=s.user_id WHERE s.expires_at>NOW() AND COALESCE(p.order_updates,TRUE) AND EXISTS(SELECT 1 FROM notifications n WHERE n.user_id=s.user_id AND n.kind='order' AND n.id>s.last_notification_id AND n.created_at>NOW()-INTERVAL '1 day') ORDER BY s.last_notification_id,s.created_at LIMIT 100`)
+	rows, err = p.pool.Query(ctx, `SELECT s.token_hash,s.token,s.session_hash,s.user_id,COALESCE(latest.id,0),COALESCE(latest.title,''),COALESCE(latest.link,'') FROM customer_push_subscriptions s LEFT JOIN notification_preferences p ON p.user_id=s.user_id LEFT JOIN LATERAL (SELECT n.id,n.title,n.link FROM notifications n WHERE n.user_id=s.user_id AND n.kind='order' AND n.id>s.last_notification_id AND n.created_at>NOW()-INTERVAL '1 day' ORDER BY n.id DESC LIMIT 1) latest ON TRUE WHERE s.expires_at>NOW() AND COALESCE(p.order_updates,TRUE) AND latest.id IS NOT NULL ORDER BY s.last_notification_id,s.created_at LIMIT 100`)
 	if err != nil {
 		return err
 	}
 	type job struct {
-		hash, token, sessionHash string
-		userID, notificationID   int64
+		hash, token, sessionHash, title, linkURL string
+		userID, notificationID                   int64
 	}
 	var jobs []job
 	for rows.Next() {
 		var j job
-		if err = rows.Scan(&j.hash, &j.token, &j.sessionHash, &j.userID, &j.notificationID); err != nil {
+		if err = rows.Scan(&j.hash, &j.token, &j.sessionHash, &j.userID, &j.notificationID, &j.title, &j.linkURL); err != nil {
 			rows.Close()
 			return err
 		}
@@ -215,7 +215,14 @@ func (p *customerPush) Process(ctx context.Context) error {
 		if _, err = p.sessions.Get(ctx, s.ID); err != nil {
 			continue
 		}
-		if err = p.provider.SendPush(ctx, j.token); errors.Is(err, ports.ErrCredentialsNotFound) {
+		if updater, ok := p.provider.(interface {
+			SendPushUpdate(context.Context, string, string, string) error
+		}); ok {
+			err = updater.SendPushUpdate(ctx, j.token, j.title, j.linkURL)
+		} else {
+			err = p.provider.SendPush(ctx, j.token)
+		}
+		if errors.Is(err, ports.ErrCredentialsNotFound) {
 			_, err = p.pool.Exec(ctx, `DELETE FROM customer_push_subscriptions WHERE token_hash=$1`, j.hash)
 		} else if err == nil {
 			_, err = p.pool.Exec(ctx, `UPDATE customer_push_subscriptions SET last_notification_id=$2 WHERE token_hash=$1`, j.hash, j.notificationID)

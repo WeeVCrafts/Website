@@ -18,6 +18,7 @@ type MarketplaceRepository struct {
 	pool          *pgxpool.Pool
 	readTx        pgx.Tx
 	renderInvoice func(ports.InvoiceDocument) ([]byte, error)
+	wakeNotifier  ports.JobWakeNotifier
 }
 
 func NewMarketplaceRepository(pool *pgxpool.Pool) *MarketplaceRepository {
@@ -26,6 +27,20 @@ func NewMarketplaceRepository(pool *pgxpool.Pool) *MarketplaceRepository {
 func (r *MarketplaceRepository) WithInvoiceRenderer(renderer func(ports.InvoiceDocument) ([]byte, error)) *MarketplaceRepository {
 	r.renderInvoice = renderer
 	return r
+}
+func (r *MarketplaceRepository) WithWakeNotifier(notifier ports.JobWakeNotifier) *MarketplaceRepository {
+	r.wakeNotifier = notifier
+	return r
+}
+func (r *MarketplaceRepository) wakeOutboxJobs(ctx context.Context, ids ...int64) {
+	if r.wakeNotifier == nil {
+		return
+	}
+	for _, id := range ids {
+		if id > 0 {
+			r.wakeNotifier.NotifyJob(ctx, id, "")
+		}
+	}
 }
 
 type marketplaceActor struct {
@@ -118,13 +133,16 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		if e != nil {
 			return v, e
 		}
-		rows, e = r.readSource().Query(ctx, `SELECT id,kind,status,last_error,attempts FROM marketplace_jobs WHERE status='failed' ORDER BY id DESC LIMIT 50`)
+		rows, e = r.readSource().Query(ctx, `SELECT id,kind,status,last_error,attempts,available_at,(j.status IN ('queued','failed') AND (j.kind<>'cancel_items' OR EXISTS(
+            SELECT 1 FROM marketplace_cancellations c WHERE c.id=j.resource_id AND c.status='requested')))
+            FROM marketplace_jobs j WHERE status IN ('failed','queued') AND (status='failed' OR $1)
+            ORDER BY (status='failed') DESC, available_at, id DESC LIMIT 50`, a.role == "super_admin")
 		if e != nil {
 			return v, e
 		}
 		for rows.Next() {
 			var j ports.MarketplaceJobSummary
-			if e = rows.Scan(&j.ID, &j.Kind, &j.Status, &j.LastError, &j.Attempts); e != nil {
+			if e = rows.Scan(&j.ID, &j.Kind, &j.Status, &j.LastError, &j.Attempts, &j.NextRunAt, &j.CanRun); e != nil {
 				break
 			}
 			v.Jobs = append(v.Jobs, j)
@@ -169,13 +187,19 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 	if returnErr = errorsJoinRows(returnErr, returnRows); returnErr != nil {
 		return v, returnErr
 	}
-	rows, err := r.readSource().Query(ctx, `SELECT oi.id,COALESCE(oi.seller_id,0),oi.product_name,oi.sku,oi.quantity,oi.cancelled_quantity,oi.refunded_quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),(NOT EXISTS(SELECT 1 FROM orders co WHERE co.id=oi.order_id AND co.policy_snapshot ? 'return_policy_version' AND now()>co.created_at+interval '12 hours')) AND NOT EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND (mp.status NOT IN ('created','pickup_scheduled','cancelled') OR mp.pending_action<>'')) AND NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status IN ('shipped','out_for_delivery','delivered')),(EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL) OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered')) FROM order_items oi WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller)
+	rows, err := r.readSource().Query(ctx, `SELECT oi.id,COALESCE(oi.seller_id,0),oi.product_name,oi.sku,oi.quantity,oi.cancelled_quantity,oi.refunded_quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),
+		(($3<>'customer' OR NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND (sf.handover_at IS NOT NULL OR sf.lifecycle_status IN ('ready_to_ship','shipped','delivered','cancelled'))))
+		 AND NOT EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND (mp.status NOT IN ('created','pickup_scheduled','cancelled') OR mp.pending_action<>''))
+		 AND NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status IN ('shipped','out_for_delivery','delivered'))),
+		(EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL) OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered')),
+		COALESCE(mvp.shipping_weight_g,0),COALESCE(mvp.shipping_length_cm,0),COALESCE(mvp.shipping_width_cm,0),COALESCE(mvp.shipping_height_cm,0)
+		FROM order_items oi LEFT JOIN marketplace_variant_parcels mvp ON mvp.variant_id=oi.variant_id WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller, a.role)
 	if err != nil {
 		return v, err
 	}
 	for rows.Next() {
 		var x ports.MarketplaceLine
-		if err = rows.Scan(&x.ID, &x.SellerID, &x.Name, &x.SKU, &x.Quantity, &x.Cancelled, &x.Refunded, &x.PaidCents, &x.CanCancel, &x.CanReturn); err != nil {
+		if err = rows.Scan(&x.ID, &x.SellerID, &x.Name, &x.SKU, &x.Quantity, &x.Cancelled, &x.Refunded, &x.PaidCents, &x.CanCancel, &x.CanReturn, &x.ParcelHint.WeightGrams, &x.ParcelHint.LengthCM, &x.ParcelHint.WidthCM, &x.ParcelHint.HeightCM); err != nil {
 			break
 		}
 		v.Lines = append(v.Lines, x)
@@ -207,6 +231,9 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		}
 	}
 	rows, err = r.readSource().Query(ctx, `SELECT p.id,p.seller_id,p.reference,p.status,p.provider_status,p.awb,p.courier,p.label_url,p.manifest_url,p.pickup_reference,p.pending_action,p.delivered_at,p.delivery_method,p.weight_grams,p.length_cm,p.width_cm,p.height_cm,
+		p.estimated_delivery_at,p.last_scan_location,p.last_scan_at,p.checkout_courier_id,p.checkout_rate_cents,
+		(SELECT count(*) FROM marketplace_ndr_actions na WHERE na.package_id=p.id AND na.source='customer'),
+        EXISTS(SELECT 1 FROM marketplace_ndr_actions na WHERE na.package_id=p.id AND na.status IN ('queued','submitting')),
 		EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_cancellations c ON c.order_item_id=pi.order_item_id WHERE pi.package_id=p.id AND c.status='requested'),
 		EXISTS(SELECT 1 FROM marketplace_cases c WHERE c.package_id=p.id AND c.kind='pickup_clearance' AND c.status='resolved')
 		AND NOT EXISTS(SELECT 1 FROM marketplace_cases c WHERE c.package_id=p.id AND c.kind IN ('pickup_clearance','delivery_dispute') AND c.status='open'),
@@ -217,9 +244,10 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 	}
 	for rows.Next() {
 		var x ports.MarketplacePackage
-		if err = rows.Scan(&x.ID, &x.SellerID, &x.Reference, &x.Status, &x.ProviderStatus, &x.AWB, &x.Courier, &x.LabelURL, &x.ManifestURL, &x.PickupReference, &x.PendingAction, &x.DeliveredAt, &x.DeliveryMethod, &x.WeightGrams, &x.LengthCM, &x.WidthCM, &x.HeightCM, &x.CancellationRequested, &x.PickupCleared, &x.CancellationNeedsReview); err != nil {
+		if err = rows.Scan(&x.ID, &x.SellerID, &x.Reference, &x.Status, &x.ProviderStatus, &x.AWB, &x.Courier, &x.LabelURL, &x.ManifestURL, &x.PickupReference, &x.PendingAction, &x.DeliveredAt, &x.DeliveryMethod, &x.WeightGrams, &x.LengthCM, &x.WidthCM, &x.HeightCM, &x.EstimatedDeliveryAt, &x.LastScanLocation, &x.LastScanAt, &x.CheckoutCourierID, &x.CheckoutRateCents, &x.CustomerNDRReattempts, &x.NDRRequestPending, &x.CancellationRequested, &x.PickupCleared, &x.CancellationNeedsReview); err != nil {
 			break
 		}
+		x.CanCustomerRescheduleNDR = x.Status == "ndr" && x.AWB != "" && !x.NDRRequestPending && x.CustomerNDRReattempts < 2
 		v.Packages = append(v.Packages, x)
 	}
 	err = errors.Join(err, rows.Err())
@@ -241,6 +269,72 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		}
 		if e = errorsJoinRows(e, contents); e != nil {
 			return v, e
+		}
+		scans, scanErr := r.readSource().Query(ctx, `SELECT scanned_at,location,activity,sr_status FROM marketplace_package_scans WHERE package_id=$1 ORDER BY scanned_at DESC,id DESC LIMIT 25`, v.Packages[i].ID)
+		if scanErr != nil {
+			return v, scanErr
+		}
+		for scans.Next() {
+			var sc ports.TrackingScan
+			if scanErr = scans.Scan(&sc.ScannedAt, &sc.Location, &sc.Activity, &sc.Status); scanErr != nil {
+				break
+			}
+			v.Packages[i].Scans = append(v.Packages[i].Scans, sc)
+		}
+		if scanErr = errorsJoinRows(scanErr, scans); scanErr != nil {
+			return v, scanErr
+		}
+	}
+	videoRows, videoErr := r.readSource().Query(ctx, `SELECT id,order_id,seller_id,COALESCE(package_id,0),filename,content_type,size_bytes,created_at FROM marketplace_packing_videos WHERE order_id=$1 AND ($2=0 OR seller_id=$2) ORDER BY id DESC`, v.OrderID, seller)
+	if videoErr != nil {
+		return v, videoErr
+	}
+	for videoRows.Next() {
+		var pv ports.MarketplacePackingVideo
+		if videoErr = videoRows.Scan(&pv.ID, &pv.OrderID, &pv.SellerID, &pv.PackageID, &pv.Filename, &pv.ContentType, &pv.SizeBytes, &pv.CreatedAt); videoErr != nil {
+			break
+		}
+		v.PackingVideos = append(v.PackingVideos, pv)
+	}
+	if videoErr = errorsJoinRows(videoErr, videoRows); videoErr != nil {
+		return v, videoErr
+	}
+	if a.company() {
+		jobRows, jobErr := r.readSource().Query(ctx, `SELECT id,resource_id,kind,status,last_error,attempts,available_at,(j.status IN ('queued','failed') AND (j.kind<>'cancel_items' OR EXISTS(
+            SELECT 1 FROM marketplace_cancellations c WHERE c.id=j.resource_id AND c.status='requested')))
+            FROM marketplace_jobs j
+			WHERE (kind='book_package' AND resource_id IN (SELECT id FROM marketplace_packages WHERE order_id=$1))
+			   OR (kind='cancel_items' AND resource_id IN (SELECT id FROM marketplace_cancellations WHERE order_id=$1))
+			   OR (kind='ndr' AND resource_id IN (SELECT na.id FROM marketplace_ndr_actions na JOIN marketplace_packages p ON p.id=na.package_id WHERE p.order_id=$1))
+               OR (kind='refund' AND resource_id IN (SELECT id FROM marketplace_refunds WHERE order_id=$1))
+			   OR (kind IN ('notify_sellers','invoice') AND resource_id=$1)
+			ORDER BY id DESC LIMIT 30`, v.OrderID)
+		if jobErr != nil {
+			return v, jobErr
+		}
+		for jobRows.Next() {
+			var j ports.MarketplaceJobSummary
+			if jobErr = jobRows.Scan(&j.ID, &j.ResourceID, &j.Kind, &j.Status, &j.LastError, &j.Attempts, &j.NextRunAt, &j.CanRun); jobErr != nil {
+				break
+			}
+			v.OrderJobs = append(v.OrderJobs, j)
+		}
+		if jobErr = errorsJoinRows(jobErr, jobRows); jobErr != nil {
+			return v, jobErr
+		}
+		cancelRows, cancelErr := r.readSource().Query(ctx, `SELECT id,order_item_id,quantity,status,reason,created_at FROM marketplace_cancellations WHERE order_id=$1 ORDER BY id DESC LIMIT 20`, v.OrderID)
+		if cancelErr != nil {
+			return v, cancelErr
+		}
+		for cancelRows.Next() {
+			var mc ports.MarketplaceCancellation
+			if cancelErr = cancelRows.Scan(&mc.ID, &mc.ItemID, &mc.Quantity, &mc.Status, &mc.Reason, &mc.CreatedAt); cancelErr != nil {
+				break
+			}
+			v.Cancellations = append(v.Cancellations, mc)
+		}
+		if cancelErr = errorsJoinRows(cancelErr, cancelRows); cancelErr != nil {
+			return v, cancelErr
 		}
 	}
 	rows, err = r.readSource().Query(ctx, `SELECT id,seller_id,COALESCE(order_item_id,0),amount_cents,shipping_cents,quantity,kind,status,reason,COALESCE(provider_refund_id,'') FROM marketplace_refunds WHERE order_id=$1 AND ($2=0 OR seller_id=$2) ORDER BY id`, v.OrderID, seller)
@@ -302,19 +396,19 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 	if len(c.Number) > 120 || len(c.Reason) > 1000 || len(c.Key) > 120 {
 		return ports.ErrInvalidState
 	}
-	return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+	err := WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		a, err := marketplaceIdentity(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
 		if c.Action == "retry_job" {
-			if !a.company() || len(strings.TrimSpace(c.Reason)) < 4 {
+			if !a.company() || len(strings.TrimSpace(c.Reason)) < 4 || len(c.Reason) > 1000 {
 				return ports.ErrForbidden
 			}
-			result, e := tx.Exec(ctx, `UPDATE marketplace_jobs j SET status='queued',attempts=0,available_at=now(),last_error=''
-				WHERE id=$1 AND status='failed' AND (kind<>'cancel_items' OR EXISTS(
+			result, e := tx.Exec(ctx, `UPDATE marketplace_jobs j SET status='queued',attempts=CASE WHEN status='failed' THEN 0 ELSE attempts END,available_at=now(),last_error=''
+				WHERE id=$1 AND (status='failed' OR (status='queued' AND $2)) AND (kind<>'cancel_items' OR EXISTS(
 					SELECT 1 FROM marketplace_cancellations c WHERE c.id=j.resource_id AND c.status='requested'
-				))`, c.CaseID)
+				))`, c.CaseID, a.role == "super_admin")
 			if e != nil {
 				return e
 			}
@@ -405,6 +499,11 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 				return ports.ErrForbidden
 			}
 			err = queueNDR(ctx, tx, order, c)
+		case "customer_ndr_reattempt":
+			if a.role != "customer" || owner != actor || len(c.Reason) < 4 || len(c.Key) < 16 {
+				return ports.ErrForbidden
+			}
+			err = queueNDRWithSource(ctx, tx, actor, "customer", order, c)
 		case "request_return", "return_status":
 			var newPolicy bool
 			if err := tx.QueryRow(ctx, `SELECT COALESCE(policy_snapshot ? 'return_policy_version',false) FROM orders WHERE id=$1`, order).Scan(&newPolicy); err != nil {
@@ -429,7 +528,7 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 			}
 			if target == "ready_to_ship" {
 				var policy bool
-				if err := tx.QueryRow(ctx, `SELECT policy_snapshot ? 'return_policy_version' FROM orders WHERE id=$1`, order).Scan(&policy); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(policy_snapshot ? 'return_policy_version',false) FROM orders WHERE id=$1`, order).Scan(&policy); err != nil {
 					return err
 				}
 				if policy && len(strings.TrimSpace(c.QCEvidence)) < 10 {
@@ -458,8 +557,14 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 				}
 				_, err = tx.Exec(ctx, `SELECT marketplace_enqueue('book_package',id,'book:'||id) FROM marketplace_packages WHERE order_id=$1 AND seller_id=$2 AND status='created' AND delivery_method='shiprocket'`, order, a.seller)
 			}
+		case "accept_with_pickup":
+			err = r.acceptOrderWithPickup(ctx, tx, actor, order, a, c)
+		case "reject_order":
+			err = r.rejectSellerOrder(ctx, tx, actor, order, a, c)
 		case "package":
 			err = r.createPackage(ctx, tx, actor, order, a, c)
+		case "quick_pack":
+			err = r.quickPack(ctx, tx, actor, order, a, c)
 		case "cancel", "reject":
 			if c.Action == "reject" && a.role != "seller" {
 				return ports.ErrForbidden
@@ -514,9 +619,14 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 				return ports.ErrForbidden
 			}
 			var id int64
-			err = tx.QueryRow(ctx, `SELECT id FROM marketplace_packages WHERE id=$1 AND order_id=$2 AND ($3 OR seller_id=$4) AND status NOT IN ('delivered','cancelled') FOR UPDATE`, c.PackageID, order, a.company(), a.seller).Scan(&id)
+			var pkgStatus string
+			err = tx.QueryRow(ctx, `SELECT id,status FROM marketplace_packages WHERE id=$1 AND order_id=$2 AND ($3 OR seller_id=$4) AND status<>'delivered' FOR UPDATE`, c.PackageID, order, a.company(), a.seller).Scan(&id, &pkgStatus)
 			if err != nil {
 				return err
+			}
+			if pkgStatus == "cancelled" {
+				_, err = tx.Exec(ctx, `UPDATE marketplace_jobs SET available_at=now() WHERE kind='cancel_items' AND status='queued' AND resource_id IN (SELECT mc.id FROM marketplace_cancellations mc JOIN marketplace_package_items pi ON pi.order_item_id=mc.order_item_id WHERE pi.package_id=$1 AND mc.status='requested')`, id)
+				break
 			}
 			if c.Action == "reschedule_pickup" {
 				tag, e := tx.Exec(ctx, `UPDATE marketplace_packages p SET pickup_reference='',next_check_at=now()
@@ -539,6 +649,52 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 		}
 		return marketplaceAudit(ctx, tx, actor, order, c.Action, c.Reason)
 	})
+	if err == nil {
+		if c.Action == "retry_job" {
+			r.wakeOutboxJobs(ctx, c.CaseID)
+		} else {
+			r.NotifyQueuedJobs(ctx)
+		}
+	}
+	return err
+}
+
+// NotifyQueuedJobs pushes newly created/updated due job IDs to Redis/workers after
+// the surrounding PostgreSQL transaction commits.
+func (r *MarketplaceRepository) NotifyQueuedJobs(ctx context.Context) {
+	if r.wakeNotifier == nil {
+		return
+	}
+	rows, err := r.pool.Query(ctx, `SELECT id,kind FROM marketplace_jobs WHERE status='queued' AND available_at<=now() ORDER BY id DESC LIMIT 10`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var kind string
+		if rows.Scan(&id, &kind) == nil {
+			r.wakeNotifier.NotifyJob(ctx, id, kind)
+		}
+	}
+}
+
+// shiprocketPickup uses the origin saved at checkout. Older orders use the
+// verified profile because no origin was saved with their quote.
+func shiprocketPickup(ctx context.Context, tx pgx.Tx, order, seller int64) (location, pin string, err error) {
+	err = tx.QueryRow(ctx, `SELECT
+		COALESCE(NULLIF(d.estimate->>'pickup_location',''),sp.pickup_location,''),
+		COALESCE(NULLIF(d.estimate->>'pickup_postal_code',''),sp.postal_code,'')
+	FROM order_delivery_decisions d
+	LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=d.seller_id AND sp.verified
+	WHERE d.order_id=$1 AND d.seller_id=$2 AND d.decision='shiprocket'`, order, seller).Scan(&location, &pin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", nil
+	}
+	if err == nil && (location == "" || !domain.IsValidIndianPostalCode(pin)) {
+		return "", "", ports.ErrShippingInput
+	}
+	return location, pin, err
 }
 
 func (r *MarketplaceRepository) createPackage(ctx context.Context, tx pgx.Tx, actor, order int64, a marketplaceActor, c ports.MarketplaceCommand) error {
@@ -552,17 +708,18 @@ func (r *MarketplaceRepository) createPackage(ctx context.Context, tx pgx.Tx, ac
 	if stage != "packing" {
 		return ports.ErrInvalidState
 	}
-	// Configured verified pickup locations are read by the application service.
-	var pickup string
 	var method string
-	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT decision FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2),'manual')`, order, a.seller).Scan(&method); err != nil {
+	var checkoutCourierID, checkoutRateCents int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT decision FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2),'manual'),
+		COALESCE((SELECT (estimate->>'courier_id')::bigint FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2),0),
+		COALESCE((SELECT (estimate->>'rate_cents')::bigint FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2),0)`, order, a.seller).Scan(&method, &checkoutCourierID, &checkoutRateCents); err != nil {
 		return err
 	}
-	if method == "shiprocket" {
-		if err := tx.QueryRow(ctx, `SELECT pickup_location FROM marketplace_shipping_profiles WHERE seller_id=$1 AND verified`, a.seller).Scan(&pickup); err != nil {
-			return ports.ErrShippingInput
-		}
-	} else {
+	pickup, pickupPIN, err := shiprocketPickup(ctx, tx, order, a.seller)
+	if err != nil {
+		return err
+	}
+	if method != "shiprocket" {
 		method = "manual"
 	}
 	var id int64
@@ -571,7 +728,7 @@ func (r *MarketplaceRepository) createPackage(ctx context.Context, tx pgx.Tx, ac
 		Parcel ports.Parcel
 	}{c.Items, c.Parcel})
 	hash := fmt.Sprintf("%x", sha256.Sum256(payload))
-	err := tx.QueryRow(ctx, `INSERT INTO marketplace_packages(order_id,seller_id,reference,pickup_location,weight_grams,length_cm,width_cm,height_cm,requested_by,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(reference) DO NOTHING RETURNING id`, order, a.seller, "WC-"+c.Key, pickup, c.WeightGrams, c.LengthCM, c.WidthCM, c.HeightCM, actor, hash).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO marketplace_packages(order_id,seller_id,reference,pickup_location,weight_grams,length_cm,width_cm,height_cm,requested_by,request_hash,checkout_courier_id,checkout_rate_cents) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(reference) DO NOTHING RETURNING id`, order, a.seller, "WC-"+c.Key, pickup, c.WeightGrams, c.LengthCM, c.WidthCM, c.HeightCM, actor, hash, checkoutCourierID, checkoutRateCents).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var same bool
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM marketplace_packages WHERE reference=$1 AND order_id=$2 AND seller_id=$3 AND request_hash=$4)`, "WC-"+c.Key, order, a.seller, hash).Scan(&same)
@@ -586,7 +743,10 @@ func (r *MarketplaceRepository) createPackage(ctx context.Context, tx pgx.Tx, ac
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE marketplace_packages SET delivery_method=$2 WHERE id=$1`, id, method); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE marketplace_packages SET delivery_method=$2, pickup_address_snapshot=CASE
+		WHEN $2='shiprocket' THEN jsonb_build_object('label',pickup_location,'postal_code',$5::text)
+		ELSE (SELECT sf.pickup_address_snapshot FROM seller_fulfillments sf WHERE sf.order_id=$3 AND sf.seller_id=$4)
+		END WHERE id=$1`, id, method, order, a.seller, pickupPIN); err != nil {
 		return err
 	}
 	for item, qty := range c.Items {
@@ -606,6 +766,77 @@ func (r *MarketplaceRepository) createPackage(ctx context.Context, tx pgx.Tx, ac
 		}
 	}
 	return nil
+}
+
+// quickPack lets a seller pack all remaining unallocated items into a single
+// parcel and mark the fulfillment ready_to_ship in one atomic transaction.
+func (r *MarketplaceRepository) quickPack(ctx context.Context, tx pgx.Tx, actor, order int64, a marketplaceActor, c ports.MarketplaceCommand) error {
+	if a.role != "seller" || a.seller != c.SellerID || !c.Parcel.Valid() || c.WeightGrams < 100 || len(c.Key) < 16 {
+		return ports.ErrShippingInput
+	}
+	var stage string
+	var revision int64
+	if err := tx.QueryRow(ctx, `SELECT lifecycle_status,revision FROM seller_fulfillments WHERE order_id=$1 AND seller_id=$2 FOR UPDATE`, order, a.seller).Scan(&stage, &revision); err != nil {
+		return err
+	}
+	if revision != c.Revision || (stage != "accepted" && stage != "packing") {
+		return ports.ErrInvalidState
+	}
+	var policy bool
+	if err := tx.QueryRow(ctx, `SELECT policy_snapshot ? 'return_policy_version' FROM orders WHERE id=$1`, order).Scan(&policy); err != nil {
+		return err
+	}
+	if policy && len(strings.TrimSpace(c.QCEvidence)) < 10 {
+		return ports.ErrInvalidState
+	}
+	if stage == "accepted" {
+		if _, err := tx.Exec(ctx, `UPDATE seller_fulfillments SET lifecycle_status='packing',status='packing',revision=revision+1,updated_by=$3,updated_at=now() WHERE order_id=$1 AND seller_id=$2`, order, a.seller, actor); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO marketplace_history(order_id,seller_id,system,from_status,to_status,actor_id) VALUES($1,$2,'seller','accepted','packing',$3)`, order, a.seller, actor); err != nil {
+			return err
+		}
+	}
+	itemRows, err := tx.Query(ctx, `SELECT oi.id, oi.quantity-oi.cancelled_quantity-COALESCE((SELECT sum(pi.quantity) FROM marketplace_package_items pi JOIN marketplace_packages p ON p.id=pi.package_id WHERE pi.order_item_id=oi.id AND p.status<>'cancelled'),0)
+		FROM order_items oi WHERE oi.order_id=$1 AND oi.seller_id=$2 ORDER BY oi.id FOR UPDATE`, order, a.seller)
+	if err != nil {
+		return err
+	}
+	items := make(map[int64]int)
+	for itemRows.Next() {
+		var id int64
+		var rem int
+		if err = itemRows.Scan(&id, &rem); err != nil {
+			break
+		}
+		if rem > 0 {
+			items[id] = rem
+		}
+	}
+	if err = errorsJoinRows(err, itemRows); err != nil {
+		return err
+	}
+	if len(items) > 0 {
+		c.Items = items
+		if err = r.createPackage(ctx, tx, actor, order, a, c); err != nil {
+			return err
+		}
+	}
+	var missing bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM order_items oi WHERE order_id=$1 AND seller_id=$2 AND quantity-cancelled_quantity>COALESCE((SELECT sum(pi.quantity) FROM marketplace_package_items pi JOIN marketplace_packages p ON p.id=pi.package_id WHERE pi.order_item_id=oi.id AND p.status<>'cancelled'),0))`, order, a.seller).Scan(&missing); err != nil {
+		return err
+	}
+	if missing {
+		return ports.ErrInvalidState
+	}
+	if _, err = tx.Exec(ctx, `UPDATE seller_fulfillments SET lifecycle_status='ready_to_ship',status='packing',qc_evidence=$3,revision=revision+1,updated_by=$4,updated_at=now() WHERE order_id=$1 AND seller_id=$2`, order, a.seller, c.QCEvidence, actor); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO marketplace_history(order_id,seller_id,system,from_status,to_status,actor_id) VALUES($1,$2,'seller','packing','ready_to_ship',$3)`, order, a.seller, actor); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT marketplace_enqueue('book_package',id,'book:'||id) FROM marketplace_packages WHERE order_id=$1 AND seller_id=$2 AND status='created' AND delivery_method='shiprocket'`, order, a.seller)
+	return err
 }
 
 func requestMarketplaceCancellation(ctx context.Context, tx pgx.Tx, actor, order int64, a marketplaceActor, c ports.MarketplaceCommand) error {
@@ -634,7 +865,7 @@ func requestMarketplaceCancellation(ctx context.Context, tx pgx.Tx, actor, order
 	}
 	if a.role == "customer" {
 		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT (NOT(policy_snapshot ? 'return_policy_version') OR now()<=created_at+interval '12 hours') AND NOT EXISTS(SELECT 1 FROM seller_fulfillments WHERE order_id=$1 AND seller_id=$2 AND handover_at IS NOT NULL) FROM orders WHERE id=$1`, order, seller).Scan(&allowed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT 1 FROM seller_fulfillments WHERE order_id=$1 AND seller_id=$2 AND (handover_at IS NOT NULL OR lifecycle_status IN ('ready_to_ship','shipped','delivered','cancelled')))`, order, seller).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
@@ -691,4 +922,168 @@ func requestExceptionRefund(ctx context.Context, tx pgx.Tx, order int64, c ports
 		return err
 	}
 	return marketplaceCase(ctx, tx, order, seller, 0, "refund_request", c.Reason)
+}
+
+func (r *MarketplaceRepository) acceptOrderWithPickup(ctx context.Context, tx pgx.Tx, actor, order int64, a marketplaceActor, c ports.MarketplaceCommand) error {
+	if a.seller == 0 {
+		return ports.ErrForbidden
+	}
+	var current string
+	var revision int64
+	if err := tx.QueryRow(ctx, `SELECT lifecycle_status, revision FROM seller_fulfillments WHERE order_id=$1 AND seller_id=$2 FOR UPDATE`, order, a.seller).Scan(&current, &revision); err != nil {
+		return err
+	}
+	if current != "new" {
+		return ports.ErrInvalidState
+	}
+	if c.Revision > 0 && revision != c.Revision {
+		return ports.ErrFulfillmentConflict
+	}
+	snapshot := map[string]any{}
+	var pickupID *int64
+	edited := c.PickupEdited
+	location, pin, err := shiprocketPickup(ctx, tx, order, a.seller)
+	if err != nil {
+		return err
+	}
+	if location != "" {
+		if c.PickupAddressID > 0 || strings.TrimSpace(c.PickupLine1) != "" || edited {
+			return ports.ErrShippingInput
+		}
+		snapshot = map[string]any{"label": location, "postal_code": pin}
+	} else if strings.TrimSpace(c.PickupLine1) != "" {
+		pin := strings.TrimSpace(c.PickupPostalCode)
+		if !domain.IsValidIndianPostalCode(pin) || strings.TrimSpace(c.PickupCity) == "" || strings.TrimSpace(c.PickupState) == "" || strings.TrimSpace(c.PickupContactName) == "" {
+			return ports.ErrShippingInput
+		}
+		state := domain.NormalizeIndianState(c.PickupState)
+		label := strings.TrimSpace(c.PickupLabel)
+		if label == "" {
+			label = "Pickup Address"
+		}
+		snapshot = map[string]any{
+			"label":        label,
+			"contact_name": strings.TrimSpace(c.PickupContactName),
+			"phone":        strings.TrimSpace(c.PickupPhone),
+			"line1":        strings.TrimSpace(c.PickupLine1),
+			"line2":        strings.TrimSpace(c.PickupLine2),
+			"city":         strings.TrimSpace(c.PickupCity),
+			"state":        state,
+			"postal_code":  pin,
+		}
+		edited = true
+		if c.SavePickupAddress {
+			var newID int64
+			err := tx.QueryRow(ctx, `INSERT INTO seller_addresses(seller_id,label,address_type,contact_name,phone,line1,line2,city,state,postal_code,is_default) VALUES($1,$2,'pickup',$3,$4,$5,$6,$7,$8,$9,false) RETURNING id`,
+				a.seller, label, strings.TrimSpace(c.PickupContactName), strings.TrimSpace(c.PickupPhone), strings.TrimSpace(c.PickupLine1), strings.TrimSpace(c.PickupLine2), strings.TrimSpace(c.PickupCity), state, pin).Scan(&newID)
+			if err != nil {
+				return err
+			}
+			pickupID = &newID
+		}
+	} else {
+		var id int64
+		var label, contact, phone, line1, line2, city, state, pin string
+		var qErr error
+		if c.PickupAddressID > 0 {
+			qErr = tx.QueryRow(ctx, `SELECT id,label,contact_name,phone,line1,line2,city,state,postal_code FROM seller_addresses WHERE id=$1 AND seller_id=$2 AND active=true`, c.PickupAddressID, a.seller).Scan(&id, &label, &contact, &phone, &line1, &line2, &city, &state, &pin)
+		} else {
+			qErr = tx.QueryRow(ctx, `SELECT id,label,contact_name,phone,line1,line2,city,state,postal_code FROM seller_addresses WHERE seller_id=$1 AND active=true ORDER BY (address_type IN ('pickup','both')) DESC, is_default DESC, id ASC LIMIT 1`, a.seller).Scan(&id, &label, &contact, &phone, &line1, &line2, &city, &state, &pin)
+		}
+		if qErr == nil {
+			pickupID = &id
+			snapshot = map[string]any{
+				"label": label, "contact_name": contact, "phone": phone,
+				"line1": line1, "line2": line2, "city": city, "state": state, "postal_code": pin,
+			}
+		} else if errors.Is(qErr, pgx.ErrNoRows) && c.PickupAddressID == 0 {
+			var loc, profilePIN, displayName string
+			if spErr := tx.QueryRow(ctx, `SELECT s.display_name, COALESCE(sp.pickup_location,'Default Studio'), COALESCE(sp.postal_code,'') FROM sellers s LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=s.id WHERE s.id=$1`, a.seller).Scan(&displayName, &loc, &profilePIN); spErr == nil && domain.IsValidIndianPostalCode(profilePIN) {
+				snapshot = map[string]any{
+					"label": loc, "contact_name": displayName, "phone": "",
+					"line1": loc, "line2": "", "city": "", "state": "", "postal_code": profilePIN,
+				}
+			} else {
+				return ports.ErrShippingInput
+			}
+		} else {
+			return ports.ErrShippingInput
+		}
+	}
+	snapshotBytes, err := json.Marshal(snapshot)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE seller_fulfillments SET lifecycle_status='accepted',status='processing',pickup_address_id=$3,pickup_address_snapshot=$4,pickup_confirmed_at=NOW(),pickup_edited=$5,accepted_at=NOW(),revision=revision+1,updated_by=$6,updated_at=NOW() WHERE order_id=$1 AND seller_id=$2`,
+		order, a.seller, pickupID, snapshotBytes, edited, actor); err != nil {
+		return err
+	}
+	meta, _ := json.Marshal(map[string]any{"seller_id": a.seller, "pickup_edited": edited})
+	_, err = tx.Exec(ctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'order.accepted_with_pickup','order',$2,$3,$4)`, fmt.Sprint(actor), fmt.Sprint(order), ports.RequestID(ctx), meta)
+	return err
+}
+
+func (r *MarketplaceRepository) rejectSellerOrder(ctx context.Context, tx pgx.Tx, actor, order int64, a marketplaceActor, c ports.MarketplaceCommand) error {
+	if a.seller == 0 {
+		return ports.ErrForbidden
+	}
+	reason := strings.TrimSpace(c.Reason)
+	if len(reason) < 4 {
+		return ports.ErrShippingInput
+	}
+	var current string
+	var revision int64
+	var handedOver bool
+	if err := tx.QueryRow(ctx, `SELECT lifecycle_status, revision, handover_at IS NOT NULL FROM seller_fulfillments WHERE order_id=$1 AND seller_id=$2 FOR UPDATE`, order, a.seller).Scan(&current, &revision, &handedOver); err != nil {
+		return err
+	}
+	if handedOver || (current != "new" && current != "accepted" && current != "packing") {
+		return ports.ErrInvalidState
+	}
+	if c.Revision > 0 && revision != c.Revision {
+		return ports.ErrFulfillmentConflict
+	}
+	rows, err := tx.Query(ctx, `SELECT oi.id, GREATEST(0, oi.quantity - oi.cancelled_quantity - oi.financially_reversed_quantity - COALESCE((SELECT SUM(mc.quantity) FROM marketplace_cancellations mc WHERE mc.order_item_id=oi.id AND mc.status='requested'), 0)) FROM order_items oi WHERE oi.order_id=$1 AND oi.seller_id=$2 ORDER BY oi.id`, order, a.seller)
+	if err != nil {
+		return err
+	}
+	type itemQty struct {
+		id  int64
+		qty int
+	}
+	var toCancel []itemQty
+	for rows.Next() {
+		var x itemQty
+		if scanErr := rows.Scan(&x.id, &x.qty); scanErr != nil {
+			rows.Close()
+			return scanErr
+		}
+		if x.qty > 0 {
+			toCancel = append(toCancel, x)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range toCancel {
+		itemCmd := ports.MarketplaceCommand{
+			Action:   "reject",
+			SellerID: a.seller,
+			ItemID:   x.id,
+			Quantity: x.qty,
+			Reason:   reason,
+			Key:      fmt.Sprintf("seller-reject-%d-%d-%d-%d", order, a.seller, x.id, revision),
+		}
+		if err := requestMarketplaceCancellation(ctx, tx, actor, order, marketplaceActor{role: "seller", seller: a.seller}, itemCmd); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE seller_fulfillments SET lifecycle_status='cancelled',rejection_reason=$3,revision=revision+1,updated_by=$4,updated_at=NOW() WHERE order_id=$1 AND seller_id=$2`,
+		order, a.seller, reason, actor); err != nil {
+		return err
+	}
+	meta, _ := json.Marshal(map[string]any{"seller_id": a.seller, "reason": reason})
+	_, err = tx.Exec(ctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'order.rejected_by_seller','order',$2,$3,$4)`, fmt.Sprint(actor), fmt.Sprint(order), ports.RequestID(ctx), meta)
+	return err
 }

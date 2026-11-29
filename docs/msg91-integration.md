@@ -2,7 +2,7 @@
 
 The Go marketplace sends approved MSG91 templates from the durable worker.
 SMS, email, in-app notifications, payment and shipment states remain separate.
-No promotional messages, OTP login or international-routing workaround is added.
+The SMS adapter can also send seller-registration codes through a separate approved flow. It does not add OTP login.
 
 ## Account readiness
 
@@ -57,6 +57,7 @@ MSG91_DLT_VERIFIED=true
 MSG91_SENDER_ID=<approved six-letter uppercase header>
 MSG91_ENTITY_ID=<approved 19-digit principal-entity ID>
 MSG91_SMS_TEMPLATES=<JSON mapping described below>
+MSG91_OTP_FLOW_TEMPLATE_ID=<optional approved SMS flow with an OTP variable>
 ```
 
 `MSG91_SMS_TEMPLATES` maps all four keys above to objects with `template_id`

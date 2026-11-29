@@ -20,7 +20,7 @@ func (r *CommerceRepository) UpdateMakerStory(ctx context.Context, ownerID int64
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE sellers SET display_name=$2,public_location=$3,public_story=$4,public_technique=$5,public_portrait=$6,updated_at=NOW() WHERE id=$1`, sellerID, input.DisplayName, input.Location, input.Story, input.Technique, input.PortraitURL); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE sellers SET display_name=$2,public_location=$3,public_story=$4,public_technique=$5,public_portrait=CASE WHEN $6<>'' THEN $6 ELSE public_portrait END,craft_specialties=CASE WHEN $7 THEN $8 ELSE craft_specialties END,updated_at=NOW() WHERE id=$1`, sellerID, input.DisplayName, input.Location, input.Story, input.Technique, input.PortraitURL, input.HasCraftSpecialties, input.CraftSpecialties); err != nil {
 			return err
 		}
 		metadata, _ := json.Marshal(map[string]string{"display_name": input.DisplayName, "reason": input.Reason})

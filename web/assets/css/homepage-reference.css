@@ -101,6 +101,9 @@
  .storefront-body.homepage-reference .reference-hero .hero-copy h1 {font-size:27px;}
  .storefront-body.homepage-reference .trust-strip {grid-template-columns:minmax(0,1fr);}
 }
+@media(min-width:600px){
+ .storefront-body.homepage-reference .reference-hero {aspect-ratio:auto;min-height:0;max-height:none;}
+}
 @media(max-width:599px){
  .storefront-body.homepage-reference .reference-hero {aspect-ratio:auto;max-height:none;overflow:visible;}
  .storefront-body.homepage-reference .reference-hero .hero {height:auto;min-height:0;background:var(--brand-paper,#fffdf8);}

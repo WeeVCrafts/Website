@@ -92,7 +92,7 @@ func SupportLive(p viewmodels.SellerSupportPage) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\"> <label><span id=\"seller-support-order-label\">Seller order number (optional)</span><input name=\"order_number\" maxlength=\"120\" placeholder=\"Order containing your products\" aria-labelledby=\"seller-support-order-label\"></label> <label><span id=\"seller-support-subject-label\">Subject</span><input name=\"subject\" minlength=\"4\" maxlength=\"160\" required aria-labelledby=\"seller-support-subject-label\"></label> <label class=\"seller-form-wide\"><span id=\"seller-support-message-label\">Message</span><textarea name=\"message\" minlength=\"10\" maxlength=\"4000\" rows=\"5\" required aria-labelledby=\"seller-support-message-label\"></textarea></label> <label class=\"seller-form-wide seller-upload\" data-dropzone>Attachments (optional)<span class=\"seller-upload-instruction\">Browse files or drag images here</span><input type=\"file\" name=\"attachments\" accept=\"image/jpeg,image/png,image/webp\" multiple aria-describedby=\"seller-support-upload-help\"></label><p id=\"seller-support-upload-help\" class=\"seller-form-wide seller-form-note\">Up to three JPG, PNG or WebP images, each up to 10 MB.</p><p class=\"seller-form-wide seller-form-note\">Your request is shared privately with marketplace support.</p><div class=\"seller-form-wide seller-support-actions\"><button class=\"seller-button primary\" type=\"submit\">Send request</button></div></form></section></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "\"> <label><span id=\"seller-support-order-label\">Seller order number (optional)</span><input name=\"order_number\" maxlength=\"120\" placeholder=\"Order containing your products\" aria-labelledby=\"seller-support-order-label\"></label> <label><span id=\"seller-support-subject-label\">Subject</span><input name=\"subject\" minlength=\"4\" maxlength=\"160\" required aria-labelledby=\"seller-support-subject-label\"></label> <label class=\"seller-form-wide\"><span id=\"seller-support-message-label\">Message</span><textarea name=\"message\" class=\"resize-none\" minlength=\"10\" maxlength=\"4000\" rows=\"5\" required aria-labelledby=\"seller-support-message-label\"></textarea></label> <label class=\"seller-form-wide seller-upload\" data-dropzone>Attachments (optional)<span class=\"seller-upload-instruction\">Browse files or drag images here</span><input type=\"file\" name=\"attachments\" accept=\"image/jpeg,image/png,image/webp\" multiple aria-describedby=\"seller-support-upload-help\"></label><p id=\"seller-support-upload-help\" class=\"seller-form-wide seller-form-note\">Up to three JPG, PNG or WebP images, each up to 10 MB.</p><p class=\"seller-form-wide seller-form-note\">Your request is shared privately with marketplace support.</p><div class=\"seller-form-wide seller-support-actions\"><button class=\"seller-button primary\" type=\"submit\">Send request</button></div></form></section></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -110,7 +110,7 @@ func SupportLive(p viewmodels.SellerSupportPage) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, " support requests</h2><form class=\"seller-toolbar\" action=\"/seller-admin/support\" method=\"get\"><label class=\"seller-toolbar-search\">Search requests<input name=\"q\" value=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, " support requests</h2><form class=\"seller-toolbar\" action=\"/seller-admin/support\" method=\"get\" novalidate><label class=\"seller-toolbar-search\">Search requests<input name=\"q\" value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -456,14 +456,14 @@ func SupportLive(p viewmodels.SellerSupportPage) templ.Component {
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\">Reply</span><textarea name=\"message\" rows=\"4\" maxlength=\"4000\" required aria-labelledby=\"")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "\">Reply</span><textarea name=\"message\" class=\"resize-none\" rows=\"4\" maxlength=\"4000\" required aria-labelledby=\"")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var25 string
 						templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.ResolveAttributeValue("seller-reply-label-" + strconv.FormatInt(ticket.ID, 10))
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/support_live.templ`, Line: 68, Col: 253}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/support_live.templ`, Line: 68, Col: 273}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
 						if templ_7745c5c3_Err != nil {

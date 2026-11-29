@@ -535,7 +535,7 @@ func (h *Handler) sellerSettingsUpdate(w http.ResponseWriter, r *http.Request) {
 			h.renderError(w, 422, "Portrait not saved", "Choose a JPEG, PNG or WebP image up to 25 MB.")
 			return
 		}
-		err = h.commerceCatalog.UpdateMakerStory(r.Context(), session.UserID, domaincommerce.MakerStoryInput{DisplayName: r.FormValue("display_name"), Location: r.FormValue("public_location"), Story: r.FormValue("public_story"), Technique: r.FormValue("public_technique"), PortraitURL: portrait, Reason: r.FormValue("reason")})
+		err = h.commerceCatalog.UpdateMakerStory(r.Context(), session.UserID, domaincommerce.MakerStoryInput{DisplayName: r.FormValue("display_name"), Location: r.FormValue("public_location"), Story: r.FormValue("public_story"), Technique: r.FormValue("public_technique"), PortraitURL: portrait, Reason: r.FormValue("reason"), CraftSpecialties: r.Form["craft_specialties"], HasCraftSpecialties: r.FormValue("craft_specialties_present") == "1"})
 		if err != nil {
 			h.renderCommerceError(w, r, err, "We could not save your public maker story.")
 			return
@@ -705,7 +705,8 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Product details invalid", "Check the product details and choose a JPEG, PNG or WebP image up to 25 MB.")
 		return
 	}
-	if _, updateErr := h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, productID, input); updateErr != nil {
+	saved, updateErr := h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, productID, input)
+	if updateErr != nil {
 		if errors.Is(updateErr, applicationcommerce.ErrInvalidProduct) && input.CompareAtCents != nil && *input.CompareAtCents < input.PriceCents {
 			w.Header().Set("X-Seller-Product-Field", "compare_at_rupees")
 		}
@@ -716,7 +717,17 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 		h.redirect(w, r, "/seller-admin/products/"+strconv.FormatInt(productID, 10)+"/edit?step=photos&notice=Product+details+saved.+Image+upload+failed%3B+choose+the+image+again+to+retry.+Your+previous+cover+is+preserved.")
 		return
 	}
-	h.redirect(w, r, "/seller-admin/products?notice=Product+details+saved.+Fulfillment+setup+is+available+from+your+product+list")
+	if r.FormValue("product_intent") == "review" && (saved.Status == "draft" || saved.Status == "rejected") {
+		h.finishSellerProductSubmission(w, r, session.UserID, productID)
+		return
+	}
+	notice := "Product details saved."
+	if saved.Status == "approved" {
+		notice = "Changes are live."
+	} else if saved.Status == "pending_review" {
+		notice = "Changes saved. Your product is still in review."
+	}
+	h.redirect(w, r, "/seller-admin/products?notice="+url.QueryEscape(notice))
 }
 
 func sellerProductID(path string) (int64, error) {
@@ -809,9 +820,10 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Shipping choice invalid", "Choose how to set the packed measurements.")
 		return
 	}
+	productType, craftAttrs := craftAttributesFromForm(r)
 	product, err := h.commerceCatalog.CreateDraft(r.Context(), session.UserID, domaincommerce.ProductDraftInput{
 		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default",
-		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL,
+		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL, ProductType: productType, CraftAttributes: craftAttrs,
 	})
 	if err != nil {
 		if errors.Is(err, ports.ErrShippingInput) {
@@ -829,7 +841,11 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		h.redirect(w, r, "/seller-admin/products/"+strconv.FormatInt(product.ID, 10)+"/edit?step=photos&notice=Draft+saved.+Image+upload+failed%3B+choose+the+image+again+to+retry+on+this+saved+draft.")
 		return
 	}
-	http.Redirect(w, r, "/seller-admin/products?notice=Product+draft+created.+Open+the+product+when+you+are+ready+to+review+fulfillment+setup", http.StatusSeeOther)
+	if r.FormValue("product_intent") == "review" {
+		h.finishSellerProductSubmission(w, r, session.UserID, product.ID)
+		return
+	}
+	h.redirect(w, r, "/seller-admin/products/"+strconv.FormatInt(product.ID, 10)+"/edit?step=review&notice=Draft+saved")
 }
 
 func productSlug(value string) string {
@@ -863,19 +879,28 @@ func (h *Handler) sellerSubmitProduct(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Product submission invalid", "That product identifier is invalid.")
 		return
 	}
-	if err := h.commerceCatalog.SubmitProduct(r.Context(), session.UserID, productID); err != nil {
-		if errors.Is(err, ports.ErrFirstListingInReview) {
-			h.renderError(w, http.StatusConflict, "First listing in review", "Your first listing is with Super Admin. Keep this product as a draft until that review is complete.")
+	h.finishSellerProductSubmission(w, r, session.UserID, productID)
+}
+
+func (h *Handler) finishSellerProductSubmission(w http.ResponseWriter, r *http.Request, userID, productID int64) {
+	err := h.commerceCatalog.SubmitProduct(r.Context(), userID, productID)
+	if err != nil {
+		// A retried submission can land after the first submission or review.
+		if !errors.Is(err, ports.ErrInvalidState) {
+			h.renderCommerceError(w, r, err, "We could not submit this product for review.")
 			return
 		}
-		h.renderCommerceError(w, r, err, "We could not submit this product for review.")
-		return
+		product, loadErr := h.commerceCatalog.GetSellerProduct(r.Context(), userID, productID)
+		if loadErr != nil || (product.Status != "pending_review" && product.Status != "approved") {
+			h.renderCommerceError(w, r, err, "We could not submit this product for review.")
+			return
+		}
+		if product.Status == "approved" {
+			h.redirect(w, r, "/seller-admin/products?notice=This+product+is+already+live")
+			return
+		}
 	}
-	if product, err := h.commerceCatalog.GetSellerProduct(r.Context(), session.UserID, productID); err == nil && product.Status == "approved" {
-		h.redirect(w, r, "/seller-admin/products?notice=Product+published")
-		return
-	}
-	h.redirect(w, r, "/seller-admin/products?notice=Product+submitted+for+review")
+	h.redirect(w, r, "/seller-admin/products?tab=review&notice=Product+submitted+for+review")
 }
 
 func (h *Handler) sellerArchiveProduct(w http.ResponseWriter, r *http.Request) {
@@ -927,7 +952,11 @@ func (h *Handler) sellerRestoreProduct(w http.ResponseWriter, r *http.Request) {
 		h.renderCommerceError(w, r, err, "We could not restore that product draft.")
 		return
 	}
-	h.redirect(w, r, "/seller-admin/products?notice=Product+restored+as+a+private+draft")
+	notice := "Product restored as a draft."
+	if product, err := h.commerceCatalog.GetSellerProduct(r.Context(), session.UserID, productID); err == nil && product.Status == "approved" {
+		notice = "Product restored and visible to customers."
+	}
+	h.redirect(w, r, "/seller-admin/products?notice="+url.QueryEscape(notice))
 }
 
 func (h *Handler) sellerProductVariantCreate(w http.ResponseWriter, r *http.Request) {
@@ -1219,6 +1248,25 @@ func parsePriceCents(raw string) (int64, error) {
 	return 0, errors.New("invalid price")
 }
 
+func craftAttributesFromForm(r *http.Request) (string, map[string]string) {
+	productType := strings.TrimSpace(r.FormValue("product_type"))
+	attrs := make(map[string]string)
+	for k, vals := range r.Form {
+		if !strings.HasPrefix(k, "craft_attr_") || len(vals) == 0 {
+			continue
+		}
+		key := strings.TrimSpace(strings.TrimPrefix(k, "craft_attr_"))
+		val := strings.TrimSpace(vals[0])
+		if key != "" && val != "" {
+			attrs[key] = val
+		}
+	}
+	if len(attrs) == 0 {
+		return productType, nil
+	}
+	return productType, attrs
+}
+
 func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.ProductDraftInput, error) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 		_ = r.ParseMultipartForm(10 << 20)
@@ -1306,6 +1354,7 @@ func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.Pr
 		}
 	}
 	useDefault := r.FormValue("listing_parcel") == "default"
+	productType, craftAttrs := craftAttributesFromForm(r)
 	return domaincommerce.ProductDraftInput{
 		ShippingParcel:         parcel,
 		UseSellerParcelDefault: useDefault,
@@ -1314,6 +1363,7 @@ func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.Pr
 		CategorySlug: categorySlug, CategoryName: categoryName, Name: name,
 		Description: description, PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: sku,
 		InitialStock: stock, DeliveryLabel: deliveryLabel, ImageURL: imageURL,
+		ProductType: productType, CraftAttributes: craftAttrs,
 	}, nil
 }
 

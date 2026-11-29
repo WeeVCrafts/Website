@@ -24,6 +24,17 @@ func main() {
 		page := recoveryCustomerPage(r)
 		config := storefront.Defaults()
 		page.Storefront = &config
+		if r.URL.Query().Get("fixture_delivery") == "live" {
+			page.LiveDeliveryRates = true
+			product := viewmodels.Product{ID: 1, VariantID: 101, Slug: "layout-mug", Name: "Ceramic mug", Seller: "Fixture maker",
+				Price: "₹500", PriceCents: 50000, CompareAt: "₹600", Discount: "Save ₹100", InStock: true, ImageURL: "/assets/images/customer/ceramic-mugs.webp"}
+			page.SectionProducts = make(map[string][]viewmodels.Product)
+			for _, section := range config.Homepage {
+				if section.Type == "products" {
+					page.SectionProducts[section.ID] = []viewmodels.Product{product}
+				}
+			}
+		}
 		renderFixture(w, r, pages.Home(page))
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -41,7 +52,8 @@ func main() {
 			Route: r.URL.Path, Title: "Customer layout fixture", Brand: "Weevcrafts",
 			UserName: "Layout customer", UserPhone: "9876543210", AccountUserID: 42, IsCustomer: true, Authenticated: true,
 			CSRFToken: "layout-only", PaymentReady: true, PaymentMode: "razorpay",
-			CartCount: quantity, ItemsTotal: "INR 99,999.00", ShippingTotal: "INR 99.00", DiscountTotal: "INR 0.00", Total: "INR 1,00,098.00",
+			LiveDeliveryRates: r.URL.Query().Get("fixture_delivery") == "live",
+			CartCount:         quantity, ItemsTotal: "INR 99,999.00", ShippingTotal: "INR 99.00", DiscountTotal: "INR 0.00", Total: "INR 1,00,098.00",
 		}
 		if quantity > 0 {
 			p.Cart = []viewmodels.CartItem{{

@@ -1,0 +1,531 @@
+package selleradmin
+
+import (
+	"fmt"
+	"github.com/wecratfs/commerce/web/components"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+)
+
+templ StudioOrders(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack">
+			<section class="sr-stage-cards" aria-label="Order workflow stages">
+				<a class={ "sr-stage-card", templ.KV("is-active", p.Tab == "" || p.Tab == "all") } href="/seller-admin/orders"><span>All Orders</span><strong>{ fmt.Sprintf("%d", p.OrdersNewCount+p.OrdersAcceptedCount+p.OrdersPackingCount+p.OrdersReadyCount+p.OrdersShippedCount+p.OrdersDeliveredCount+p.OrdersCancelledCount) }</strong></a>
+				<a class={ "sr-stage-card tone-warn", templ.KV("is-active", p.Tab == "new") } href="/seller-admin/orders?tab=new"><span>New</span><strong>{ fmt.Sprintf("%d", p.OrdersNewCount) }</strong></a>
+				<a class={ "sr-stage-card tone-info", templ.KV("is-active", p.Tab == "accepted") } href="/seller-admin/orders?tab=accepted"><span>Accepted</span><strong>{ fmt.Sprintf("%d", p.OrdersAcceptedCount) }</strong></a>
+				<a class={ "sr-stage-card tone-info", templ.KV("is-active", p.Tab == "packing") } href="/seller-admin/orders?tab=packing"><span>Packing</span><strong>{ fmt.Sprintf("%d", p.OrdersPackingCount) }</strong></a>
+				<a class={ "sr-stage-card tone-forest", templ.KV("is-active", p.Tab == "ready_to_ship" || p.Tab == "ready") } href="/seller-admin/orders?tab=ready_to_ship"><span>Ready to Ship</span><strong>{ fmt.Sprintf("%d", p.OrdersReadyCount) }</strong></a>
+				<a class={ "sr-stage-card", templ.KV("is-active", p.Tab == "shipped") } href="/seller-admin/orders?tab=shipped"><span>Shipped</span><strong>{ fmt.Sprintf("%d", p.OrdersShippedCount) }</strong></a>
+				<a class={ "sr-stage-card tone-success", templ.KV("is-active", p.Tab == "delivered") } href="/seller-admin/orders?tab=delivered"><span>Delivered</span><strong>{ fmt.Sprintf("%d", p.OrdersDeliveredCount) }</strong></a>
+				<a class={ "sr-stage-card", templ.KV("is-active", p.Tab == "cancelled") } href="/seller-admin/orders?tab=cancelled"><span>Cancelled</span><strong>{ fmt.Sprintf("%d", p.OrdersCancelledCount) }</strong></a>
+			</section>
+
+			<section class="seller-panel" data-seller-orders-region>
+				<div class="sr-toolbar-wrap">
+					<form method="get" class="seller-toolbar sr-search-inline" action="/seller-admin/orders" aria-label="Filter seller orders" novalidate>
+						if p.Tab != "" {
+							<input type="hidden" name="tab" value={ p.Tab }/>
+						}
+						<label class="sr-search-box">
+							<span class="sr-only">Search orders</span>
+							<span class="material-symbols-outlined" aria-hidden="true">search</span>
+							<input name="q" value={ p.Query } placeholder="Search Order #, Customer, SKU, or Item..."/>
+						</label>
+						<label>
+							<span class="sr-only">Time period</span>
+							<select name="period">
+								<option value="" selected?={ p.Period == "" }>All Dates</option>
+								<option value="today" selected?={ p.Period == "today" }>Today (IST)</option>
+								<option value="7d" selected?={ p.Period == "7d" }>Last 7 Days</option>
+								<option value="30d" selected?={ p.Period == "30d" }>Last 30 Days</option>
+							</select>
+						</label>
+						<button class="seller-button outline" type="submit">Apply Filters</button>
+						if p.Query != "" || p.Period != "" {
+							<a class="seller-button outline" href={ studioStepURL("/seller-admin/orders", p.Tab, "") }>Reset</a>
+						}
+					</form>
+					<span class="sr-count-meta">{ fmt.Sprintf("%d matching orders", p.Pagination.Total) }</span>
+				</div>
+
+				if len(p.Orders) == 0 {
+					@SellerTableEmpty("No orders match this stage or filter.", "Switch order stage tabs or clear your search filter.")
+				} else {
+					<div class="seller-table-scroll">
+						<table class="ui-table ui-table--records">
+							<thead>
+								<tr>
+									<th scope="col">Order</th>
+									<th scope="col">Product &amp; Qty</th>
+									<th scope="col">Customer</th>
+									<th scope="col">Amount</th>
+									<th scope="col">Payment &amp; Pickup</th>
+									<th scope="col">Status</th>
+									<th scope="col">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, order := range p.Orders {
+									<tr>
+										<th scope="row">
+											<a href={ "/seller-admin/orders/" + order.Number }><strong>#{ order.Number }</strong></a>
+											<small class="sr-sub-cell">{ order.Date }</small>
+										</th>
+										<td data-label="Product" class="sr-product-cell">
+											<img src={ order.Image } alt="" width="44" height="44"/>
+											<div>
+												<strong>
+													if order.ProductTitle != "" {
+														{ order.ProductTitle }
+													} else {
+														Handcrafted Order
+													}
+												</strong>
+												<small>{ order.Items } item(s)</small>
+											</div>
+										</td>
+										<td data-label="Customer">
+											<span>{ order.Customer }</span>
+											if order.Destination != "" {
+												<small class="sr-sub-cell">{ order.Destination }</small>
+											}
+										</td>
+										<td data-label="Amount"><strong>{ order.Value }</strong></td>
+										<td data-label="Pickup &amp; Courier">
+											<span class="ui-status info">{ order.Payment }</span>
+											if order.PickupConfirmed {
+												<small class="sr-sub-cell">Pickup: { order.PickupAddressSummary }</small>
+											}
+											if order.AWBCode != "" {
+												<small class="sr-sub-cell">{ order.CourierName } · AWB { order.AWBCode }</small>
+											}
+										</td>
+										<td data-label="Status">
+											<span class={ "ui-status " + studioOrderRawStatusTone(order.RawStatus) }>{ components.StatusLabel(order.Status) }</span>
+										</td>
+										<td data-label="Actions">
+											<div class="sr-row-actions">
+												if order.CanConfirm {
+													<button type="button" class="seller-button primary sr-btn-sm" data-order-accept={ order.Number } data-order-shiprocket-pickup={ order.ShiprocketPickup } data-order-revision={ order.Revision } data-dialog-open="order-pickup-dialog">Accept Order</button>
+													<button type="button" class="seller-button danger outline sr-btn-sm" data-order-reject={ order.Number } data-order-revision={ order.Revision } data-dialog-open="order-reject-dialog">Reject</button>
+												} else if order.CanPack {
+													<form method="post" action="/seller-admin/orders/decision" novalidate>
+														<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+														<input type="hidden" name="order_number" value={ order.Number }/>
+														<input type="hidden" name="revision" value={ order.Revision }/>
+														<input type="hidden" name="decision" value="pack"/>
+														<input type="hidden" name="return_to" value="/seller-admin/orders"/>
+														<button type="submit" class="seller-button primary sr-btn-sm">Pack Order →</button>
+													</form>
+												}
+												if order.ShiprocketFailed && order.PackageID > 0 {
+													<form method="post" action="/seller-admin/orders/decision" novalidate>
+														<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+														<input type="hidden" name="order_number" value={ order.Number }/>
+														<input type="hidden" name="package_id" value={ fmt.Sprintf("%d", order.PackageID) }/>
+														<input type="hidden" name="decision" value="shiprocket_retry"/>
+														<input type="hidden" name="return_to" value="/seller-admin/orders"/>
+														<button type="submit" class="seller-button warning sr-btn-sm">Retry Courier Booking</button>
+													</form>
+												}
+												<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/orders/" + order.Number }>Manage</a>
+											</div>
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+				@components.PortalPagination(p.Pagination)
+			</section>
+		</div>
+	}
+}
+
+templ StudioInventory(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack">
+			<section class="sr-kpi-grid" aria-label="Inventory overview">
+				<div class="sr-kpi-card">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span></span>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsAllCount) }</strong><span>Total Products</span><small>Active &amp; draft listings</small></div>
+				</div>
+				<div class="sr-kpi-card">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">warehouse</span></span>
+					<div><strong>{ fmt.Sprintf("%d", len(p.Inventory)) }</strong><span>Tracked Variants</span><small>Live SKUs on view</small></div>
+				</div>
+				<a class="sr-kpi-card tone-warn" href="/seller-admin/inventory?stock=low">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">warning</span></span>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsLowStockCount) }</strong><span>Low Stock (≤ { fmt.Sprintf("%d", p.LowStockThreshold) })</span><small>Filter low-stock variants</small></div>
+				</a>
+				<a class="sr-kpi-card tone-danger" href="/seller-admin/inventory?stock=out">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">error</span></span>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsOutCount) }</strong><span>Out of Stock</span><small>Restock immediately</small></div>
+				</a>
+			</section>
+
+			<section class="seller-panel">
+				<div class="sr-toolbar-wrap">
+					<form class="seller-toolbar sr-search-inline" action="/seller-admin/inventory" method="get" novalidate>
+						<label class="sr-search-box">
+							<span class="sr-only">Search inventory SKU or title</span>
+							<span class="material-symbols-outlined" aria-hidden="true">search</span>
+							<input name="q" value={ p.Query } placeholder="Search by product name or SKU..."/>
+						</label>
+						<label>
+							<span class="sr-only">Stock state</span>
+							<select name="stock">
+								<option value="" selected?={ p.InventoryFilter == "" }>All Stock Levels</option>
+								<option value="low" selected?={ p.InventoryFilter == "low" }>Low Stock</option>
+								<option value="out" selected?={ p.InventoryFilter == "out" }>Out of Stock</option>
+							</select>
+						</label>
+						<button type="submit" class="seller-button outline">Filter</button>
+					</form>
+					<form class="seller-toolbar low-stock-setting" method="post" action="/seller-admin/inventory/threshold" novalidate>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<label>Alert Threshold ≤<input type="number" name="threshold" min="1" max="500" value={ fmt.Sprintf("%d", p.LowStockThreshold) } style="width:72px;"/></label>
+						<button type="submit" class="seller-button outline sr-btn-sm">Save Alert</button>
+					</form>
+				</div>
+
+				if len(p.Inventory) == 0 {
+					@SellerTableEmpty("No variants match this inventory filter.", "Adjust search text or switch stock filter.")
+				} else {
+					<div class="seller-table-scroll">
+						<table class="ui-table ui-table--records">
+							<thead>
+								<tr>
+									<th scope="col">Product</th>
+									<th scope="col">SKU</th>
+									<th scope="col">Available</th>
+									<th scope="col">Reserved</th>
+									<th scope="col">Status</th>
+									<th scope="col">Quick Restock / Adjust</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, item := range p.Inventory {
+									<tr id={ "stock-" + item.VariantID }>
+										<th scope="row">
+											<strong>{ item.Name }</strong>
+											<small class="sr-sub-cell">{ item.Variant }</small>
+										</th>
+										<td data-label="SKU">{ item.SKU }</td>
+										<td data-label="Available">{ item.Available }</td>
+										<td data-label="Reserved">{ item.Reserved }</td>
+										<td data-label="Status"><span class={ "ui-status " + components.StatusTone(item.Status) }>{ components.StatusLabel(item.Status) }</span></td>
+										<td data-label="Actions">
+											if p.CanInventoryWrite {
+												<form class="sr-inline-adjust" method="post" action="/seller-admin/inventory/adjust" data-stock-adjustment data-available={ item.Available } data-reserved={ item.Reserved } novalidate>
+													<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+													<input type="hidden" name="variant_id" value={ item.VariantID }/>
+													<select name="adjustment_type" aria-label="Adjustment mode">
+														<option value="add">Add (+)</option>
+														<option value="remove">Reduce (-)</option>
+													</select>
+													<input type="number" name="quantity" min="1" max="100000" step="1" inputmode="numeric" required placeholder="Qty" style="width:76px;"/>
+													<input name="reason" required minlength="3" maxlength="500" placeholder="Reason" value="Studio restock" style="width:130px;"/>
+													<span class="sr-help" data-stock-preview>Reserved units stay protected.</span>
+													<button class="seller-button primary sr-btn-sm" type="submit">Save stock change</button>
+												</form>
+											} else {
+												<a href={ "/seller-admin/inventory?variant=" + item.VariantID }>View history</a>
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</section>
+
+			<section id="inventory-history" class="seller-panel">
+				<h2>Recent Stock Audit Movements</h2>
+				if len(p.InventoryHistory) == 0 {
+					<p class="sr-help">Select any variant or record a stock change to inspect recent audit movements here.</p>
+				} else {
+					<div class="seller-table-scroll">
+						<table class="ui-table ui-table--records">
+							<thead><tr><th scope="col">Date</th><th scope="col">Delta</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Reason</th></tr></thead>
+							<tbody>
+								for _, tx := range p.InventoryHistory {
+									<tr><th scope="row">{ tx.Date }</th><td data-label="Delta">{ tx.Delta }</td><td data-label="Before">{ tx.Before }</td><td data-label="After">{ tx.After }</td><td data-label="Reason">{ tx.Reason }</td></tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</section>
+		</div>
+	}
+}
+
+templ StudioEarnings(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack">
+			<div class="sr-toolbar-wrap">
+				<nav class="sr-pill-tabs" aria-label="Earnings time range">
+					<a class={ "sr-pill-tab", templ.KV("is-active", studioPeriodOrDefault(p.Period, "week") == "week") } href="/seller-admin/earnings?period=week">This Week</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "month") } href="/seller-admin/earnings?period=month">This Month</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "2months") } href="/seller-admin/earnings?period=2months">Last 2 Months</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "all") } href="/seller-admin/earnings?period=all">All Time</a>
+				</nav>
+				<div class="sr-toolbar-right">
+					<span class="sr-commission-badge">Transparent { p.CommissionRateLabel } Marketplace Fee</span>
+					<a class="seller-button outline" href={ "/seller-admin/earnings/export.csv?period=" + studioPeriodOrDefault(p.Period, "week") }><span class="material-symbols-outlined" aria-hidden="true">download</span>Download Report</a>
+				</div>
+			</div>
+
+			<section class="sr-kpi-grid" aria-label="Earnings summary">
+				<div class="sr-kpi-card"><div><strong>{ p.TotalSalesRupees }</strong><span>Total Sales</span><small>Order item value in period</small></div></div>
+				<div class="sr-kpi-card"><div><strong>{ p.PlatformFeeRupees }</strong><span>Marketplace Fee (9%)</span><small>Transparent platform fee</small></div></div>
+				<div class="sr-kpi-card">
+					<div>
+						<strong>{ p.PendingPayoutRupees }</strong>
+						<span>Next Payout · { p.NextPayoutDate }</span>
+						<small>Approved for payment: { p.ApprovedPayoutRupees }</small>
+					</div>
+				</div>
+				<div class="sr-kpi-card tone-forest"><div><strong>{ p.PaidPayoutRupees }</strong><span>Paid Earnings</span><small>Lifetime total: { p.LifetimeEarningsRupees }</small></div></div>
+			</section>
+
+			<section class="seller-panel">
+				<nav class="sr-pill-tabs" aria-label="Earnings ledger views" style="margin-bottom:1rem;">
+					<a class={ "sr-pill-tab", templ.KV("is-active", studioEarningsTabOrDefault(p.EarningsTab) == "transactions") } href={ "/seller-admin/earnings?tab=transactions&period=" + studioPeriodOrDefault(p.Period, "week") }>Transactions</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.EarningsTab == "payouts") } href={ "/seller-admin/earnings?tab=payouts&period=" + studioPeriodOrDefault(p.Period, "week") }>Payouts ({ fmt.Sprintf("%d", len(p.Settlements)) })</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.EarningsTab == "invoices") } href={ "/seller-admin/earnings?tab=invoices&period=" + studioPeriodOrDefault(p.Period, "week") }>Statements &amp; Invoices</a>
+				</nav>
+
+				if studioEarningsTabOrDefault(p.EarningsTab) == "payouts" {
+					if len(p.Settlements) == 0 {
+						@SellerTableEmpty("No payout batches created yet.", "Eligible delivered orders are grouped into payout settlements automatically.")
+					} else {
+						<div class="seller-table-scroll">
+							<table class="ui-table ui-table--records">
+								<thead><tr><th scope="col">Batch Ref</th><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Bank Reference</th><th scope="col">Evidence</th><th scope="col">Status</th></tr></thead>
+								<tbody>
+									for _, s := range p.Settlements {
+										<tr>
+											<th scope="row">{ s.Number }</th>
+											<td data-label="Date">{ s.Date }</td>
+											<td data-label="Amount"><strong>{ s.Amount }</strong></td>
+											<td data-label="Bank Ref">{ s.BankReference }</td>
+											<td data-label="Evidence">{ s.EvidenceState }</td>
+											<td data-label="Status"><span class={ "ui-status " + studioLedgerTone(s.RawStatus) }>{ s.Status }</span></td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+				} else if p.EarningsTab == "invoices" {
+					<div class="sr-info-box">
+						<h3>Commission Invoices &amp; Tax Statements</h3>
+						<p>Each order settled on WeevCrafts carries a 9% marketplace commission breakdown. Download the full ledger CSV statement for accounting &amp; GST filings.</p>
+						<a class="seller-button primary" href="/seller-admin/earnings/export.csv?period=all" style="margin-top:.75rem;">Download All-Time Earnings CSV</a>
+					</div>
+				} else {
+					if len(p.Ledger) == 0 {
+						@SellerTableEmpty("No order ledger entries in this period.", "Paid orders record gross sales, 9% fee, and net earnings here immediately.")
+					} else {
+						<div class="seller-table-scroll">
+							<table class="ui-table ui-table--records">
+								<thead>
+									<tr>
+										<th scope="col">Date</th>
+										<th scope="col">Order &amp; Product</th>
+										<th scope="col">Gross Amount</th>
+										<th scope="col">Fee (9%)</th>
+										<th scope="col">Deductions</th>
+										<th scope="col">Net Earnings</th>
+										<th scope="col">Status</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, entry := range p.Ledger {
+										<tr>
+											<th scope="row">{ entry.Date }</th>
+											<td data-label="Order">
+												<strong>{ entry.OrderNumber }</strong>
+												<small class="sr-sub-cell">{ entry.ProductTitle }</small>
+											</td>
+											<td data-label="Gross">{ entry.Sale }</td>
+											<td data-label="Fee (9%)">{ entry.CommissionRupees }</td>
+											<td data-label="Deductions">{ entry.OtherDeductionsRupees }</td>
+											<td data-label="Net"><strong>{ entry.Net }</strong></td>
+											<td data-label="Status">
+												<span class={ "ui-status " + studioLedgerTone(entry.RawStatus) }>{ entry.Status }</span>
+												if entry.PayoutRef != "" {
+													<small class="sr-sub-cell">Ref: { entry.PayoutRef }</small>
+												}
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+				}
+			</section>
+		</div>
+	}
+}
+
+templ StudioAnalytics(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack">
+			<div class="sr-toolbar-wrap">
+				<nav class="sr-pill-tabs" aria-label="Analytics time range">
+					<a class={ "sr-pill-tab", templ.KV("is-active", studioPeriodOrDefault(p.Period, "30d") == "7d") } href="/seller-admin/analytics?period=7d">7 Days</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", studioPeriodOrDefault(p.Period, "30d") == "30d") } href="/seller-admin/analytics?period=30d">30 Days</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "90d") } href="/seller-admin/analytics?period=90d">3 Months</a>
+					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "365d") } href="/seller-admin/analytics?period=365d">This Year</a>
+				</nav>
+				<a class="seller-button outline" href={ "/seller-admin/analytics/export.csv?period=" + studioPeriodOrDefault(p.Period, "30d") }><span class="material-symbols-outlined" aria-hidden="true">download</span>Export CSV</a>
+			</div>
+
+			<section class="sr-kpi-grid" aria-label="Analytics KPIs">
+				for _, kpi := range p.AnalyticsKPIs {
+					<div class="sr-kpi-card">
+						<div>
+							<strong>{ kpi.Value }</strong>
+							<span>{ kpi.Label }</span>
+							<small class={ templ.KV("sr-text-forest", kpi.DeltaPositive) }>{ kpi.DeltaText } · { kpi.Sublabel }</small>
+						</div>
+					</div>
+				}
+			</section>
+
+			<section class="sr-dashboard-split">
+				@StudioSalesSVGChart(p.SalesTrend, "Sales Trend", "Realized order revenue over selected period")
+				<article class="seller-panel">
+					<div class="seller-panel-heading">
+						<div>
+							<span class="material-symbols-outlined" aria-hidden="true">emoji_events</span>
+							<div>
+								<h2>Top Products</h2>
+								<p>Best performing crafts in your catalog</p>
+							</div>
+						</div>
+					</div>
+					if len(p.TopProducts) == 0 {
+						@SellerTableEmpty("No product sales recorded yet.", "Top-selling items will appear here once paid orders are processed.")
+					} else {
+						<div class="sr-top-products-list">
+							for idx, item := range p.TopProducts {
+								<div class="sr-top-prod-row">
+									<span class="sr-rank">{ fmt.Sprintf("%d", idx+1) }</span>
+									<img src={ item.Image } alt="" width="44" height="44"/>
+									<div>
+										<strong>{ item.Name }</strong>
+										<small>{ item.Units } sold · { item.SKU }</small>
+									</div>
+									<strong>{ item.Revenue }</strong>
+								</div>
+							}
+						</div>
+					}
+				</article>
+			</section>
+		</div>
+	}
+}
+
+templ StudioAccountSection(current, tab, icon, label string) {
+	<a class={ "sr-settings-link", templ.KV("is-active", studioSettingsTabOrDefault(current) == tab) } href={ "/seller-admin/settings?tab=" + tab } aria-current={ ariaCurrent(studioSettingsTabOrDefault(current) == tab) }>
+		<span class="material-symbols-outlined" aria-hidden="true">{ icon }</span>
+		<span>{ label }</span>
+	</a>
+}
+
+templ StudioSettings(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-settings-layout" data-seller-settings>
+			<nav class="sr-settings-nav seller-panel" aria-label="Account sections">
+				@StudioAccountSection(p.SettingsTab, "profile", "storefront", "Shop profile")
+				@StudioAccountSection(p.SettingsTab, "business", "business", "Business details")
+				@StudioAccountSection(p.SettingsTab, "policies", "policy", "Policies & shipping")
+				@StudioAccountSection(p.SettingsTab, "payments", "payments", "Bank & payouts")
+				@StudioAccountSection(p.SettingsTab, "addresses", "location_on", "Pickup addresses")
+				@StudioAccountSection(p.SettingsTab, "notifications", "notifications", "Notifications")
+				@StudioAccountSection(p.SettingsTab, "security", "person", "Personal & security")
+			</nav>
+
+			<div class="sr-settings-content">
+				if studioSettingsTabOrDefault(p.SettingsTab) == "business" {
+					@StudioSettingsBusinessPanel(p)
+				} else if p.SettingsTab == "policies" {
+					@StudioSettingsPoliciesPanel(p)
+				} else if p.SettingsTab == "payments" {
+					@StudioSettingsPaymentsPanel(p)
+				} else if p.SettingsTab == "addresses" {
+					@StudioSettingsAddressesPanel(p)
+				} else if p.SettingsTab == "notifications" {
+					@StudioSettingsNotificationsPanel(p)
+				} else if p.SettingsTab == "security" {
+					@StudioPersonalAccount(p)
+				} else {
+					<div class="sr-profile-split">
+						<article class="seller-panel">
+							<div class="seller-panel-heading">
+								<div>
+									<h2>Shop Profile</h2>
+									<p>Share your studio identity, maker story, and craft specialties with WeevCrafts buyers.</p>
+								</div>
+							</div>
+							<form class="seller-form-grid" data-store-profile novalidate method="post" action="/seller-admin/settings" enctype="multipart/form-data">
+								<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+								<input type="hidden" name="craft_specialties_present" value="1"/>
+								<label>Shop Name *<input name="display_name" value={ p.SellerName } minlength="2" maxlength="120" required/></label>
+								<label>Location<input name="public_location" value={ p.PublicLocation } maxlength="160" placeholder="e.g. Hyderabad, Telangana"/></label>
+								<label class="seller-form-wide">Maker Story<textarea name="public_story" class="resize-none" maxlength="4000" rows="5" placeholder="Tell buyers about your craft heritage and workshop...">{ p.PublicStory }</textarea></label>
+								<label class="seller-form-wide">Materials &amp; Techniques (optional)<textarea name="public_technique" class="resize-none" maxlength="500" rows="3">{ p.PublicTechnique }</textarea></label>
+								<div class="seller-form-wide">
+									<span class="sr-field-label">Craft Specialties (select all that apply)</span>
+									<div class="sr-craft-chip-grid">
+										for _, craft := range p.AllCraftOptions {
+											<label class="sr-pill-choice">
+												<input type="checkbox" name="craft_specialties" value={ craft } checked?={ studioHasString(p.CraftSpecialties, craft) }/>
+												<span>{ craft }</span>
+											</label>
+										}
+									</div>
+								</div>
+								<label class="seller-form-wide seller-upload" data-dropzone>
+									Maker or studio portrait (optional, up to 25 MB)
+									<span class="seller-upload-instruction">Choose a photo or drag and drop</span>
+									<input name="image_file" type="file" accept="image/jpeg,image/png,image/webp" data-main-image/>
+								</label>
+								<input name="image_url" type="hidden" value={ p.PublicPortrait }/>
+								<div class="seller-form-wide" data-main-image-preview>
+									if p.PublicPortrait != "" {
+										<img src={ p.PublicPortrait } alt={ p.SellerName } width="120" height="120" style="border-radius:12px;object-fit:cover;"/>
+									}
+								</div>
+								<label class="seller-form-wide">Reason for change *<input name="reason" minlength="4" maxlength="1000" required placeholder="e.g. Updated shop story and craft specialties"/></label>
+								<div class="seller-form-wide"><button class="seller-button primary" type="submit">Save profile changes</button></div>
+							</form>
+						</article>
+						<aside class="seller-profile-preview seller-panel" aria-label="Storefront preview">
+							<span class="sr-eyebrow">Live Storefront Preview</span>
+							<h3 data-preview-name>{ p.SellerName }</h3>
+							<p data-preview-location>
+								if p.PublicLocation != "" {
+									{ p.PublicLocation }
+								} else {
+									India
+								}
+							</p>
+							if p.StorefrontURL != "" {
+								<a class="seller-button outline" href={ p.StorefrontURL } target="_blank" rel="noopener">Preview Public Shop →</a>
+							}
+						</aside>
+					</div>
+				}
+			</div>
+		</div>
+	}
+}

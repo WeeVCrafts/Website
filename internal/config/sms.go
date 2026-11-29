@@ -13,12 +13,14 @@ import (
 type SMSConfig struct {
 	Enabled, KYCVerified, DLTVerified        bool
 	AuthKey, AuthKeyFile, SenderID, EntityID string
+	OTPTemplateID                            string
 	Templates                                map[string]ports.SMSTemplate
 	parseError                               bool
 }
 
 func parseSMSConfig() SMSConfig {
 	c := SMSConfig{Enabled: boolEnv("WECRATFS_SMS_ENABLED", false), KYCVerified: boolEnv("MSG91_KYC_VERIFIED", false), DLTVerified: boolEnv("MSG91_DLT_VERIFIED", false), AuthKey: env("MSG91_AUTHKEY", ""), AuthKeyFile: env("MSG91_AUTHKEY_FILE", ""), SenderID: env("MSG91_SENDER_ID", ""), EntityID: env("MSG91_ENTITY_ID", "")}
+	c.OTPTemplateID = strings.TrimSpace(env("MSG91_OTP_FLOW_TEMPLATE_ID", ""))
 	c.parseError = json.Unmarshal([]byte(env("MSG91_SMS_TEMPLATES", "{}")), &c.Templates) != nil
 	return c
 }
@@ -35,6 +37,9 @@ func (c SMSConfig) Validate(environment string, staging bool) error {
 	}
 	if c.AuthKey == "" && c.AuthKeyFile == "" || !regexp.MustCompile(`^[A-Z]{6}$`).MatchString(c.SenderID) || !regexp.MustCompile(`^[0-9]{19}$`).MatchString(c.EntityID) || c.parseError {
 		return errors.New("MSG91 live SMS configuration is incomplete")
+	}
+	if c.OTPTemplateID != "" && !regexp.MustCompile(`^[a-fA-F0-9]{24}$`).MatchString(c.OTPTemplateID) {
+		return errors.New("MSG91 OTP flow template ID is invalid")
 	}
 	for _, kind := range []string{"customer_order", "seller_order", "customer_support", "seller_support"} {
 		t, ok := c.Templates[kind]

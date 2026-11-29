@@ -16,7 +16,7 @@
   document.addEventListener('ui:seller-order-refresh', event => enhanceFulfillment(event.detail));
   document.addEventListener('DOMContentLoaded', () => {
     const form = document.querySelector('[data-product-builder]');
-    if (form) {
+    if (form && form.querySelector('[data-product-step="details"]')) {
       const keys = ['details', 'photos', 'shipping', 'review'];
       const panels = keys.map(key => form.querySelector('[data-product-step="' + key + '"]'));
       const workbenches = Array.from(form.parentElement.querySelectorAll('[data-product-workbench]'));
@@ -182,6 +182,7 @@
   document.addEventListener('keydown',event=>{if(event.key==='Escape')hideTip();});
   window.addEventListener('scroll',()=>{const focused=body.querySelector('[data-tooltip]:focus');if(focused&&body.classList.contains('seller-rail'))showTip(focused);else hideTip();},true);render();
   body.querySelectorAll('[data-dropzone]').forEach(zone=>{
+   if(zone.closest('[data-media-upload]'))return;
    const input=zone.querySelector('input[type=file]');if(!input)return;
    const files=document.createElement('span');files.className='seller-upload-files';files.role='status';zone.append(files);
    input.addEventListener('change',()=>{files.textContent=Array.from(input.files,file=>file.name).join(', ');});
@@ -195,5 +196,328 @@
    const update=()=>{const name=profile.elements.display_name.value;set('name',name);set('studio',name);set('location',profile.elements.public_location.value);set('story',profile.elements.public_story.value?'Added':'Not added');set('portrait',profile.elements.image_file.files.length||profile.elements.image_url.value?'Added':'Not added');};
    profile.addEventListener('input',update);profile.addEventListener('change',update);update();
   }
+
+  // Seller Studio 6-Step Craft-Aware Wizard, Chart Tooltips, Pickup Dialogs, Bulk Actions & Toggles
+  const wizard = document.querySelector('[data-product-builder][data-category-schemas]');
+  if (wizard) {
+    wizard.dataset.wizardReady = 'true';
+    const panes = Array.from(wizard.querySelectorAll('[data-product-step]'));
+    const tabs = Array.from(wizard.querySelectorAll('[data-product-step-tab]'));
+    const nextBtn = wizard.querySelector('[data-product-next]');
+    const prevBtn = wizard.querySelector('[data-product-prev]');
+    const catSelect = wizard.elements.namedItem('category_slug');
+    const typePills = wizard.querySelector('[data-product-type-pills]');
+    const attrGrid = wizard.querySelector('[data-craft-attributes-grid]');
+    const parcelSelect = wizard.querySelector('[data-listing-parcel-select]');
+    const customParcel = wizard.querySelector('[data-custom-parcel-fields]');
+    const reviewBtn = wizard.querySelector('[data-studio-submit-review]');
+    let schemas = [];
+    try { schemas = JSON.parse(wizard.dataset.categorySchemas || '[]'); } catch {}
+    let savedAttrs = {};
+    try { savedAttrs = JSON.parse(wizard.dataset.savedCraftAttrs || '{}') || {}; } catch {}
+    let savedType = wizard.dataset.savedProductType || '';
+    let stepIndex = 1;
+
+    function clearStepError(el) {
+      const id = el.dataset.uiError;
+      if (id) document.getElementById(id)?.remove();
+      el.removeAttribute('aria-invalid');
+      delete el.dataset.uiError;
+    }
+
+    function validateStep(idx) {
+      const pane = panes.find(p => Number(p.dataset.productStep) === idx);
+      if (!pane) return true;
+      let firstInvalid = null;
+      Array.from(pane.querySelectorAll('input, select, textarea')).forEach(field => {
+        if (!field.willValidate || field.disabled) return;
+        clearStepError(field);
+        if (field.checkValidity()) return;
+        const msg = document.createElement('span');
+        msg.className = 'ui-field-error';
+        msg.id = 'sr-err-' + field.name + '-' + Date.now();
+        msg.textContent = field.validity.valueMissing ? 'Complete this required field to continue.' : field.validationMessage;
+        field.dataset.uiError = msg.id;
+        field.setAttribute('aria-invalid', 'true');
+        field.insertAdjacentElement('afterend', msg);
+        if (!firstInvalid) firstInvalid = field;
+      });
+      if (firstInvalid) {
+        const det = firstInvalid.closest('details');
+        if (det) det.open = true;
+        firstInvalid.focus();
+        firstInvalid.scrollIntoView({ block: 'center', behavior: 'instant' });
+        return false;
+      }
+      return true;
+    }
+
+    function updateSummary() {
+      const setRev = (k, v) => {
+        const el = wizard.querySelector('[data-rev="' + k + '"]');
+        if (el) el.textContent = v || '—';
+      };
+      setRev('name', wizard.elements.namedItem('name')?.value);
+      const catOpt = catSelect?.selectedOptions?.[0]?.textContent || '';
+      const activeType = wizard.querySelector('input[name="product_type"]:checked')?.value || '';
+      setRev('category', [catOpt, activeType].filter(Boolean).join(' · '));
+      const pVal = wizard.elements.namedItem('price_rupees')?.value;
+      setRev('price', pVal ? '₹' + pVal : '—');
+      setRev('stock', wizard.elements.namedItem('initial_stock')?.value);
+      const wt = wizard.elements.namedItem('shipping_weight_g')?.value;
+      setRev('parcel', parcelSelect?.value === 'default' ? 'Studio default parcel' : (wt ? wt + ' g' : 'Custom measurements'));
+    }
+
+    function updateMarginCalc() {
+      const price = Number(wizard.elements.namedItem('price_rupees')?.value || 0);
+      const cost = Number(wizard.elements.namedItem('cost_price_rupees')?.value || 0);
+      const grossEl = wizard.querySelector('[data-calc-gross]');
+      const feeEl = wizard.querySelector('[data-calc-fee]');
+      const netEl = wizard.querySelector('[data-calc-net]');
+      const marginEl = wizard.querySelector('[data-calc-margin]');
+      if (!grossEl || !feeEl || !netEl || !marginEl) return;
+      const fee = Math.round(price * 9) / 100;
+      const net = Math.max(0, Math.round((price - fee) * 100) / 100);
+      grossEl.textContent = '₹' + price.toFixed(0);
+      feeEl.textContent = '-₹' + fee.toFixed(2);
+      netEl.textContent = '₹' + net.toFixed(2);
+      if (price > 0 && cost > 0) {
+        const pct = Math.round(((net - cost) / price) * 100);
+        marginEl.textContent = pct + '%';
+      } else {
+        marginEl.textContent = net > 0 ? '91% after fee' : '—';
+      }
+    }
+
+    function renderCategoryFields() {
+      const slug = catSelect?.value || '';
+      const schema = schemas.find(s => s.slug === slug) || schemas[0];
+      if (!schema) return;
+      if (typePills) {
+        const checkedBefore = wizard.querySelector('input[name="product_type"]:checked')?.value || savedType;
+        typePills.textContent = '';
+        (schema.product_types || []).forEach(ptype => {
+          const lbl = document.createElement('label');
+          lbl.className = 'sr-pill-choice';
+          const inp = document.createElement('input');
+          inp.type = 'radio';
+          inp.name = 'product_type';
+          inp.value = ptype;
+          if (checkedBefore && checkedBefore.toLowerCase() === ptype.toLowerCase()) inp.checked = true;
+          const span = document.createElement('span');
+          span.textContent = ptype;
+          lbl.append(inp, span);
+          typePills.appendChild(lbl);
+        });
+      }
+      if (attrGrid) {
+        attrGrid.querySelectorAll('[name^="craft_attr_"]').forEach(el => {
+          const k = el.name.replace('craft_attr_', '');
+          if (el.value) savedAttrs[k] = el.value;
+        });
+        attrGrid.textContent = '';
+        (schema.fields || []).forEach(field => {
+          const lbl = document.createElement('label');
+          lbl.textContent = field.label;
+          let ctrl;
+          if (field.type === 'select' && Array.isArray(field.options) && field.options.length) {
+            ctrl = document.createElement('select');
+            const emptyOpt = document.createElement('option');
+            emptyOpt.value = '';
+            emptyOpt.textContent = 'Select ' + field.label;
+            ctrl.appendChild(emptyOpt);
+            field.options.forEach(opt => {
+              const o = document.createElement('option');
+              o.value = opt;
+              o.textContent = opt;
+              if (savedAttrs[field.key] === opt) o.selected = true;
+              ctrl.appendChild(o);
+            });
+          } else {
+            ctrl = document.createElement('input');
+            ctrl.value = savedAttrs[field.key] || '';
+            if (field.placeholder) ctrl.placeholder = field.placeholder;
+          }
+          ctrl.name = 'craft_attr_' + field.key;
+          lbl.appendChild(ctrl);
+          attrGrid.appendChild(lbl);
+        });
+      }
+    }
+
+    function syncParcelMode() {
+      if (!parcelSelect || !customParcel) return;
+      const isCustom = parcelSelect.value === 'custom';
+      customParcel.hidden = !isCustom;
+      customParcel.querySelectorAll('input').forEach(inp => {
+        inp.required = isCustom;
+        inp.disabled = !isCustom;
+      });
+    }
+
+    function showStep(n) {
+      stepIndex = Math.max(1, Math.min(6, Number(n) || 1));
+      panes.forEach(p => { p.hidden = Number(p.dataset.productStep) !== stepIndex; });
+      tabs.forEach(t => {
+        const active = Number(t.dataset.productStepTab) === stepIndex;
+        t.classList.toggle('is-active', active);
+        t.setAttribute('aria-selected', String(active));
+        t.tabIndex = active ? 0 : -1;
+      });
+      if (prevBtn) prevBtn.hidden = stepIndex === 1;
+      if (nextBtn) nextBtn.hidden = stepIndex === 6;
+      if (reviewBtn) reviewBtn.hidden = stepIndex !== 6;
+      if (stepIndex === 6) updateSummary();
+    }
+
+    nextBtn?.addEventListener('click', () => {
+      if (!validateStep(stepIndex)) return;
+      showStep(stepIndex + 1);
+    });
+    prevBtn?.addEventListener('click', () => showStep(stepIndex - 1));
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => showStep(tab.dataset.productStepTab));
+      tab.addEventListener('keydown', event => {
+        const moves = { ArrowRight: (index + 1) % tabs.length,
+          ArrowLeft: (index - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(moves, event.key)) return;
+        event.preventDefault();
+        const target = tabs[moves[event.key]];
+        showStep(target.dataset.productStepTab);
+        target.focus();
+      });
+    });
+    catSelect?.addEventListener('change', renderCategoryFields);
+    parcelSelect?.addEventListener('change', syncParcelMode);
+
+    wizard.addEventListener('input', event => {
+      if (event.target.type !== 'file') updateMarginCalc();
+    });
+    wizard.addEventListener('change', updateMarginCalc);
+
+    wizard.addEventListener('ui:invalid', e => {
+      const pane = e.target.closest('[data-product-step]');
+      if (pane) showStep(pane.dataset.productStep);
+    });
+
+    renderCategoryFields();
+    syncParcelMode();
+    updateMarginCalc();
+    const step = new URLSearchParams(location.search).get('step');
+    const steps = { details: 2, photos: 1, pricing: 4, shipping: 5, review: 6 };
+    const errorField = wizard.querySelector('[data-server-product-field]');
+    const invalid = errorField && wizard.elements.namedItem(errorField.dataset.serverProductField);
+    const errorStep = invalid?.closest('[data-product-step]')?.dataset.productStep;
+    showStep(errorStep || (wizard.dataset.savedProduct && (steps[step] || Number(step))) || 1);
+  }
+
+  // Interactive SVG Chart Hover & Focus Readout
+  document.querySelectorAll('[data-sales-chart]').forEach(chart => {
+    const readout = chart.closest('.sr-chart-card')?.querySelector('[data-chart-hover-readout]');
+    if (!readout) return;
+    const setPoint = pt => {
+      readout.textContent = `${pt.dataset.pointLabel}: ${pt.dataset.pointValue} · ${pt.dataset.pointOrders}`;
+    };
+    chart.querySelectorAll('[data-chart-point]').forEach(pt => {
+      pt.addEventListener('mouseenter', () => setPoint(pt));
+      pt.addEventListener('focus', () => setPoint(pt));
+    });
+  });
+
+  // Order Accept + Pickup Modal & Reject Order Modal Triggers
+  document.addEventListener('click', e => {
+    const acceptBtn = e.target.closest('[data-order-accept]');
+    if (acceptBtn) {
+      const numEl = document.getElementById('pickup-order-number');
+      const revEl = document.getElementById('pickup-order-revision');
+      const subEl = document.getElementById('pickup-dialog-subtitle');
+      if (numEl) numEl.value = acceptBtn.dataset.orderAccept || '';
+      if (revEl) revEl.value = acceptBtn.dataset.orderRevision || '0';
+      const pickupForm = numEl?.form;
+      const verified = pickupForm?.querySelector('[data-verified-pickup]');
+      const editable = pickupForm?.querySelector('[data-editable-pickup]');
+      const location = acceptBtn.dataset.orderShiprocketPickup || '';
+      if (subEl) subEl.textContent = `Order #${acceptBtn.dataset.orderAccept}`;
+      if (verified) {
+        verified.hidden = !location;
+        verified.textContent = location ? `Shiprocket pickup from checkout: ${location}` : '';
+      }
+      if (editable) {
+        editable.hidden = editable.disabled = Boolean(location);
+        editable.style.display = location ? 'none' : '';
+      }
+      if (location) document.getElementById('pickup-edited-flag').value = '0';
+      else pickupForm?.dispatchEvent(new Event('change'));
+    }
+    const rejectBtn = e.target.closest('[data-order-reject]');
+    if (rejectBtn) {
+      const rNum = document.getElementById('reject-order-number');
+      const rRev = document.getElementById('reject-order-revision');
+      if (rNum) rNum.value = rejectBtn.dataset.orderReject || '';
+      if (rRev) rRev.value = rejectBtn.dataset.orderRevision || '0';
+    }
+  }, true);
+
+  const pickupForm = document.querySelector('[data-pickup-confirm-form]');
+  if (pickupForm) {
+    const customBox = pickupForm.querySelector('[data-custom-pickup-fields]');
+    const editFlag = document.getElementById('pickup-edited-flag');
+    const syncPickupInputs = () => {
+      const customSelected = pickupForm.querySelector('[data-pickup-custom-toggle]')?.checked || !pickupForm.querySelector('[data-pickup-preset]');
+      if (customBox) {
+        customBox.hidden = !customSelected;
+        customBox.querySelectorAll('input[name="pickup_contact_name"],input[name="pickup_postal_code"],input[name="pickup_line1"],input[name="pickup_city"],input[name="pickup_state"]').forEach(inp => {
+          inp.required = customSelected;
+        });
+      }
+      if (editFlag) editFlag.value = customSelected ? '1' : '0';
+    };
+    pickupForm.addEventListener('change', syncPickupInputs);
+    syncPickupInputs();
+  }
+
+  // Bulk Product Selection
+  const bulkForm = document.querySelector('[data-bulk-products-form]');
+  if (bulkForm) {
+    const idsInput = bulkForm.querySelector('[data-bulk-ids-input]');
+    const countLabel = bulkForm.querySelector('[data-bulk-count-label]');
+    const selectAll = document.querySelector('[data-select-all-products]');
+    const boxes = () => Array.from(document.querySelectorAll('[data-product-select]'));
+    const syncBulk = () => {
+      const chosen = boxes().filter(b => b.checked).map(b => b.value);
+      bulkForm.hidden = chosen.length === 0;
+      if (idsInput) idsInput.value = chosen.join(',');
+      if (countLabel) countLabel.textContent = `${chosen.length} selected`;
+    };
+    selectAll?.addEventListener('change', () => { boxes().forEach(b => { b.checked = selectAll.checked; }); syncBulk(); });
+    document.addEventListener('change', e => { if (e.target.matches('[data-product-select]')) syncBulk(); });
+  }
+
+  // Settings GST Toggle & Storefront Copy Link
+  document.querySelectorAll('[data-gst-toggle]').forEach(cb => {
+    const grp = cb.closest('form')?.querySelector('[data-gstin-group]');
+    const inp = grp?.querySelector('input[name="gstin"]');
+    if (!grp || !inp) return;
+    const sync = () => {
+      grp.hidden = !cb.checked;
+      inp.disabled = !cb.checked;
+      inp.required = cb.checked;
+    };
+    cb.addEventListener('change', sync);
+    sync();
+  });
+
+  document.querySelectorAll('[data-copy-link]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const path = btn.dataset.copyLink || '/';
+      const full = new URL(path, location.origin).href;
+      try {
+        await navigator.clipboard.writeText(full);
+        btn.textContent = 'Link Copied!';
+      } catch {
+        btn.textContent = full;
+      }
+    });
+  });
  });
 })();

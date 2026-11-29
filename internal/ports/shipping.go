@@ -22,12 +22,30 @@ type Parcel = commerce.ParcelDimensions
 type Shipment struct {
 	RejectedCourierIDs                                                     []int64
 	OrderID, SellerID, RequestedBy, ProviderOrderID, ProviderShipmentID    int64
+	CheckoutCourierID, CheckoutRateCents                                   int64
 	OrderNumber, Reference, PickupLocation                                 string
 	PendingAction, ProviderStatus, AWB, Courier, PickupReference, LabelURL string
 	ManifestURL, PreviousProviderStatus                                    string
 	CanReconcile, ManualDispatchAllowed                                    bool
-	DeliveryPostalCode                                                     string
+	PickupPostalCode, DeliveryPostalCode                                   string
 	Parcel
+}
+
+type TrackingScan struct {
+	ScannedAt time.Time
+	Location  string
+	Activity  string
+	Status    string
+}
+
+type TrackingHistory struct {
+	EstimatedDeliveryAt *time.Time
+	CurrentStatus       string
+	Scans               []TrackingScan
+}
+
+type TrackingHistoryGateway interface {
+	TrackAWB(context.Context, string) (TrackingHistory, error)
 }
 
 type CourierOption struct {
@@ -71,8 +89,10 @@ type PricedDeliveryGateway interface {
 }
 
 type ProductDeliveryResult struct {
-	State       string `json:"state"`
-	TransitDays int    `json:"transit_days,omitempty"`
+	State         string     `json:"state"`
+	TransitDays   int        `json:"transit_days,omitempty"`
+	RateCents     int64      `json:"rate_cents,omitempty"`
+	RateExpiresAt *time.Time `json:"rate_expires_at,omitempty"`
 }
 
 type ProductDeliveryReader interface {

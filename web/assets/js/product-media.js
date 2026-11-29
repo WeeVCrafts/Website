@@ -156,4 +156,391 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     });
   });
+
+  // Seller Studio Step 1 Media Dropzone: Compression, Auto-Draft, Progress, Retry, Reorder & Cover selection.
+  document.querySelectorAll("[data-media-upload]").forEach(function (stage) {
+    if (stage.dataset.studioMediaBound === "true") return;
+    stage.dataset.studioMediaBound = "true";
+    var form = stage.closest("form");
+    var fileInput = stage.querySelector("[data-media-file]");
+    var cameraInput = stage.querySelector("[data-media-camera]");
+    var dropzone = stage.querySelector("[data-dropzone]");
+    var progressBox = stage.querySelector("[data-media-progress]");
+    var gallery = stage.querySelector("[data-media-gallery]");
+    var autosaveUrl = form && form.dataset.autosaveUrl ? form.dataset.autosaveUrl : "/api/v1/seller/products/autosave";
+    var uploadUrl = stage.dataset.uploadUrl || "/api/v1/seller/products/media-url";
+    var finalizeUrl = stage.dataset.uploadFinalize || "/api/v1/seller/products/media-finalize";
+    var deleteUrl = stage.dataset.uploadDelete || "/api/v1/seller/products/media-delete";
+    var reorderUrl = stage.dataset.uploadReorder || "/api/v1/seller/products/media-reorder";
+    var primaryUrl = stage.dataset.uploadPrimary || "/api/v1/seller/products/media-primary";
+
+    function csrfToken() {
+      var tok = form && form.querySelector('input[name="csrf_token"]');
+      return tok ? tok.value : "";
+    }
+
+    function currentProductID() {
+      return Number(stage.dataset.mediaProduct || (form && form.dataset.savedProduct) || 0);
+    }
+
+    function setProductID(id) {
+      stage.dataset.mediaProduct = String(id);
+      if (form) {
+        form.dataset.savedProduct = String(id);
+        if (!form.action.includes("/edit")) {
+          form.action = "/seller-admin/products/" + id + "/edit";
+        }
+      }
+      var statusBadge = document.querySelector("[data-autosave-status]");
+      if (statusBadge) statusBadge.textContent = "Draft saved (#" + id + ")";
+    }
+
+    var draftPromise = null;
+    var uploadsInProgress = 0;
+    form?.addEventListener("submit", function (event) {
+      if (!uploadsInProgress) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (progressBox) progressBox.scrollIntoView({block: "nearest"});
+    }, true);
+
+    async function ensureProductDraft() {
+      var id = currentProductID();
+      if (id > 0) return id;
+      if (draftPromise) return draftPromise;
+      var attrs = {};
+      if (form) {
+        form.querySelectorAll('[name^="craft_attr_"]').forEach(function (el) {
+          if (el.value && el.value.trim()) attrs[el.name.replace("craft_attr_", "")] = el.value.trim();
+        });
+      }
+      var ptypeEl = form && form.querySelector('input[name="product_type"]:checked');
+      var payload = {
+        product_id: 0,
+        name: form?.elements.namedItem("name")?.value || "",
+        category_slug: form?.elements.namedItem("category_slug")?.value || "",
+        product_type: ptypeEl ? ptypeEl.value : "",
+        craft_attributes: attrs,
+        sku: form?.elements.namedItem("sku")?.value || "",
+        description: form?.elements.namedItem("description")?.value || "",
+        price_rupees: form?.elements.namedItem("price_rupees")?.value || "1",
+        initial_stock: form?.elements.namedItem("initial_stock")?.value || "0"
+      };
+      draftPromise = (async function () {
+        var res = await fetch(autosaveUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+          body: JSON.stringify(payload)
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok || !data.data || !data.data.product_id) {
+          throw new Error((data.error && data.error.message) || "Save your title and category or click Save product draft first.");
+        }
+        setProductID(data.data.product_id);
+        return data.data.product_id;
+      })();
+      try {
+        return await draftPromise;
+      } finally {
+        draftPromise = null;
+      }
+    }
+
+    function compressImageIfNeeded(file) {
+      return new Promise(function (resolve) {
+        if (!file || !/^image\/(jpeg|png|webp)$/.test(file.type) || file.size <= 450 * 1024) {
+          resolve(file);
+          return;
+        }
+        var img = new Image();
+        var objUrl = URL.createObjectURL(file);
+        img.onload = function () {
+          URL.revokeObjectURL(objUrl);
+          var maxDim = 1600;
+          var w = img.width, h = img.height;
+          if (w <= maxDim && h <= maxDim && file.size <= 900 * 1024) {
+            resolve(file);
+            return;
+          }
+          var scale = Math.min(1, maxDim / Math.max(w, h));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          var ctx = canvas.getContext("2d");
+          if (!ctx) { resolve(file); return; }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          var targetType = file.type === "image/png" ? "image/png" : "image/jpeg";
+          canvas.toBlob(function (blob) {
+            if (blob && blob.size > 0 && blob.size < file.size) {
+              resolve(new File([blob], file.name, { type: targetType }));
+            } else {
+              resolve(file);
+            }
+          }, targetType, 0.86);
+        };
+        img.onerror = function () { URL.revokeObjectURL(objUrl); resolve(file); };
+        img.src = objUrl;
+      });
+    }
+
+    function uploadBytesWithProgress(targetUrl, bytesFile, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open("PUT", targetUrl, true);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader("Content-Type", bytesFile.type);
+        xhr.setRequestHeader("X-CSRF-Token", csrfToken());
+        xhr.upload.onprogress = function (e) {
+          if (e.lengthComputable && typeof onProgress === "function") {
+            onProgress(Math.round((e.loaded / e.total) * 100));
+          }
+        };
+        xhr.onload = function () {
+          if (xhr.status >= 200 && xhr.status < 300) resolve();
+          else reject(new Error("Upload failed (" + xhr.status + ")"));
+        };
+        xhr.onerror = function () { reject(new Error("Network interruption during upload")); };
+        xhr.send(bytesFile);
+      });
+    }
+
+    function appendGalleryTile(record) {
+      if (!gallery || !record || !record.id) return;
+      var wrap = document.createElement("div");
+      wrap.className = "sr-media-thumb";
+      wrap.dataset.mediaItem = String(record.id);
+      if ((record.content_type || "").startsWith("video/")) {
+        var vid = document.createElement("video");
+        vid.src = record.public_path;
+        vid.muted = true;
+        vid.playsInline = true;
+        wrap.appendChild(vid);
+      } else {
+        var im = document.createElement("img");
+        im.src = record.public_path;
+        im.alt = "Uploaded product media";
+        im.width = 120;
+        im.height = 120;
+        wrap.appendChild(im);
+      }
+      if (record.is_primary) {
+        var b = document.createElement("span");
+        b.className = "sr-cover-badge";
+        b.textContent = "Cover";
+        wrap.appendChild(b);
+      }
+      var actions = document.createElement("div");
+      actions.className = "sr-media-actions";
+      if (!(record.content_type || "").startsWith("video/") && !record.is_primary) {
+        var coverBtn = document.createElement("button");
+        coverBtn.type = "button";
+        coverBtn.className = "sr-media-btn";
+        coverBtn.dataset.mediaPrimary = String(record.id);
+        coverBtn.textContent = "★ Cover";
+        actions.appendChild(coverBtn);
+      }
+      var leftBtn = document.createElement("button");
+      leftBtn.type = "button";
+      leftBtn.className = "sr-media-btn";
+      leftBtn.dataset.mediaMove = "left";
+      leftBtn.dataset.mediaId = String(record.id);
+      leftBtn.textContent = "←";
+      var rightBtn = document.createElement("button");
+      rightBtn.type = "button";
+      rightBtn.className = "sr-media-btn";
+      rightBtn.dataset.mediaMove = "right";
+      rightBtn.dataset.mediaId = String(record.id);
+      rightBtn.textContent = "→";
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "sr-media-btn danger";
+      delBtn.dataset.mediaDelete = String(record.id);
+      delBtn.textContent = "×";
+      actions.append(leftBtn, rightBtn, delBtn);
+      wrap.appendChild(actions);
+      gallery.appendChild(wrap);
+    }
+
+    async function processSingleFile(rawFile) {
+      var row = document.createElement("div");
+      row.className = "sr-upload-row";
+      var label = document.createElement("span");
+      label.textContent = rawFile.name;
+      var bar = document.createElement("progress");
+      bar.max = 100;
+      bar.value = 5;
+      var state = document.createElement("small");
+      state.textContent = "Preparing...";
+      row.append(label, bar, state);
+      progressBox?.appendChild(row);
+
+      async function attempt() {
+        uploadsInProgress++;
+        try {
+          await upload();
+        } finally {
+          uploadsInProgress--;
+        }
+      }
+
+      async function upload() {
+        state.textContent = "Optimizing...";
+        var optimized = await compressImageIfNeeded(rawFile);
+        var pid = await ensureProductDraft();
+        state.textContent = "Allocating...";
+        var prepRes = await fetch(uploadUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+          body: JSON.stringify({ product_id: pid, content_type: optimized.type, byte_size: optimized.size })
+        });
+        var prepJson = await prepRes.json().catch(function () { return {}; });
+        if (!prepRes.ok || !prepJson.data) {
+          throw new Error((prepJson.error && prepJson.error.message) || "Upload preparation rejected");
+        }
+        await uploadBytesWithProgress(prepJson.data.upload_url, optimized, function (pct) {
+          bar.value = pct;
+          state.textContent = pct + "%";
+        });
+        state.textContent = "Finalizing...";
+        var finRes = await fetch(finalizeUrl, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+          body: JSON.stringify({ media_id: prepJson.data.id })
+        });
+        var finJson = await finRes.json().catch(function () { return {}; });
+        if (!finRes.ok || !finJson.data) {
+          throw new Error((finJson.error && finJson.error.message) || "Verification failed");
+        }
+        bar.value = 100;
+        appendGalleryTile(finJson.data);
+        row.remove();
+      }
+
+      try {
+        await attempt();
+      } catch (err) {
+        state.textContent = err.message || "Failed";
+        row.classList.add("is-error");
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "seller-button outline sr-btn-sm";
+        retry.textContent = "Retry";
+        retry.addEventListener("click", function () {
+          retry.remove();
+          row.classList.remove("is-error");
+          bar.value = 10;
+          attempt().catch(function (e2) {
+            state.textContent = e2.message || "Failed";
+            row.classList.add("is-error");
+            row.appendChild(retry);
+          });
+        });
+        row.appendChild(retry);
+      }
+    }
+
+    function handleFiles(fileList) {
+      Array.from(fileList || []).slice(0, 8).forEach(function (file) {
+        processSingleFile(file);
+      });
+    }
+
+    fileInput?.addEventListener("change", function () {
+      if (fileInput.files && fileInput.files.length) {
+        handleFiles(fileInput.files);
+        fileInput.value = "";
+      }
+    });
+    cameraInput?.addEventListener("change", function () {
+      if (cameraInput.files && cameraInput.files.length) {
+        handleFiles(cameraInput.files);
+        cameraInput.value = "";
+      }
+    });
+    if (dropzone) {
+      dropzone.addEventListener("keydown", function (event) {
+        if (event.target === dropzone && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          fileInput?.click();
+        }
+      });
+      dropzone.addEventListener("dragover", function (e) { e.preventDefault(); dropzone.classList.add("is-dragging"); });
+      dropzone.addEventListener("dragleave", function () { dropzone.classList.remove("is-dragging"); });
+      dropzone.addEventListener("drop", function (e) {
+        e.preventDefault();
+        dropzone.classList.remove("is-dragging");
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          handleFiles(e.dataTransfer.files);
+        }
+      });
+    }
+
+    gallery?.addEventListener("click", async function (e) {
+      var delBtn = e.target.closest("[data-media-delete]");
+      var coverBtn = e.target.closest("[data-media-primary]");
+      var moveBtn = e.target.closest("[data-media-move]");
+      var pid = currentProductID();
+
+      if (delBtn) {
+        var mid = Number(delBtn.dataset.mediaDelete);
+        delBtn.disabled = true;
+        var res = await fetch(deleteUrl, {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+          body: JSON.stringify({ media_id: mid })
+        });
+        if (res.ok) {
+          delBtn.closest("[data-media-item]")?.remove();
+        } else {
+          delBtn.disabled = false;
+        }
+        return;
+      }
+
+      if (coverBtn && pid > 0) {
+        var coverID = Number(coverBtn.dataset.mediaPrimary);
+        var pRes = await fetch(primaryUrl, {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+          body: JSON.stringify({ product_id: pid, media_id: coverID })
+        });
+        if (pRes.ok) {
+          var tile = coverBtn.closest("[data-media-item]");
+          gallery.querySelectorAll(".sr-cover-badge").forEach(function (b) { b.remove(); });
+          if (tile) {
+            var badge = document.createElement("span");
+            badge.className = "sr-cover-badge";
+            badge.textContent = "Cover";
+            tile.appendChild(badge);
+            coverBtn.remove();
+            gallery.prepend(tile);
+          }
+        }
+        return;
+      }
+
+      if (moveBtn && pid > 0) {
+        var tileToMove = moveBtn.closest("[data-media-item]");
+        if (!tileToMove) return;
+        if (moveBtn.dataset.mediaMove === "left" && tileToMove.previousElementSibling) {
+          gallery.insertBefore(tileToMove, tileToMove.previousElementSibling);
+        } else if (moveBtn.dataset.mediaMove === "right" && tileToMove.nextElementSibling) {
+          gallery.insertBefore(tileToMove.nextElementSibling, tileToMove);
+        }
+        var orderIDs = Array.from(gallery.querySelectorAll("[data-media-item]")).map(function (el) {
+          return Number(el.dataset.mediaItem);
+        }).filter(function (n) { return n > 0; });
+        if (orderIDs.length) {
+          await fetch(reorderUrl, {
+            method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+            body: JSON.stringify({ product_id: pid, media_ids: orderIDs })
+          });
+        }
+      }
+    });
+  });
 });

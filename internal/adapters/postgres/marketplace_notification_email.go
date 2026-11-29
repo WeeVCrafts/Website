@@ -16,14 +16,33 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 		return nil
 	}
 	var message ports.EmailMessage
-	var path string
+	var path, eventType, courier, awb string
 	err := r.pool.QueryRow(ctx, `
-		SELECT u.email,u.display_name,n.title,n.body,n.link_url,n.created_at
-		FROM notifications n JOIN users u ON u.id=n.user_id AND u.status='active'
+		SELECT u.email,u.display_name,n.title,n.body,n.link_url,n.created_at,n.event_type,
+		       COALESCE(p.courier,''),COALESCE(p.awb,'')
+		FROM notifications n
+		JOIN users u ON u.id=n.user_id AND u.status='active'
+		LEFT JOIN marketplace_packages p ON p.id=n.marketplace_package_id
 		WHERE n.id=$1 AND marketplace_package_notice_current(n)
-		AND ((n.kind='order' AND n.title IN ('New paid order','Package packed','Package out for delivery','Package delivered','Cancellation requested','Items cancelled','Cancellation needs review','Refund pending','Refund processed'))
-		 OR (n.kind='account' AND n.title IN ('Seller details submitted','Seller details approved','Seller details changes requested')))
-	`, id).Scan(&message.To, &message.DisplayName, &message.Subject, &message.Body, &path, &message.DeliveryQueuedAt)
+		AND (
+			n.event_type IN (
+				'order.paid_seller','package.packed','package.shipped','package.in_transit',
+				'package.out_for_delivery','package.delivered','package.delivered_seller',
+				'package.ndr','package.rto','seller.acceptance_overdue','case.opened',
+				'cancellation.requested','cancellation.completed','cancellation.rejected',
+				'refund.pending','refund.processed',
+				'seller.setup_submitted','seller.setup_approved','seller.setup_changes_requested'
+			)
+			OR (n.kind='order' AND n.title IN (
+				'New paid order','Package packed','Package shipped','Package in transit',
+				'Package out for delivery','Package delivered','Delivery needs attention',
+				'Package returning to seller','Order acceptance overdue',
+				'Cancellation requested','Items cancelled','Cancellation needs review',
+				'Refund pending','Refund processed'
+			))
+			OR (n.kind='account' AND n.title IN ('Seller details submitted','Seller details approved','Seller details changes requested'))
+		)
+	`, id).Scan(&message.To, &message.DisplayName, &message.Subject, &message.Body, &path, &message.DeliveryQueuedAt, &eventType, &courier, &awb)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -41,10 +60,21 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 	if err != nil || destination.Host != "" || destination.Fragment != "" {
 		return ports.ErrInvalidState
 	}
-	if destination.RawQuery != "" && destination.RawQuery != "tab=returns" && destination.RawQuery != "tab=packages" {
+	for param := range destination.Query() {
+		if param != "tab" && param != "case_id" {
+			return ports.ErrInvalidState
+		}
+	}
+	if tab := destination.Query().Get("tab"); tab != "" && tab != "returns" && tab != "packages" && tab != "support" {
 		return ports.ErrInvalidState
 	}
-	orderPath := strings.TrimPrefix(destination.Path, "/seller-admin")
+	orderPath := destination.Path
+	for _, prefix := range []string{"/super-admin", "/seller-admin", "/admin"} {
+		if trimmed, ok := strings.CutPrefix(orderPath, prefix); ok {
+			orderPath = trimmed
+			break
+		}
+	}
 	orderPath, ok := strings.CutPrefix(orderPath, "/orders/")
 	if !ok || strings.ContainsAny(orderPath, "?#\\") {
 		return ports.ErrInvalidState
@@ -52,6 +82,13 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 	orderNumber, _, _ := strings.Cut(orderPath, "/")
 	if orderNumber == "" {
 		return ports.ErrInvalidState
+	}
+	if awb != "" && (eventType == "package.shipped" || eventType == "package.in_transit" || eventType == "package.out_for_delivery" || eventType == "package.ndr" || eventType == "package.rto") {
+		if courier != "" {
+			message.Body = fmt.Sprintf("%s\n\nCourier: %s\nTracking number (AWB): %s", message.Body, courier, awb)
+		} else {
+			message.Body = fmt.Sprintf("%s\n\nTracking number (AWB): %s", message.Body, awb)
+		}
 	}
 	message.OrderNumber = orderNumber
 	message.DeliveryKind = message.Subject

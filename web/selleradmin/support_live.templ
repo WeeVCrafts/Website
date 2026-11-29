@@ -16,7 +16,7 @@ templ SupportLive(p viewmodels.SellerSupportPage) {
     <input type="hidden" name="csrf_token" value={ p.Portal.CSRFToken }/>
     <label><span id="seller-support-order-label">Seller order number (optional)</span><input name="order_number" maxlength="120" placeholder="Order containing your products" aria-labelledby="seller-support-order-label"/></label>
     <label><span id="seller-support-subject-label">Subject</span><input name="subject" minlength="4" maxlength="160" required aria-labelledby="seller-support-subject-label"/></label>
-    <label class="seller-form-wide"><span id="seller-support-message-label">Message</span><textarea name="message" minlength="10" maxlength="4000" rows="5" required aria-labelledby="seller-support-message-label"></textarea></label>
+    <label class="seller-form-wide"><span id="seller-support-message-label">Message</span><textarea name="message" class="resize-none" minlength="10" maxlength="4000" rows="5" required aria-labelledby="seller-support-message-label"></textarea></label>
     <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images here</span><input type="file" name="attachments" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="seller-support-upload-help"/></label>
     <p id="seller-support-upload-help" class="seller-form-wide seller-form-note">Up to three JPG, PNG or WebP images, each up to 10 MB.</p>
     <p class="seller-form-wide seller-form-note">Your request is shared privately with marketplace support.</p>
@@ -27,7 +27,7 @@ templ SupportLive(p viewmodels.SellerSupportPage) {
   if p.Total>0 || p.Portal.Query!="" || p.Status!="" {
   <section class="seller-panel seller-support-requests">
    <h2>{ strconv.Itoa(p.Total) } support requests</h2>
-   <form class="seller-toolbar" action="/seller-admin/support" method="get">
+   <form class="seller-toolbar" action="/seller-admin/support" method="get" novalidate>
     <label class="seller-toolbar-search">Search requests<input name="q" value={ p.Portal.Query }/></label>
     <label>Status<select name="status">
      <option value="" selected?={ p.Status == "" }>All statuses</option>
@@ -65,7 +65,7 @@ templ SupportLive(p viewmodels.SellerSupportPage) {
      if ticket.Status != "closed" {
       <form class="seller-form-grid seller-support-form seller-support-reply" action="/seller-admin/support/reply" method="post" enctype="multipart/form-data" novalidate>
        <input type="hidden" name="csrf_token" value={ p.Portal.CSRFToken }/><input type="hidden" name="ticket_id" value={ strconv.FormatInt(ticket.ID,10) }/>
-       <label class="seller-form-wide"><span id={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }>Reply</span><textarea name="message" rows="4" maxlength="4000" required aria-labelledby={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }></textarea></label>
+       <label class="seller-form-wide"><span id={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }>Reply</span><textarea name="message" class="resize-none" rows="4" maxlength="4000" required aria-labelledby={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }></textarea></label>
        <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images here</span><input type="file" name="attachments" accept="image/jpeg,image/png,image/webp" multiple aria-describedby={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) }/></label>
        <p id={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) } class="seller-form-wide seller-form-note">Up to three JPG, PNG or WebP images, each up to 10 MB.</p>
        <div class="seller-form-wide seller-support-actions"><button type="submit" class="seller-button primary">Send reply</button></div>

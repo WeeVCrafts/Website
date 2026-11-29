@@ -63,6 +63,83 @@ test('changing PIN discards an earlier serviceability response', async ({ page }
   await expect(form.getByRole('button', { name: 'Check PIN' })).toBeEnabled();
 });
 
+
+test('homepage pricing follows the submitted PIN and checkout recalculates the delivery split', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const productChecks = [];
+  const checkoutChecks = [];
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/products/layout-mug/delivery')) {
+      const params = Object.fromEntries(url.searchParams);
+      productChecks.push(params);
+      return route.fulfill({ json: params.postal_code === '110030'
+        ? { state: 'unserviceable' }
+        : { state: 'available', rate_cents: 8000, rate_expires_at: new Date(Date.now() + 120000).toISOString() } });
+    }
+    if (url.pathname.endsWith('/checkout/quote')) {
+      const pin = url.searchParams.get('postal_code');
+      checkoutChecks.push(pin);
+      const shipping = pin === '500079' ? 9901 : 16002;
+      return route.fulfill({ json: { data: {
+        subtotal_cents: 50000, shipping_cents: shipping, total_cents: 50000 + shipping,
+        cash_due_cents: 50000 + shipping, discount_cents: 0, item_count: 1, delivery_state: 'confirmed',
+      } } });
+    }
+    if (url.pathname.endsWith('/auth/session')) return route.fulfill({ json: { data: { user_id: 42 } } });
+    await route.fulfill({ json: { data: [] } });
+  });
+
+  await page.goto('/?fixture_delivery=live');
+  const form = page.locator('[data-home-delivery]');
+  const pin = form.getByLabel('Delivery PIN code');
+  const card = page.locator('#page .product-card[data-product="layout-mug"]').first();
+  await expect(card.locator('[data-card-base-price]')).toHaveText('₹500');
+  await card.scrollIntoViewIfNeeded();
+  expect(productChecks).toHaveLength(0);
+  await pin.fill('110030');
+  await pin.press('Enter');
+  await card.scrollIntoViewIfNeeded();
+  await expect(form.getByRole('status')).toContainText('No estimate for 110030');
+  await expect(card.locator('[data-card-delivery-price]')).toBeHidden();
+  await pin.fill('500079');
+  await pin.press('Enter');
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator('[data-card-delivery-price]')).toHaveText('₹540');
+  await expect(card.locator('[data-card-delivery-detail]')).toBeVisible();
+  await expect(card.locator('[data-card-delivery-detail]')).toHaveText('Includes ₹40 estimated delivery');
+  await expect(card.locator('del')).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+  expect(productChecks).toEqual([
+    { postal_code: '110030', variant_id: '101', quantity: '1' },
+    { postal_code: '500079', variant_id: '101', quantity: '1' },
+  ]);
+
+  await page.goto('/checkout?fixture_delivery=live');
+  const checkoutPIN = page.locator('#checkout-address-form [name="postal_code"]');
+  await expect(checkoutPIN).toHaveValue('500079');
+  await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');
+  const summary = page.locator('.checkout-summary-disclosure');
+  if (!(await summary.evaluate(element => element.open))) await summary.locator('summary').click();
+  await expect(summary.locator('[data-quote-subtotal-label]')).toHaveText('Items + half of delivery');
+  await expect(summary.locator('[data-quote-subtotal]')).toHaveText(/₹549\.5(?:0)?/);
+  await expect(summary.locator('[data-quote-shipping-label]')).toHaveText('Remaining delivery');
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹49.51');
+  await expect(summary.locator('[data-quote-shipping]')).toHaveAttribute('data-cents', '9901');
+  await expect(summary.locator('[data-quote-delivery-split]')).toContainText('Total delivery is ₹99.01');
+  await expect(summary.locator('strong[data-quote-total]')).toHaveText('₹599.01');
+  await checkoutPIN.fill('400001');
+  await expect(summary.locator('[data-quote-subtotal]')).toHaveText('₹500');
+  await expect(summary.locator('[data-quote-delivery-split]')).toBeHidden();
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('Calculated with your PIN');
+  await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹80.01');
+  await expect(summary.locator('strong[data-quote-total]')).toHaveText('₹660.02');
+  expect(checkoutChecks).toEqual(['500079', '400001']);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(summary.locator('[data-quote-delivery-split]')).toBeVisible();
+});
+
 test('email delivery history keeps its records and keyboard access on a phone', async ({ page }) => {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });

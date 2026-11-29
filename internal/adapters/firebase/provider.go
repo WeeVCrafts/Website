@@ -97,10 +97,28 @@ func (p *Provider) DeleteIdentity(ctx context.Context, uid string) error {
 	return nil
 }
 func (p *Provider) SendPush(ctx context.Context, token string) error {
+	return p.SendPushUpdate(ctx, token, "Weevcrafts", "/account/notifications")
+}
+
+func (p *Provider) SendPushUpdate(ctx context.Context, token, title, linkURL string) error {
 	if p.authEmulatorHost != "" {
 		return errors.New("push delivery unavailable with the auth emulator")
 	}
-	_, err := p.messaging.Send(ctx, &messaging.Message{Token: token, Data: map[string]string{"title": "Weevcrafts", "body": "You have a new account update. Open Weevcrafts to view it securely.", "url": "/account/notifications"}, Webpush: &messaging.WebpushConfig{Headers: map[string]string{"TTL": "300"}}})
+	if title == "" {
+		title = "Weevcrafts"
+	}
+	if linkURL == "" || linkURL[0] != '/' {
+		linkURL = "/account/notifications"
+	}
+	_, err := p.messaging.Send(ctx, &messaging.Message{
+		Token: token,
+		Data: map[string]string{
+			"title": title,
+			"body":  "Open Weevcrafts to view your latest order update.",
+			"url":   linkURL,
+		},
+		Webpush: &messaging.WebpushConfig{Headers: map[string]string{"TTL": "300"}},
+	})
 	if messaging.IsUnregistered(err) {
 		return ports.ErrCredentialsNotFound
 	}

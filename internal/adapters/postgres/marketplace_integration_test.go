@@ -67,7 +67,7 @@ func newMarketplaceFixtureWithPool(t *testing.T, p *pgxpool.Pool) marketplaceFix
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = x.repo.ConfigureShippingProfiles(ctx, map[int64]string{x.seller: "Fixture Depot"}, map[int64]string{x.seller: "411001"}); err != nil {
+	if err = x.repo.ConfigureShippingProfiles(ctx, map[int64]string{x.seller: "Fixture Depot"}, map[int64]string{x.seller: "110030"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = p.Exec(ctx, `INSERT INTO order_delivery_decisions(order_id,seller_id,decision,estimate) VALUES($1,$2,'shiprocket','{}')`, x.order.ID, x.seller); err != nil {
@@ -80,7 +80,13 @@ func TestMarketplaceLostBookingResponseDoesNotCreateAnotherShipment(t *testing.T
 	x := newMarketplaceFixture(t)
 	x.capture(t)
 	ctx := context.Background()
-	c := x.command("accept")
+	if _, err := x.pool.Exec(ctx, `UPDATE order_delivery_decisions SET estimate=jsonb_build_object('pickup_location','Fixture Depot','pickup_postal_code','110030') WHERE order_id=$1 AND seller_id=$2`, x.order.ID, x.seller); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.repo.ConfigureShippingProfiles(ctx, map[int64]string{x.seller: "New Default"}, map[int64]string{x.seller: "500079"}); err != nil {
+		t.Fatal(err)
+	}
+	c := x.command("accept_with_pickup")
 	if err := x.repo.Act(ctx, x.f.ownerID, c); err != nil {
 		t.Fatal(err)
 	}
@@ -108,18 +114,30 @@ func TestMarketplaceLostBookingResponseDoesNotCreateAnotherShipment(t *testing.T
 	if err = x.pool.QueryRow(ctx, `SELECT id FROM marketplace_jobs WHERE kind='book_package' AND resource_id=(SELECT id FROM marketplace_packages WHERE order_id=$1)`, x.order.ID).Scan(&job); err != nil {
 		t.Fatal(err)
 	}
+	var shippingMode string
+	if err = x.pool.QueryRow(ctx, `SELECT shipping_mode FROM marketplace_policy_settings WHERE id`).Scan(&shippingMode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x.pool.Exec(ctx, `UPDATE marketplace_policy_settings SET shipping_mode='pilot' WHERE id`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := x.pool.Exec(context.Background(), `UPDATE marketplace_policy_settings SET shipping_mode=$1 WHERE id`, shippingMode); err != nil {
+			t.Error(err)
+		}
+	})
 	provider := &parcelProvider{providerOrderID: time.Now().UnixNano() / 1000 * 2}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { provider.serve(t, w, r) }))
 	defer server.Close()
 	processor := &application.MarketplaceProcessor{Store: x.repo, Shipping: shiprocket.New(server.URL, "test@example.invalid", "test-only"), BookingsEnabled: true}
-	if err = processor.Process(ctx, job); err == nil {
-		t.Fatal("uncertain response reported complete")
+	if err = processor.Process(ctx, job); err == nil || provider.created != 1 {
+		t.Fatalf("expected one carrier create with an uncertain response: created=%d err=%v", provider.created, err)
 	}
 	if _, err = x.pool.Exec(ctx, `UPDATE marketplace_jobs SET available_at=now() WHERE id=$1`, job); err != nil {
 		t.Fatal(err)
 	}
 	if err = processor.Process(ctx, job); err != nil {
-		t.Fatal(err)
+		t.Fatalf("reconcile booking: %v (created=%d lookup=%d assigned=%d labels=%d pickups=%d)", err, provider.created, provider.lookedUp, provider.assigned, provider.labelled, provider.pickedUp)
 	}
 	if provider.created != 1 || provider.pickedUp != 1 || provider.labelled != 1 {
 		t.Fatalf("side effects create=%d pickup=%d label=%d", provider.created, provider.pickedUp, provider.labelled)
@@ -175,6 +193,11 @@ func TestMarketplaceDeliveryHoldAndExceptionReturn(t *testing.T) {
 	}
 	v, err := x.repo.View(ctx, x.f.userIDs[0], x.order.OrderNumber)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// This case exercises the existing legacy exceptional-return path. Orders
+	// with the current policy use evidence-backed claims instead.
+	if _, err = x.pool.Exec(ctx, `UPDATE orders SET policy_snapshot=policy_snapshot-'return_policy_version' WHERE id=$1`, x.order.ID); err != nil {
 		t.Fatal(err)
 	}
 	c := x.command("request_return")

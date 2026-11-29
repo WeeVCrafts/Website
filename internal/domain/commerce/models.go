@@ -103,6 +103,8 @@ type ProductDraftInput struct {
 	InitialStock           int
 	DeliveryLabel          string
 	ImageURL               string
+	ProductType            string
+	CraftAttributes        map[string]string
 }
 
 // ProductVariantInput contains catalogue fields managed by product writers.
@@ -159,10 +161,12 @@ type ManagedProduct struct {
 	CompareAtCents int64    `json:"compare_at_cents"`
 	HasCompareAt   bool     `json:"has_compare_at"`
 	Stock          int      `json:"stock"`
-	Status         string   `json:"status"`
-	CategorySlug   string   `json:"category_slug"`
-	CategoryName   string   `json:"category_name"`
-	DeliveryLabel  string   `json:"delivery_label"`
+	Status          string            `json:"status"`
+	CategorySlug    string            `json:"category_slug"`
+	CategoryName    string            `json:"category_name"`
+	DeliveryLabel   string            `json:"delivery_label"`
+	ProductType     string            `json:"product_type,omitempty"`
+	CraftAttributes map[string]string `json:"craft_attributes,omitempty"`
 }
 
 // InventoryItem is the seller-scoped stock record used by the live seller

@@ -35,6 +35,7 @@ func (c Config) DatabasePoolConfig() (*pgxpool.Config, error) {
 	}
 	pool.ConnConfig.RuntimeParams["statement_timeout"] = "15000"
 	pool.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "10000"
+	pool.ConnConfig.RuntimeParams["jit"] = "off"
 	if c.DatabaseCACert == "" {
 		return pool, nil
 	}

@@ -21,6 +21,10 @@ test('desktop hero controls reserve space and defer other media until activation
     release();
     await expect(controls).toBeVisible();
     const after=await controls.boundingBox();
+    const slide=await page.locator('[data-hero-slide]:visible').boundingBox();
+    const pagination=await page.getByRole('group',{name:'Choose a collection'}).boundingBox();
+    expect(after.height).toBeCloseTo(slide.height,0);
+    expect(Math.abs((pagination.y+pagination.height)-(slide.y+slide.height))).toBeLessThanOrEqual(2);
     expect(after.height).toBe(before.height);
     expect(Math.abs(after.y-before.y)).toBeLessThan(1);
     expect(images.some(url=>new URL(url).pathname.includes('textiles-banner'))).toBe(false);

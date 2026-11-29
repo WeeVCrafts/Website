@@ -200,37 +200,63 @@ type AdminConfig struct {
 
 // SellerAdminPage is the view model for the live seller-scoped workspace.
 type SellerAdminPage struct {
-	CanPublishListings                                                               bool
-	OwnContentHeading                                                                bool
-	ReturnStatus, ReturnRange, StorefrontURL                                         string
-	InventoryFilter, SelectedVariant                                                 string
-	InventoryHistory                                                                 []SellerInventoryTransaction
-	OrderReturnPage                                                                  int
-	LocalDeliverySimulation                                                          bool
-	Pagination                                                                       PortalPagination
-	LedgerPagination, SettlementPagination                                           PortalPagination
-	Active, Workspace, Title, Subtitle, Query, Range, Tab, Notice, DataWarning       string
+	OwnContentHeading                                                                           bool
+	ReturnStatus, ReturnRange, StorefrontURL                                                    string
+	InventoryFilter, SelectedVariant                                                            string
+	InventoryHistory                                                                            []SellerInventoryTransaction
+	OrderReturnPage                                                                             int
+	LocalDeliverySimulation                                                                     bool
+	Pagination                                                                                  PortalPagination
+	LedgerPagination, SettlementPagination                                                      PortalPagination
+	Active, Workspace, Title, Subtitle, Query, Range, Tab, Notice, DataWarning                  string
 	DisplayName, UserEmail, UserPhone, SellerName, SellerStatus, RoleLabel, Initials, CSRFToken string
-	ProfileError                                                                     string
-	HasAvatar                                                                        bool
-	Addresses                                                                        []Address
-	RangeLabel                                                                       string
-	PublicLocation, PublicStory, PublicTechnique, PublicPortrait                     string
-	LowStockThreshold                                                                int
-	CanProducts, CanProductWrite, CanInventory, CanInventoryWrite                    bool
-	CanOrders, CanFulfill, CanReturns, CanReports, CanManageStore                    bool
-	Stats                                                                            []SellerAdminStat
-	TopProducts                                                                      []SellerAdminTopProduct
-	LowStock                                                                         []SellerAdminInventory
-	Products                                                                         []SellerAdminProduct
-	Inventory                                                                        []SellerAdminInventory
-	Orders                                                                           []SellerAdminOrder
-	OrderDetail                                                                      *SellerAdminOrderDetail
-	Returns                                                                          []SellerAdminReturn
-	Ledger                                                                           []SellerAdminLedger
-	Settlements                                                                      []SellerAdminSettlement
-	AnalyticsBars                                                                    []SellerAdminBar
-	Team                                                                             []SellerTeamMember
+	ProfileError                                                                                string
+	HasAvatar                                                                                   bool
+	Addresses                                                                                   []Address
+	RangeLabel                                                                                  string
+	PublicLocation, PublicStory, PublicTechnique, PublicPortrait                                string
+	LowStockThreshold                                                                           int
+	CanProducts, CanProductWrite, CanInventory, CanInventoryWrite                               bool
+	CanOrders, CanFulfill, CanReturns, CanReports, CanManageStore                               bool
+	Stats                                                                                       []SellerAdminStat
+	TopProducts                                                                                 []SellerAdminTopProduct
+	LowStock                                                                                    []SellerAdminInventory
+	Products                                                                                    []SellerAdminProduct
+	Inventory                                                                                   []SellerAdminInventory
+	Orders                                                                                      []SellerAdminOrder
+	OrderDetail                                                                                 *SellerAdminOrderDetail
+	Returns                                                                                     []SellerAdminReturn
+	Ledger                                                                                      []SellerAdminLedger
+	Settlements                                                                                 []SellerAdminSettlement
+	AnalyticsBars                                                                               []SellerAdminBar
+	Team                                                                                        []SellerTeamMember
+
+	// Seller Studio extensions
+	OrdersBadgeCount                                                                                                    int
+	Checklist                                                                                                           SellerStudioChecklist
+	ActionConfirmCount, ActionPackCount, ActionPickupCount, OrdersTodayCount                                            int
+	OrdersNewCount, OrdersAcceptedCount, OrdersPackingCount, OrdersReadyCount, OrdersShippedCount, OrdersDeliveredCount int
+	OrdersCancelledCount                                                                                                int
+	TodayOrders                                                                                                         []SellerAdminOrder
+	ProductsAllCount, ProductsActiveCount, ProductsDraftCount, ProductsReviewCount, ProductsLowStockCount               int
+	ProductsOutCount, ProductsArchivedCount                                                                             int
+	ViewMode, Period, EarningsTab, SettingsTab                                                                          string
+	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees                    string
+	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel                                     string
+	SalesTrend                                                                                                          []SellerSalesPoint
+	AnalyticsKPIs                                                                                                       []SellerAnalyticsKPI
+	SellerAddresses                                                                                                     []SellerAddressView
+	BankAccount                                                                                                         *SellerBankView
+	SellerType                                                                                                          string
+	BusinessRegistered, GSTRegistered                                                                                   bool
+	LegalName, GSTIN                                                                                                    string
+	CraftSpecialties, AllCraftOptions                                                                                   []string
+	PhoneVerified, WhatsAppSameAsPhone                                                                                  bool
+	WhatsAppPhone                                                                                                       string
+	NotifyNewOrderEmail, NotifyNewOrderWhatsApp, NotifyLowStock, NotifyPayout, NotifyMarketing                          bool
+	StorefrontBanner, StorefrontRating                                                                                  string
+	StorefrontReviewCount                                                                                               int
+	StorefrontCollections                                                                                               []string
 }
 
 type SellerAdminStat struct {
@@ -249,6 +275,9 @@ type SellerAdminProduct struct {
 	SearchSKUs                                                                   string
 	UnitCost, UnitProfit, Margin                                                 string
 	HasCost                                                                      bool
+	ProductType, StatusKey, CategorySlug                                         string
+	LowStockThreshold                                                            int
+	PublicURL                                                                    string
 }
 
 type SellerAdminInventory struct {
@@ -261,7 +290,11 @@ type SellerInventoryTransaction struct {
 }
 
 type SellerAdminOrder struct {
-	SellerID, Number, Date, Customer, Items, Value, Type, Payment, Status, Destination, Image, NextStatus, Revision string
+	SellerID, Number, Date, Customer, Items, Value, Type, Payment, Status, Destination, Image, NextStatus, Revision    string
+	ProductTitle, PickupAddressSummary, ShiprocketPickup, TrackingNumber, CourierName, AWBCode, RawStatus, CreatedTime string
+	PickupAddressID, PackageID                                                                                         int64
+	ItemCount                                                                                                          int
+	PickupConfirmed, PickupEdited, ShiprocketFailed, CanConfirm, CanPack, CanShip                                      bool
 }
 
 type SellerAdminOrderDetail struct {
@@ -306,12 +339,16 @@ type SellerAdminReturn struct {
 }
 
 type SellerAdminLedger struct {
-	Number, Date, Sale, Commission, Adjustments, Status, Net string
+	Number, Date, Sale, Commission, Adjustments, Status, Net                            string
+	OrderNumber, ProductTitle, CommissionRupees, OtherDeductionsRupees, DeductionReason string
+	PayoutRef, SettledDate, InvoiceNumber, RawStatus                                    string
+	GrossCents, CommissionCents, OtherDeductionsCents, NetCents                         int64
 }
 
 type SellerAdminSettlement struct {
-	Number, Amount, Orders, Status, Date       string
-	BankReference, TransferDate, EvidenceState string
+	Number, Amount, Orders, Status, Date             string
+	BankReference, TransferDate, EvidenceState       string
+	RawStatus, ApprovedDate, PeriodRange, Gross, Fee string
 }
 
 type SellerTeamMember struct {
@@ -353,13 +390,17 @@ type SellerProductForm struct {
 	ParcelDefaultName, ParcelStep                                                                            string
 	ListingReviewState                                                                                       string
 	SearchTags                                                                                               string
-	Status, ErrorMessage, ErrorField                                                                         string
+	Status, ReviewNote, ErrorMessage, ErrorField                                                             string
 	Input                                                                                                    map[string]string
 	ID, Name, Slug, BrandSlug, BrandName, CategorySlug, CategoryName                                         string
 	Description, PriceCents, CostPriceCents, CompareAtCents, SKU, InitialStock, DeliveryLabel, Action, Image string
 	Categories                                                                                               []SellerCategoryChoice
 	Variants                                                                                                 []ProductVariant
 	Media                                                                                                    []ProductMedia
+	ProductType                                                                                              string
+	CraftAttributes                                                                                          map[string]string
+	CategorySchemas                                                                                          []CategoryAttributeOption
+	AutoSaveEndpoint, ReorderEndpoint, PrimaryEndpoint                                                       string
 }
 
 type SupportPortalStat struct {

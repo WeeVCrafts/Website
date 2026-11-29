@@ -25,7 +25,7 @@ type parcelProvider struct {
 	reference, otherSKU                                         string
 	delivered                                                   bool
 	cancellationAccepted, cancelled, outForPickup               bool
-	cancelRequests                                              int
+	cancelRequests, cancelOrderRequests                         int
 }
 
 func (p *parcelProvider) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
@@ -99,6 +99,8 @@ func (p *parcelProvider) serve(t *testing.T, w http.ResponseWriter, r *http.Requ
 	case "POST /manifests/generate":
 		p.manifested++
 		fmt.Fprint(w, `{"status":1,"manifest_url":"https://shiprocket.in/test-manifest.pdf"}`)
+	case "GET /courier/track/awb/TEST-WAYBILL":
+		fmt.Fprint(w, `{"tracking_data":{"track_status":0}}`)
 	case "POST /orders/cancel/shipment/awbs":
 		p.cancelRequests++
 		var input struct {
@@ -108,6 +110,15 @@ func (p *parcelProvider) serve(t *testing.T, w http.ResponseWriter, r *http.Requ
 			t.Error("cancel used the wrong waybill")
 		}
 		p.cancellationAccepted = true
+		fmt.Fprint(w, `{"message":"Cancellation requested"}`)
+	case "POST /orders/cancel":
+		p.cancelOrderRequests++
+		var input struct {
+			IDs []int64 `json:"ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || len(input.IDs) != 1 || input.IDs[0] != p.providerOrderID {
+			t.Error("cancel used the wrong carrier order ID")
+		}
 		fmt.Fprint(w, `{"message":"Cancellation requested"}`)
 	case "GET /orders/show/" + fmt.Sprint(p.providerOrderID):
 		status := 3
@@ -379,10 +390,10 @@ func TestShiprocketCancellationRequiresOperatorAndVerifiedStatus(t *testing.T) {
 	}
 	provider.mu.Lock()
 	provider.cancelled = true
-	requests := provider.cancelRequests
+	requests, orderRequests := provider.cancelRequests, provider.cancelOrderRequests
 	provider.mu.Unlock()
-	if requests != 1 {
-		t.Fatalf("cancel requests=%d", requests)
+	if requests != 1 || orderRequests != 1 {
+		t.Fatalf("cancel requests: AWB=%d order=%d", requests, orderRequests)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE shiprocket_shipments SET next_check_at=now() WHERE order_id=$1`, order.ID); err != nil {
 		t.Fatal(err)

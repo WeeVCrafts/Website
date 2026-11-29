@@ -30,17 +30,161 @@ templ Auth(p viewmodels.CustomerPage) {
           <p class="auth-feedback is-error" role="alert">{ p.AuthError }</p>
         }
         if p.Route == "/register" {
-          @AuthHeading("MAKE IT YOURS", "Create your account", "Save favourite pieces and keep your orders in one place.")
-          <p class="auth-context">All fields below are required. Browsing does not need an account.</p>
-          <form class="utility-form" action="/register" method="post" data-backend-auth="register" novalidate>
+          @AuthHeading("MAKE IT YOURS", "Create your account", "Join Weevcrafts to shop handmade craft or open your independent maker studio.")
+          <p class="auth-context">Choose your account type below. Customer accounts are active immediately; seller studio applications are reviewed by Weevcrafts.</p>
+          <form class="utility-form" action="/register" method="post" data-backend-auth="register" data-register-form novalidate>
             <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
             <input type="hidden" name="next" value={ authNext(p.Filters) }/>
+            <input type="hidden" name="otp_verification_token" value={ p.FormOTPToken } data-otp-token/>
+            <fieldset class="auth-role-switch">
+              <legend class="sr-only">Account type</legend>
+              <label class="auth-role-option">
+                <input type="radio" name="account_role" value="customer" checked?={ p.FormRole != "seller" } data-account-role="customer"/>
+                <span><strong>Customer</strong><small>Shop craft &amp; track orders</small></span>
+              </label>
+              <label class="auth-role-option">
+                <input type="radio" name="account_role" value="seller" checked?={ p.FormRole == "seller" } data-account-role="seller"/>
+                <span><strong>Seller Studio</strong><small>List handmade pieces &amp; ship</small></span>
+              </label>
+            </fieldset>
             <div class="auth-field"><label for="register-name">Full name</label><input id="register-name" name="display_name" value={ p.FormName } autocomplete="name" minlength="2" maxlength="120" required/></div>
             @AuthUsernameField("register-username", p.FormUsername, p.UsernameInvalid)
             <p class="auth-feedback is-error" id="register-feedback" data-backend-form-message role="alert" tabindex="-1" hidden?={ p.AuthError == "" }>{ p.AuthError }</p>
             <div class="auth-field"><label for="register-email">Email address</label><input id="register-email" name="email" value={ p.FormEmail } type="email" autocomplete="email" autocapitalize="none" spellcheck="false" required/></div>
-            <div class="auth-field"><label for="register-phone">Phone number</label><input id="register-phone" name="phone" value={ p.FormPhone } type="tel" inputmode="tel" autocomplete="tel" aria-describedby="register-phone-hint" maxlength="24" pattern="\+?[0-9][0-9 ()\x2D]{5,22}" title="Enter 7 to 15 digits; spaces, parentheses and hyphens are allowed" required/><small id="register-phone-hint" class="auth-field-hint">Used for your account and delivery contact.</small></div>
+            <div class="auth-field">
+              <label for="register-phone">Phone number</label>
+              <div class="auth-phone-row">
+                <input id="register-phone" name="phone" value={ p.FormPhone } type="tel" inputmode="tel" autocomplete="tel" aria-describedby="register-phone-hint" maxlength="24" pattern="\+?[0-9][0-9 ()\x2D]{5,22}" title="Enter 7 to 15 digits; spaces, parentheses and hyphens are allowed" required/>
+                <button class="outline-button auth-otp-send-btn" type="submit" name="otp_action" value="send" formnovalidate data-otp-send hidden?={ p.FormRole != "seller" && p.FormOTPToken == "" }>Send OTP</button>
+              </div>
+              <small id="register-phone-hint" class="auth-field-hint">Used for your account, delivery updates, and OTP verification.</small>
+              <div class="auth-otp-box" data-otp-panel hidden?={ p.FormRole != "seller" && p.FormOTPToken == "" }>
+                if p.FormOTPToken != "" {
+                  <p class="auth-otp-verified" data-otp-status role="status"><span class="material-symbols-outlined" aria-hidden="true">verified</span> Phone verified via OTP</p>
+                } else {
+                  <div class="auth-otp-verify-row">
+                    <div class="auth-field">
+                      <label for="register-otp-code">6-digit OTP code</label>
+                      <input id="register-otp-code" name="otp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" data-otp-code/>
+                    </div>
+                    <button class="outline-button" type="submit" name="otp_action" value="verify" formnovalidate data-otp-verify>Verify OTP</button>
+                  </div>
+                  <p class="auth-field-hint" data-otp-status role="status" aria-live="polite">Verify your mobile number via OTP to register as a seller.</p>
+                }
+              </div>
+            </div>
+            <label class="check-line auth-whatsapp-toggle"><input type="checkbox" name="whatsapp_same_as_phone" value="on" checked?={ p.FormWhatsAppSameAsPhone } data-whatsapp-same/><span>WhatsApp number is the same as my phone number</span></label>
+            <div class="auth-field" data-whatsapp-wrap hidden?={ p.FormWhatsAppSameAsPhone }>
+              <label for="register-whatsapp">WhatsApp number</label>
+              <input id="register-whatsapp" name="whatsapp_phone" value={ p.FormWhatsAppPhone } type="tel" inputmode="tel" maxlength="24" pattern="\+?[0-9][0-9 ()\x2D]{5,22}" placeholder="+91 98765 43210"/>
+              <small class="auth-field-hint">Used for order &amp; pickup coordination updates if enabled.</small>
+            </div>
             @AuthPasswordField("register-password","password","Password","new-password",12,"Use at least 12 characters. Choose a password you do not use elsewhere.")
+            <div class="auth-field" data-confirm-password-wrap>
+              <label for="register-confirm-password">Confirm password</label>
+              <div class="password-field">
+                <input id="register-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" aria-describedby="register-confirm-password-hint" required?={ p.FormRole == "seller" }/>
+                <button class="password-toggle" type="button" data-password-toggle data-password-label="confirm password" aria-label="Show confirm password" aria-controls="register-confirm-password" aria-pressed="false"><span class="material-symbols-outlined" aria-hidden="true">visibility</span></button>
+              </div>
+              <small id="register-confirm-password-hint" class="auth-field-hint">Re-enter your password to avoid typing mistakes.</small>
+            </div>
+            <section class="auth-seller-section" data-seller-register-panel hidden?={ p.FormRole != "seller" }>
+              <h2>Seller studio &amp; pickup details</h2>
+              <p class="auth-field-hint">Tell us about your workshop and default pickup location for deliveries.</p>
+              <div class="auth-field">
+                <label for="register-store-name">Studio / shop name</label>
+                <input id="register-store-name" name="store_name" value={ p.FormStoreName } minlength="2" maxlength="120" placeholder="e.g. Kamala's Ceramics" required?={ p.FormRole == "seller" }/>
+              </div>
+              <div class="auth-field">
+                <label for="register-seller-type">Seller type</label>
+                <select id="register-seller-type" name="seller_type">
+                  <option value="individual" selected?={ p.FormSellerType != "business" }>Individual Maker / Artisan</option>
+                  <option value="business" selected?={ p.FormSellerType == "business" }>Business / Craft Collective</option>
+                </select>
+              </div>
+              <div class="auth-seller-checks">
+                <label class="check-line"><input type="checkbox" name="business_registered" value="on" checked?={ p.FormBusinessRegistered }/><span>My studio is a registered business entity</span></label>
+                <label class="check-line"><input type="checkbox" name="gst_registered" value="on" checked?={ p.FormGSTRegistered } data-gst-registered/><span>My studio is GST registered</span></label>
+              </div>
+              <div class="auth-seller-grid" data-gst-fields hidden?={ !p.FormGSTRegistered }>
+                <div class="auth-field">
+                  <label for="register-legal-name">Registered legal name</label>
+                  <input id="register-legal-name" name="legal_name" value={ p.FormLegalName } maxlength="160" placeholder="Legal entity name" required?={ p.FormRole == "seller" && p.FormGSTRegistered }/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-gstin">GSTIN (15 characters)</label>
+                  <input id="register-gstin" name="gstin" value={ p.FormGSTIN } maxlength="15" pattern="[0-9]{2}[A-Za-z0-9]{13}" autocapitalize="characters" placeholder="e.g. 27AABCU9603R1ZM" required?={ p.FormRole == "seller" && p.FormGSTRegistered }/>
+                </div>
+              </div>
+              <h3>Warehouse / studio address</h3>
+              <div class="auth-field">
+                <label for="register-wh-line1">Address line 1</label>
+                <input id="register-wh-line1" name="warehouse_line1" value={ p.FormWarehouseLine1 } maxlength="250" placeholder="Workshop no., street or locality" required?={ p.FormRole == "seller" }/>
+              </div>
+              <div class="auth-field">
+                <label for="register-wh-line2">Address line 2 (optional)</label>
+                <input id="register-wh-line2" name="warehouse_line2" value={ p.FormWarehouseLine2 } maxlength="250" placeholder="Landmark or floor"/>
+              </div>
+              <div class="auth-seller-grid">
+                <div class="auth-field">
+                  <label for="register-wh-city">City</label>
+                  <input id="register-wh-city" name="warehouse_city" value={ p.FormWarehouseCity } maxlength="100" required?={ p.FormRole == "seller" }/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-wh-state">State</label>
+                  <select id="register-wh-state" name="warehouse_state" required?={ p.FormRole == "seller" }>
+                    <option value="">Choose state</option>
+                    for _, st := range p.IndianStates {
+                      <option value={ st.Name } selected?={ p.FormWarehouseState == st.Name || p.FormWarehouseState == st.Code }>{ st.Name }</option>
+                    }
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label for="register-wh-pin">PIN code (6 digits)</label>
+                  <input id="register-wh-pin" name="warehouse_postal_code" value={ p.FormWarehousePostal } inputmode="numeric" pattern="[1-9][0-9]{5}" minlength="6" maxlength="6" placeholder="500001" required?={ p.FormRole == "seller" }/>
+                </div>
+              </div>
+              <label class="check-line"><input type="checkbox" name="pickup_same_as_warehouse" value="on" checked?={ p.FormPickupSameAsWarehouse } data-pickup-same/><span>Courier pickup address is the same as warehouse address</span></label>
+              <div class="auth-seller-grid auth-pickup-fields" data-pickup-fields hidden?={ p.FormPickupSameAsWarehouse }>
+                <div class="auth-field">
+                  <label for="register-pu-label">Pickup location label</label>
+                  <input id="register-pu-label" name="pickup_label" value={ p.FormPickupLabel } maxlength="80" placeholder="e.g. Dispatch Hub"/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-contact">Pickup contact name</label>
+                  <input id="register-pu-contact" name="pickup_contact_name" value={ p.FormPickupContactName } maxlength="120"/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-phone">Pickup contact phone</label>
+                  <input id="register-pu-phone" name="pickup_phone" value={ p.FormPickupPhone } type="tel" inputmode="tel" maxlength="24"/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-line1">Pickup address line 1</label>
+                  <input id="register-pu-line1" name="pickup_line1" value={ p.FormPickupLine1 } maxlength="250" required?={ p.FormRole == "seller" && !p.FormPickupSameAsWarehouse }/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-line2">Pickup address line 2 (optional)</label>
+                  <input id="register-pu-line2" name="pickup_line2" value={ p.FormPickupLine2 } maxlength="250"/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-city">Pickup city</label>
+                  <input id="register-pu-city" name="pickup_city" value={ p.FormPickupCity } maxlength="100" required?={ p.FormRole == "seller" && !p.FormPickupSameAsWarehouse }/>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-state">Pickup state</label>
+                  <select id="register-pu-state" name="pickup_state" required?={ p.FormRole == "seller" && !p.FormPickupSameAsWarehouse }>
+                    <option value="">Choose state</option>
+                    for _, st := range p.IndianStates {
+                      <option value={ st.Name } selected?={ p.FormPickupState == st.Name || p.FormPickupState == st.Code }>{ st.Name }</option>
+                    }
+                  </select>
+                </div>
+                <div class="auth-field">
+                  <label for="register-pu-pin">Pickup PIN code</label>
+                  <input id="register-pu-pin" name="pickup_postal_code" value={ p.FormPickupPostal } inputmode="numeric" pattern="[1-9][0-9]{5}" minlength="6" maxlength="6" placeholder="500001" required?={ p.FormRole == "seller" && !p.FormPickupSameAsWarehouse }/>
+                </div>
+              </div>
+            </section>
             <label class="check-line auth-consent"><input type="checkbox" name="consent" checked?={ p.FormConsent } required/><span>I agree to the <a href="/privacy">privacy notice</a> and <a href="/terms">account terms</a>.</span></label>
             <button class="primary-button full" type="submit">Create account <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
           </form>

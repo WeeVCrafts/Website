@@ -1,0 +1,547 @@
+package selleradmin
+
+import (
+	"fmt"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+)
+
+templ StudioSalesSVGChart(points []viewmodels.SellerSalesPoint, title string, sub string) {
+	<div class="sr-chart-card seller-panel">
+		<div class="seller-panel-heading">
+			<div>
+				<span class="material-symbols-outlined" aria-hidden="true">monitoring</span>
+				<div>
+					<h2>{ title }</h2>
+					<p>{ sub }</p>
+				</div>
+			</div>
+			<span class="sr-chart-pill" data-chart-hover-readout role="status" aria-live="polite">
+				if len(points) > 0 {
+					{ points[len(points)-1].Label }: { points[len(points)-1].GrossRupees }
+				} else {
+					No sales yet
+				}
+			</span>
+		</div>
+		if len(points) == 0 {
+			<div class="sr-chart-empty" role="status">
+				<span class="material-symbols-outlined" aria-hidden="true">eco</span>
+				<p>No confirmed sales in this date range yet. Your chart updates automatically as orders arrive.</p>
+			</div>
+		} else {
+			<div class="sr-svg-wrap" data-sales-chart>
+				<svg viewBox="0 0 600 210" class="sr-sales-svg" role="img" aria-label={ title }>
+					<defs>
+						<linearGradient id="sr-area-fill" x1="0" y1="0" x2="0" y2="1">
+							<stop offset="0%" stop-color="#2e7d57" stop-opacity="0.22"></stop>
+							<stop offset="100%" stop-color="#2e7d57" stop-opacity="0.01"></stop>
+						</linearGradient>
+					</defs>
+					<line x1="24" y1="45" x2="576" y2="45" class="sr-grid-line"></line>
+					<line x1="24" y1="92" x2="576" y2="92" class="sr-grid-line"></line>
+					<line x1="24" y1="139" x2="576" y2="139" class="sr-grid-line"></line>
+					<line x1="24" y1="186" x2="576" y2="186" class="sr-grid-line"></line>
+					<path d={ studioChartAreaPath(studioChartPoints(points, 600, 210), 186) } fill="url(#sr-area-fill)"></path>
+					<path d={ studioChartLinePath(studioChartPoints(points, 600, 210)) } fill="none" stroke="#1b5e3f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+					for _, pt := range studioChartPoints(points, 600, 210) {
+						<g class="sr-chart-node">
+							<circle
+								cx={ fmt.Sprintf("%.1f", pt.X) }
+								cy={ fmt.Sprintf("%.1f", pt.Y) }
+								r="5"
+								tabindex="0"
+								data-chart-point
+								data-point-label={ pt.Label + " (" + pt.DateISO + ")" }
+								data-point-value={ pt.Gross }
+								data-point-orders={ fmt.Sprintf("%d order(s)", pt.Orders) }
+								aria-label={ pt.Label + ": " + pt.Gross }
+							>
+								<title>{ pt.Label } ({ pt.DateISO }): { pt.Gross } · { fmt.Sprintf("%d", pt.Orders) } order(s)</title>
+							</circle>
+						</g>
+					}
+				</svg>
+				<div class="sr-chart-x">
+					for _, pt := range points {
+						<span>{ pt.Label }</span>
+					}
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ StudioOrderDialogs(p viewmodels.SellerAdminPage) {
+	<dialog id="order-pickup-dialog" class="sr-modal ui-confirm" data-form-dialog aria-labelledby="pickup-dialog-title">
+		<div class="sr-modal-head">
+			<div>
+				<h2 id="pickup-dialog-title">Accept Order &amp; Confirm Pickup</h2>
+				<p id="pickup-dialog-subtitle">Confirm the pickup location for this order.</p>
+			</div>
+			<button type="button" class="sr-icon-close" data-dialog-close aria-label="Close pickup dialog">
+				<span class="material-symbols-outlined" aria-hidden="true">close</span>
+			</button>
+		</div>
+		<form method="post" action="/seller-admin/orders/decision" class="seller-form-grid sr-modal-form" data-pickup-confirm-form novalidate>
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<input type="hidden" name="decision" value="accept_with_pickup"/>
+			<input type="hidden" name="order_number" id="pickup-order-number" value=""/>
+			<input type="hidden" name="revision" id="pickup-order-revision" value="0"/>
+			<input type="hidden" name="return_to" data-user-return value="/seller-admin/orders"/>
+			<input type="hidden" name="pickup_edited" id="pickup-edited-flag" value="0"/>
+			<p class="seller-form-wide" data-verified-pickup hidden></p>
+			<fieldset class="seller-form-wide seller-form-grid" data-editable-pickup aria-label="Pickup address">
+			if len(p.SellerAddresses) > 0 {
+				<div class="seller-form-wide sr-address-choices" role="radiogroup" aria-label="Saved studio pickup addresses">
+					for idx, addr := range p.SellerAddresses {
+						<label class="sr-radio-card">
+							<input type="radio" name="pickup_address_id" value={ fmt.Sprintf("%d", addr.ID) } checked?={ idx == 0 } data-pickup-preset/>
+							<span>
+								<strong>{ addr.Label }</strong>
+								<small>{ addr.Summary }</small>
+							</span>
+						</label>
+					}
+					<label class="sr-radio-card">
+						<input type="radio" name="pickup_address_id" value="0" data-pickup-custom-toggle/>
+						<span>
+							<strong>Edit or enter a different pickup address</strong>
+							<small>Validate 6-digit Indian PIN code and optionally save to Studio settings</small>
+						</span>
+					</label>
+				</div>
+			} else {
+				<input type="hidden" name="pickup_address_id" value="0"/>
+			}
+			<div class={ "seller-form-wide seller-form-grid sr-custom-pickup", templ.KV("is-visible", len(p.SellerAddresses) == 0) } data-custom-pickup-fields hidden?={ len(p.SellerAddresses) > 0 }>
+				<label>Address Label<input name="pickup_label" placeholder="e.g. Jaipur Craft Studio" maxlength="60"/></label>
+				<label>Contact Name *<input name="pickup_contact_name" value={ p.SellerName } maxlength="120" required?={ len(p.SellerAddresses) == 0 }/></label>
+				<label>Contact Phone *<input name="pickup_phone" value={ p.UserPhone } maxlength="20" placeholder="+91 9876543210"/></label>
+				<label>PIN Code (6 digits) *<input name="pickup_postal_code" pattern="^[1-9][0-9]{5}$" inputmode="numeric" maxlength="6" placeholder="500033" title="Enter a valid 6-digit Indian PIN code" required?={ len(p.SellerAddresses) == 0 }/></label>
+				<label class="seller-form-wide">Address Line 1 *<input name="pickup_line1" maxlength="200" placeholder="House / Plot / Workshop Street" required?={ len(p.SellerAddresses) == 0 }/></label>
+				<label class="seller-form-wide">Landmark / Line 2 (optional)<input name="pickup_line2" maxlength="200"/></label>
+				<label>City *<input name="pickup_city" maxlength="100" required?={ len(p.SellerAddresses) == 0 }/></label>
+				<label>State *<input name="pickup_state" maxlength="100" placeholder="e.g. Telangana" required?={ len(p.SellerAddresses) == 0 }/></label>
+				<label class="seller-form-wide check-line">
+					<input type="checkbox" name="save_pickup_address" value="1" checked/>
+					<span>Save this address to my Studio Settings for future orders</span>
+				</label>
+			</div>
+			</fieldset>
+			<div class="seller-form-wide ui-confirm-actions">
+				<button type="button" class="seller-button outline" data-dialog-close>Cancel</button>
+				<button type="submit" class="seller-button primary">Accept Order &amp; Confirm Pickup</button>
+			</div>
+		</form>
+	</dialog>
+
+	<dialog id="order-reject-dialog" class="sr-modal ui-confirm" data-form-dialog aria-labelledby="reject-dialog-title">
+		<div class="sr-modal-head">
+			<div>
+				<h2 id="reject-dialog-title">Reject Order</h2>
+				<p>Customer payment will be automatically queued for full refund and inventory restored. Tell the customer why.</p>
+			</div>
+			<button type="button" class="sr-icon-close" data-dialog-close aria-label="Close reject dialog">
+				<span class="material-symbols-outlined" aria-hidden="true">close</span>
+			</button>
+		</div>
+		<form method="post" action="/seller-admin/orders/decision" class="seller-form-grid sr-modal-form" novalidate>
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<input type="hidden" name="decision" value="reject_order"/>
+			<input type="hidden" name="order_number" id="reject-order-number" value=""/>
+			<input type="hidden" name="revision" id="reject-order-revision" value="0"/>
+			<input type="hidden" name="return_to" data-user-return value="/seller-admin/orders"/>
+			<label class="seller-form-wide">
+				Rejection reason (visible in audit &amp; customer notice) *
+				<textarea name="rejection_reason" class="resize-none" rows="3" minlength="4" maxlength="500" required placeholder="e.g. Handcrafted stock damaged during studio inspection before dispatch"></textarea>
+			</label>
+			<div class="seller-form-wide ui-confirm-actions">
+				<button type="button" class="seller-button outline" data-dialog-close>Keep Order</button>
+				<button type="submit" class="seller-button danger">Confirm Reject Order</button>
+			</div>
+		</form>
+	</dialog>
+
+	if p.Active == "dashboard" {
+		<dialog id="today-orders-dialog" class="sr-modal sr-modal--wide ui-confirm" data-form-dialog aria-labelledby="today-orders-title">
+			<div class="sr-modal-head">
+				<div>
+					<h2 id="today-orders-title">Today's Orders ({ fmt.Sprintf("%d", p.OrdersTodayCount) })</h2>
+					<p>Orders received today in IST. Confirm pickup or jump directly to the full orders queue.</p>
+				</div>
+				<button type="button" class="sr-icon-close" data-dialog-close aria-label="Close today's orders">
+					<span class="material-symbols-outlined" aria-hidden="true">close</span>
+				</button>
+			</div>
+			if len(p.TodayOrders) == 0 {
+				<div class="sr-empty-inline">
+					<p>No paid orders placed yet today.</p>
+					<a class="seller-button outline" href="/seller-admin/orders">Open All Orders</a>
+				</div>
+			} else {
+				<div class="sr-today-list">
+					for _, order := range p.TodayOrders {
+						<div class="sr-today-item">
+							<div>
+								<a href={ "/seller-admin/orders/" + order.Number }><strong>#{ order.Number }</strong></a>
+								<small>{ order.Customer } · { order.Items } · { order.CreatedTime }</small>
+							</div>
+							<div class="sr-today-actions">
+								<strong>{ order.Value }</strong>
+								<span class={ "ui-status " + studioOrderRawStatusTone(order.RawStatus) }>{ order.Status }</span>
+								if order.CanConfirm {
+									<button type="button" class="seller-button primary sr-btn-sm" data-order-accept={ order.Number } data-order-shiprocket-pickup={ order.ShiprocketPickup } data-order-revision={ order.Revision } data-dialog-open="order-pickup-dialog">Accept</button>
+								} else {
+									<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/orders/" + order.Number }>Open</a>
+								}
+							</div>
+						</div>
+					}
+				</div>
+			}
+			<div class="ui-confirm-actions">
+				<button type="button" class="seller-button outline" data-dialog-close>Close</button>
+				<a class="seller-button primary" href="/seller-admin/orders?period=today">View All in Orders Page</a>
+			</div>
+		</dialog>
+	}
+}
+
+templ PortalStorefront(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack" data-seller-storefront>
+			<section class="sr-studio-hero seller-panel">
+				<div class="sr-storefront-top">
+					<div class="sr-storefront-identity">
+						if p.PublicPortrait != "" {
+							<img src={ p.PublicPortrait } alt={ p.SellerName } width="84" height="84" class="sr-storefront-avatar"/>
+						} else if p.HasAvatar {
+							<img src="/seller-admin/profile/photo" alt={ p.SellerName } width="84" height="84" class="sr-storefront-avatar"/>
+						} else {
+							<span class="sr-storefront-avatar sr-avatar-fallback">{ p.Initials }</span>
+						}
+						<div>
+							<div class="sr-title-row">
+								<h2>{ p.SellerName }</h2>
+								if p.SellerStatus == "active" {
+									<span class="ui-status success">Live Shop</span>
+								} else {
+									<span class="ui-status warning">{ p.SellerStatus }</span>
+								}
+							</div>
+							<p class="sr-muted-line">
+								if p.PublicLocation != "" {
+									<span class="material-symbols-outlined" aria-hidden="true">location_on</span> { p.PublicLocation } ·
+								}
+								<span aria-hidden="true">★</span> { p.StorefrontRating } ({ fmt.Sprintf("%d", p.StorefrontReviewCount) } reviews)
+							</p>
+							if len(p.CraftSpecialties) > 0 {
+								<div class="sr-chip-row">
+									for _, sp := range p.CraftSpecialties {
+										<span class="sr-craft-chip">{ sp }</span>
+									}
+								</div>
+							}
+						</div>
+					</div>
+					<div class="sr-storefront-actions">
+						<a class="seller-button outline" href="/seller-admin/settings?tab=profile"><span class="material-symbols-outlined" aria-hidden="true">edit</span>Edit Store</a>
+						<button type="button" class="seller-button outline" data-copy-link={ p.StorefrontURL }><span class="material-symbols-outlined" aria-hidden="true">share</span>Copy Link</button>
+						if p.StorefrontURL != "" {
+							<a class="seller-button primary" href={ p.StorefrontURL } target="_blank" rel="noopener">View Live <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></a>
+						}
+					</div>
+				</div>
+				if len(p.StorefrontCollections) > 0 {
+					<div class="sr-collections-strip">
+						<span>Collections:</span>
+						for _, col := range p.StorefrontCollections {
+							<a class="sr-pill-tab" href={ "/seller-admin/products?q=" + col }>{ col }</a>
+						}
+					</div>
+				}
+			</section>
+
+			<section class="seller-panel">
+				<div class="seller-panel-heading">
+					<div>
+						<h2>Public Product Showcase ({ fmt.Sprintf("%d", studioApprovedProductCount(p.Products)) } Active)</h2>
+						<p>Live items customers discover inside your WeevCrafts storefront.</p>
+					</div>
+					<a class="seller-button outline" href="/seller-admin/products/new">+ Add Listing</a>
+				</div>
+				<div class="sr-product-card-grid">
+					for _, prod := range p.Products {
+						if prod.StatusKey == "approved" || prod.Status == "approved" {
+							<article class="sr-storefront-card">
+								<img src={ prod.Image } alt={ prod.Name } width="360" height="280"/>
+								<div class="sr-storefront-card-body">
+									<small>{ prod.Category }</small>
+									<h3>{ prod.Name }</h3>
+									<div class="sr-card-footer">
+										<strong>{ prod.Price }</strong>
+										<a href={ "/seller-admin/products/" + prod.ID + "/edit" }>Edit</a>
+									</div>
+								</div>
+							</article>
+						}
+					}
+				</div>
+				if studioApprovedProductCount(p.Products) == 0 {
+					@SellerTableEmpty("No live products on your storefront yet.", "Publish your first handcrafted item from Products to appear here.")
+				}
+			</section>
+
+			if p.PublicStory != "" || p.PublicTechnique != "" {
+				<section class="seller-panel">
+					<h2>About { p.SellerName }</h2>
+					if p.PublicStory != "" {
+						<p class="sr-story-copy">{ p.PublicStory }</p>
+					}
+					if p.PublicTechnique != "" {
+						<p class="sr-technique-copy"><strong>Techniques &amp; Materials:</strong> { p.PublicTechnique }</p>
+					}
+				</section>
+			}
+		</div>
+	}
+}
+
+templ StudioAccountCheckbox(name, title, description string, checked, gstToggle bool) {
+	<label class="sr-account-option">
+		<input type="checkbox" name={ name } checked?={ checked } data-gst-toggle?={ gstToggle } aria-labelledby={ "account-" + name + "-title" } aria-describedby={ "account-" + name + "-hint" }/>
+		<span>
+			<strong id={ "account-" + name + "-title" }>{ title }</strong>
+			<small id={ "account-" + name + "-hint" }>{ description }</small>
+		</span>
+	</label>
+}
+
+templ StudioSettingsBusinessPanel(p viewmodels.SellerAdminPage) {
+	<article class="seller-panel sr-account-settings-panel" aria-labelledby="seller-business-heading">
+		<div class="seller-panel-heading">
+			<div>
+				<h2 id="seller-business-heading">Business details</h2>
+				<p>Manage the business information used for your seller account and invoices.</p>
+			</div>
+		</div>
+		<form class="seller-form-grid sr-account-form" method="post" action="/seller-admin/settings/business" data-business-form data-seller-preferences-form novalidate>
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<fieldset class="sr-account-section">
+				<legend>Seller type</legend>
+				<div class="sr-account-seller-types">
+					<label class="sr-account-option">
+						<input type="radio" name="seller_type" value="individual" checked?={ p.SellerType == "" || p.SellerType == "individual" } aria-labelledby="seller-type-individual" aria-describedby="seller-type-individual-hint"/>
+						<span><strong id="seller-type-individual">Individual or sole proprietor</strong><small id="seller-type-individual-hint">You sell under your own name or run a sole proprietorship.</small></span>
+					</label>
+					<label class="sr-account-option">
+						<input type="radio" name="seller_type" value="business" checked?={ p.SellerType == "business" } aria-labelledby="seller-type-business" aria-describedby="seller-type-business-hint"/>
+						<span><strong id="seller-type-business">Studio or business</strong><small id="seller-type-business-hint">You sell as a studio, company, partnership, or cooperative.</small></span>
+					</label>
+				</div>
+			</fieldset>
+			<fieldset class="sr-account-section sr-account-registration">
+				<legend>Business and tax registration</legend>
+				<div class="sr-account-options">
+					@StudioAccountCheckbox("business_registered", "Registered business", "Select this if your business is formally registered, including as a proprietorship, partnership, LLP, or company.", p.BusinessRegistered, false)
+					@StudioAccountCheckbox("gst_registered", "Registered for GST", "Select this if you have a GST Identification Number (GSTIN).", p.GSTRegistered, true)
+				</div>
+				<div class="sr-account-fields">
+					<label>
+						<span id="seller-legal-name-title">Legal or trade name <small>(optional)</small></span>
+						<input name="legal_name" value={ p.LegalName } maxlength="120" autocomplete="organization" aria-labelledby="seller-legal-name-title" aria-describedby="seller-legal-name-hint"/>
+						<small id="seller-legal-name-hint">Enter the name as it appears on your records.</small>
+					</label>
+					<label data-gstin-group>
+						<span id="seller-gstin-title">GSTIN</span>
+						<input name="gstin" aria-labelledby="seller-gstin-title" value={ p.GSTIN } maxlength="15" pattern="[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][1-9A-Za-z][Zz][0-9A-Za-z]" autocomplete="off" autocapitalize="characters" spellcheck="false" required?={ p.GSTRegistered } aria-describedby="seller-gstin-hint" title="Enter a valid 15-character GSTIN"/>
+						<small id="seller-gstin-hint">Enter all 15 characters without spaces.</small>
+					</label>
+				</div>
+			</fieldset>
+			<label>
+				<span>Update note <small>(optional)</small></span>
+				<input name="reason" maxlength="300" placeholder="e.g. Updated legal name"/>
+			</label>
+			<div class="sr-account-form-actions">
+				<button type="submit" class="seller-button primary">Save business details</button>
+			</div>
+		</form>
+	</article>
+}
+
+templ StudioSettingsPaymentsPanel(p viewmodels.SellerAdminPage) {
+	<article class="seller-panel">
+		<div class="seller-panel-heading">
+			<div>
+				<h2>Bank Account &amp; Payouts</h2>
+				<p>Receive weekly settlements (9% marketplace commission deducted transparently) directly to your bank.</p>
+			</div>
+			if p.BankAccount != nil {
+				if p.BankAccount.Verified {
+					<span class="ui-status success">Verified</span>
+				} else {
+					<span class="ui-status warning">Verification { p.BankAccount.VerificationStatus }</span>
+				}
+			}
+		</div>
+		if p.BankAccount != nil {
+			<div class="sr-saved-bank-box">
+				<div>
+					<strong>{ p.BankAccount.BankName }</strong> · <span>{ p.BankAccount.AccountNumberMask }</span>
+					<small>IFSC: { p.BankAccount.IFSCCode } · Account Holder: { p.BankAccount.AccountHolderName }</small>
+					if p.BankAccount.UPIID != "" {
+						<small>UPI ID: { p.BankAccount.UPIID }</small>
+					}
+				</div>
+			</div>
+		}
+		<form class="seller-form-grid" method="post" action="/seller-admin/settings/bank" novalidate>
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<label>Account Holder Name *<input name="account_holder_name" required minlength="2" maxlength="120" value={ bankHolderOrSeller(p) }/></label>
+			<label>Bank Name *<input name="bank_name" required minlength="2" maxlength="120" value={ bankNameVal(p) } placeholder="e.g. State Bank of India"/></label>
+			<label>Account Number (9–18 digits) *<input name="account_number" type="password" autocomplete="off" required pattern="^[0-9]{9,18}$" inputmode="numeric" maxlength="18" placeholder="Enter full account number"/></label>
+			<label>IFSC Code *<input name="ifsc_code" required pattern="^[A-Za-z]{4}0[A-Za-z0-9]{6}$" maxlength="11" value={ bankIFSCVal(p) } placeholder="SBIN0001234" style="text-transform:uppercase;" title="11-character IFSC (e.g. SBIN0001234)"/></label>
+			<label class="seller-form-wide">UPI ID (optional)<input name="upi_id" maxlength="120" value={ bankUPIVal(p) } placeholder="artisan@upi"/></label>
+			<div class="seller-form-wide">
+				<button type="submit" class="seller-button primary">Save Bank Account</button>
+			</div>
+		</form>
+	</article>
+}
+
+templ StudioSettingsAddressesPanel(p viewmodels.SellerAdminPage) {
+	<article class="seller-panel">
+		<div class="seller-panel-heading">
+			<div>
+				<h2>Studio, Warehouse &amp; Pickup Addresses</h2>
+				<p>Manage multiple verified Indian PIN pickup points for one-click order confirmation.</p>
+			</div>
+		</div>
+		if len(p.SellerAddresses) > 0 {
+			<div class="sr-address-list">
+				for _, addr := range p.SellerAddresses {
+					<div class="sr-address-card">
+						<div>
+							<div class="sr-title-row">
+								<strong>{ addr.Label }</strong>
+								<span class="ui-status info">{ addr.Kind }</span>
+								if addr.IsDefault {
+									<span class="ui-status success">Default</span>
+								}
+							</div>
+							<small>{ addr.ContactName } · { addr.Phone }</small>
+							<p>{ addr.Summary }</p>
+						</div>
+						<form method="post" action="/seller-admin/settings/addresses/delete" data-confirm="Remove this studio address?" novalidate>
+							<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+							<input type="hidden" name="address_id" value={ fmt.Sprintf("%d", addr.ID) }/>
+							<button type="submit" class="seller-button danger outline sr-btn-sm">Remove</button>
+						</form>
+					</div>
+				}
+			</div>
+		}
+		<form class="seller-form-grid" method="post" action="/seller-admin/settings/addresses" novalidate style="margin-top:1.25rem;">
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<label>Address Label *<input name="label" required maxlength="60" placeholder="e.g. Main Workshop, Warehouse"/></label>
+			<label>Address Type
+				<select name="kind">
+					<option value="pickup">Pickup Point</option>
+					<option value="warehouse">Warehouse / Studio</option>
+					<option value="both">Studio &amp; Pickup (Both)</option>
+				</select>
+			</label>
+			<label>Contact Name *<input name="contact_name" required maxlength="120" value={ p.SellerName }/></label>
+			<label>Contact Phone<input name="phone" maxlength="20" value={ p.UserPhone } placeholder="+91 9876543210"/></label>
+			<label class="seller-form-wide">Address Line 1 *<input name="line1" required maxlength="200"/></label>
+			<label class="seller-form-wide">Address Line 2 (optional)<input name="line2" maxlength="200"/></label>
+			<label>City *<input name="city" required maxlength="100"/></label>
+			<label>State *<input name="state" required maxlength="100" placeholder="e.g. Karnataka"/></label>
+			<label>PIN Code (6 digits) *<input name="postal_code" required pattern="^[1-9][0-9]{5}$" inputmode="numeric" maxlength="6" placeholder="560001"/></label>
+			<label class="check-line seller-form-wide">
+				<input type="checkbox" name="is_default" value="1" checked?={ len(p.SellerAddresses) == 0 }/>
+				<span>Set as default pickup address</span>
+			</label>
+			<div class="seller-form-wide">
+				<button type="submit" class="seller-button primary">Save Studio Address</button>
+			</div>
+		</form>
+	</article>
+}
+
+templ StudioSettingsNotificationsPanel(p viewmodels.SellerAdminPage) {
+	<article class="seller-panel sr-account-settings-panel" aria-labelledby="seller-notifications-heading">
+		<div class="seller-panel-heading">
+			<div>
+				<h2 id="seller-notifications-heading">Notification preferences</h2>
+				<p>Choose the updates you want to receive for your shop.</p>
+			</div>
+		</div>
+		<form class="seller-form-grid sr-account-form" method="post" action="/seller-admin/settings/notifications" data-seller-preferences-form novalidate>
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			<div class="sr-account-options">
+				@StudioAccountCheckbox("order_updates", "Order updates", "New orders, pickups, and delivery updates.", p.NotifyNewOrderEmail, false)
+				@StudioAccountCheckbox("maker_messages", "Buyer messages", "Questions and messages from buyers.", p.NotifyNewOrderWhatsApp, false)
+				@StudioAccountCheckbox("maker_stories", "WeevCrafts news", "Craft spotlights, seasonal fairs, and seller tips.", p.NotifyMarketing, false)
+			</div>
+			<div class="sr-account-form-actions">
+				<button type="submit" class="seller-button primary">Save preferences</button>
+			</div>
+		</form>
+	</article>
+}
+
+templ StudioSettingsPoliciesPanel(p viewmodels.SellerAdminPage) {
+	<article class="seller-panel">
+		<div class="seller-panel-heading">
+			<div>
+				<h2>Policies &amp; Default Shipping Parcel</h2>
+				<p>Manage standard packed parcel dimensions used for Shiprocket shipping quotes and policy compliance.</p>
+			</div>
+		</div>
+		<div class="sr-policy-grid">
+			<div class="sr-info-box">
+				<h3>Courier &amp; Dispatch Rules</h3>
+				<p>Accept orders with confirmed pickup PIN within 24 hours. Shiprocket AWBs are automatically booked using your packed parcel dimensions.</p>
+			</div>
+			<div class="sr-info-box">
+				<h3>Commission &amp; Returns</h3>
+				<p>WeevCrafts charges a transparent 9% marketplace commission per delivered sale. Weekly payouts run on verified bank accounts.</p>
+			</div>
+		</div>
+		<div class="sr-action-strip">
+			<a class="seller-button primary" href="/seller-admin/terms">Read Full Seller Terms</a>
+			<a class="seller-button outline" href="/seller-admin/products/new?step=5">Edit Listing Parcel Dimensions</a>
+		</div>
+	</article>
+}
+
+
+func bankHolderOrSeller(p viewmodels.SellerAdminPage) string {
+	if p.BankAccount != nil && p.BankAccount.AccountHolderName != "" {
+		return p.BankAccount.AccountHolderName
+	}
+	return p.SellerName
+}
+
+func bankNameVal(p viewmodels.SellerAdminPage) string {
+	if p.BankAccount != nil {
+		return p.BankAccount.BankName
+	}
+	return ""
+}
+
+func bankIFSCVal(p viewmodels.SellerAdminPage) string {
+	if p.BankAccount != nil {
+		return p.BankAccount.IFSCCode
+	}
+	return ""
+}
+
+func bankUPIVal(p viewmodels.SellerAdminPage) string {
+	if p.BankAccount != nil {
+		return p.BankAccount.UPIID
+	}
+	return ""
+}

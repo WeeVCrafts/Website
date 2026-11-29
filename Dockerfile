@@ -26,7 +26,7 @@ FROM alpine:3.22
 ARG SOURCE_COMMIT=unknown
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 LABEL com.weevcrafts.project="weevcrafts" com.weevcrafts.role="application"
-RUN apk add --no-cache ca-certificates
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 RUN addgroup -S app && adduser -S -D -H -G app app
 WORKDIR /app
 RUN mkdir -p /app/web/assets/images/uploads && chown -R app:app /app

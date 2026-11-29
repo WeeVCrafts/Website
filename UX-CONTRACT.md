@@ -386,9 +386,13 @@ and audited. Draft history remains paginated. Category images and presentation
 are saved together in a private draft. Catalog assignments still require a
 published category. Manual product rows retain selected-product order.
 
-Seller profile links target /seller-admin/settings. Owner-authorized profile
-and account bookmarks redirect there. Customer account mutations remain
-customer-only; profile navigation does not grant new roles or ownership.
+Seller Studio has one Account entry at /seller-admin/settings. Sections use URL
+navigation and keep the current section visible on narrow screens. The Shop
+profile describes the public studio. Personal & security holds private profile
+details and personal addresses. Pickup addresses hold courier collection
+locations. Legacy profile bookmarks open Personal & security, and legacy
+account bookmarks open Account. The profile forms retain their existing
+owner-authorized mutation routes.
 
 The shared `TaskGuidance` component may surface one role-appropriate next
 action on authenticated entry points. It must use an existing route and

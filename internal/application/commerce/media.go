@@ -260,6 +260,28 @@ func (s *MediaService) DeleteUpload(ctx context.Context, sellerOwnerID, mediaID 
 	return lifecycle.MarkMediaDeleted(ctx, mediaID)
 }
 
+func (s *MediaService) ReorderMedia(ctx context.Context, sellerOwnerID, productID int64, mediaIDs []int64) error {
+	if sellerOwnerID <= 0 || productID <= 0 || len(mediaIDs) == 0 || !s.canManageProduct(ctx, sellerOwnerID) {
+		return ErrInvalidMedia
+	}
+	ordering, ok := s.repository.(ports.MediaOrderingRepository)
+	if !ok {
+		return ErrInvalidMedia
+	}
+	return ordering.ReorderProductMedia(ctx, sellerOwnerID, productID, mediaIDs)
+}
+
+func (s *MediaService) SetPrimaryMedia(ctx context.Context, sellerOwnerID, productID, mediaID int64) (domaincommerce.MediaRecord, error) {
+	if sellerOwnerID <= 0 || productID <= 0 || mediaID <= 0 || !s.canManageProduct(ctx, sellerOwnerID) {
+		return domaincommerce.MediaRecord{}, ErrInvalidMedia
+	}
+	ordering, ok := s.repository.(ports.MediaOrderingRepository)
+	if !ok {
+		return domaincommerce.MediaRecord{}, ErrInvalidMedia
+	}
+	return ordering.SetPrimaryProductMedia(ctx, sellerOwnerID, productID, mediaID)
+}
+
 func (s *MediaService) canManageProduct(ctx context.Context, userID int64) bool {
 	if s.roles == nil {
 		return true

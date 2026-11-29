@@ -39,6 +39,36 @@ func NewCommerceRepository(pool *pgxpool.Pool) *CommerceRepository {
 	return &CommerceRepository{pool: pool}
 }
 
+func marshalCraftAttributes(attrs map[string]string) []byte {
+	clean := make(map[string]string, len(attrs))
+	for k, v := range attrs {
+		key := strings.TrimSpace(k)
+		val := strings.TrimSpace(v)
+		if key != "" && val != "" {
+			clean[key] = val
+		}
+	}
+	if len(clean) == 0 {
+		return []byte("{}")
+	}
+	raw, err := json.Marshal(clean)
+	if err != nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
+func scanCraftAttributes(raw []byte) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var out map[string]string
+	if err := json.Unmarshal(raw, &out); err != nil || len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func ensureCatalogName(ctx context.Context, tx pgx.Tx, table, slug, name string) error {
 	var insert, selectName string
 	switch table {
@@ -159,9 +189,9 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 
 		var productID int64
 		if err := tx.QueryRow(transactionContext, `
-			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft')
-			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID).Scan(&productID); err != nil {
+			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12)
+			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes)).Scan(&productID); err != nil {
 			return mapCommerceError(err)
 		}
 		if err := tx.QueryRow(transactionContext, `
@@ -182,23 +212,25 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 			return err
 		}
 		product = domaincommerce.ManagedProduct{
-			ID:             productID,
-			VariantID:      product.VariantID,
-			SellerID:       sellerID,
-			Slug:           input.Slug,
-			BrandSlug:      input.BrandSlug,
-			BrandName:      input.BrandName,
-			Name:           input.Name,
-			Description:    input.Description,
-			SKU:            input.SKU,
-			PriceCents:     input.PriceCents,
-			CompareAtCents: 0,
-			HasCompareAt:   input.CompareAtCents != nil,
-			Stock:          input.InitialStock,
-			Status:         "draft",
-			CategorySlug:   input.CategorySlug,
-			CategoryName:   input.CategoryName,
-			DeliveryLabel:  input.DeliveryLabel,
+			ID:              productID,
+			VariantID:       product.VariantID,
+			SellerID:        sellerID,
+			Slug:            input.Slug,
+			BrandSlug:       input.BrandSlug,
+			BrandName:       input.BrandName,
+			Name:            input.Name,
+			Description:     input.Description,
+			SKU:             input.SKU,
+			PriceCents:      input.PriceCents,
+			CompareAtCents:  0,
+			HasCompareAt:    input.CompareAtCents != nil,
+			Stock:           input.InitialStock,
+			Status:          "draft",
+			CategorySlug:    input.CategorySlug,
+			CategoryName:    input.CategoryName,
+			DeliveryLabel:   input.DeliveryLabel,
+			ProductType:     strings.TrimSpace(input.ProductType),
+			CraftAttributes: input.CraftAttributes,
 		}
 		if input.CompareAtCents != nil {
 			product.CompareAtCents = *input.CompareAtCents
@@ -249,33 +281,26 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 			return err
 		}
 
-		if current.Status == "approved" {
-			if err := stageListingPrice(transactionContext, tx, productID, current.VariantID, input.PriceCents, input.CompareAtCents, false); err != nil {
-				return err
-			}
-			if err := stageListingCover(transactionContext, tx, productID, input.ImageURL); err != nil {
+		if input.ImageURL != "" {
+			if err := validateListingCover(transactionContext, tx, productID, input.ImageURL); err != nil {
 				return err
 			}
 		}
-		if input.ImageURL != "" && current.Status != "approved" {
-			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=$9,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,updated_at=now() WHERE id=$10`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, input.ImageURL, productID); err != nil {
-				return mapCommerceError(err)
-			}
-		} else {
-			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
-				price_cents=CASE WHEN status='approved' THEN price_cents ELSE $6 END,
-				compare_at_cents=CASE WHEN status='approved' THEN compare_at_cents ELSE $7 END,
-				delivery_label=$8,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,updated_at=now() WHERE id=$9`,
-				input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, productID); err != nil {
-				return mapCommerceError(err)
-			}
-		}
-		if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,
-			price_cents=CASE WHEN $7 THEN price_cents ELSE $2 END,
-			compare_at_cents=CASE WHEN $7 THEN compare_at_cents ELSE $3 END,
-			cost_price_cents=$4,updated_at=now() WHERE id=$5 AND product_id=$6 AND status='active'`,
-			input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, current.VariantID, productID, current.Status == "approved"); err != nil {
+		if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
+			price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
+			product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,updated_at=now()
+			WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
+			input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
+			marshalCraftAttributes(input.CraftAttributes), productID); err != nil {
 			return mapCommerceError(err)
+		}
+		if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,price_cents=$2,compare_at_cents=$3,
+			cost_price_cents=$4,updated_at=now() WHERE id=$5 AND product_id=$6 AND status='active'`,
+			input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, current.VariantID, productID); err != nil {
+			return mapCommerceError(err)
+		}
+		if err := supersedeListingEdit(transactionContext, tx, productID, current.VariantID, input.ImageURL != ""); err != nil {
+			return err
 		}
 		metadata, _ := json.Marshal(map[string]string{"source": "seller", "previous_status": current.Status})
 		if _, err := tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'catalog.product_updated', 'product', $2, $3, $4)`, fmt.Sprint(ownerUserID), fmt.Sprint(productID), ports.RequestID(transactionContext), metadata); err != nil {
@@ -301,13 +326,11 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		product.Name = input.Name
 		product.Description = input.Description
 		product.SKU = input.SKU
-		if current.Status != "approved" {
-			product.PriceCents = input.PriceCents
-			product.CompareAtCents = 0
-			product.HasCompareAt = input.CompareAtCents != nil
-			if input.CompareAtCents != nil {
-				product.CompareAtCents = *input.CompareAtCents
-			}
+		product.PriceCents = input.PriceCents
+		product.CompareAtCents = 0
+		product.HasCompareAt = input.CompareAtCents != nil
+		if input.CompareAtCents != nil {
+			product.CompareAtCents = *input.CompareAtCents
 		}
 		// Stock is an operational record. Product writers must use the
 		// permission-scoped inventory workflow rather than changing it while
@@ -320,6 +343,8 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		product.CategorySlug = input.CategorySlug
 		product.CategoryName = input.CategoryName
 		product.DeliveryLabel = input.DeliveryLabel
+		product.ProductType = strings.TrimSpace(input.ProductType)
+		product.CraftAttributes = input.CraftAttributes
 		payload, _ := json.Marshal(map[string]any{"product_id": productID, "status": product.Status})
 		if _, err := tx.Exec(transactionContext, `INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id, payload) VALUES ('ProductIndexRequested', 'Product', $1, $2)`, fmt.Sprint(productID), payload); err != nil {
 			return err
@@ -389,6 +414,8 @@ func (r *CommerceRepository) CreateAdminProduct(ctx context.Context, actorID, se
 		product.CategorySlug = input.CategorySlug
 		product.CategoryName = input.CategoryName
 		product.DeliveryLabel = input.DeliveryLabel
+		product.ProductType = strings.TrimSpace(input.ProductType)
+		product.CraftAttributes = input.CraftAttributes
 		product.HasCompareAt = input.CompareAtCents != nil
 		if input.CompareAtCents != nil {
 			product.CompareAtCents = *input.CompareAtCents
@@ -511,7 +538,7 @@ func (r *CommerceRepository) ArchiveSellerProduct(ctx context.Context, ownerUser
 		if current.Status == "archived" {
 			return ports.ErrInvalidState
 		}
-		result, err := tx.Exec(transactionContext, `UPDATE products SET status='archived',updated_at=NOW() WHERE id=$1 AND status<>'archived' AND seller_id=$2`, productID, current.SellerID)
+		result, err := tx.Exec(transactionContext, `UPDATE products SET seller_archived_live=(status='approved'),status='archived',updated_at=NOW() WHERE id=$1 AND status<>'archived' AND seller_id=$2`, productID, current.SellerID)
 		if err != nil {
 			return err
 		}
@@ -538,16 +565,16 @@ func (r *CommerceRepository) RestoreSellerProduct(ctx context.Context, ownerUser
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(transactionContext, `UPDATE products SET status='draft',updated_at=NOW() WHERE id=$1`, productID); err != nil {
+		var next string
+		if err := tx.QueryRow(transactionContext, `UPDATE products SET status=CASE WHEN seller_archived_live THEN 'approved' ELSE 'draft' END,
+			seller_archived_live=false,updated_at=NOW() WHERE id=$1 RETURNING status`, productID).Scan(&next); err != nil {
 			return err
 		}
-		metadata, _ := json.Marshal(map[string]string{"source": "seller", "reason": reason, "restored_to": "draft"})
+		metadata, _ := json.Marshal(map[string]string{"source": "seller", "reason": reason, "restored_to": next})
 		if _, err := tx.Exec(transactionContext, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'catalog.product_restored','product',$2,$3,$4)`, fmt.Sprint(ownerUserID), fmt.Sprint(productID), ports.RequestID(transactionContext), metadata); err != nil {
 			return err
 		}
-		payload, _ := json.Marshal(map[string]any{"product_id": productID, "status": "draft"})
-		_, err = tx.Exec(transactionContext, `INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('ProductIndexRequested','Product',$1,$2)`, fmt.Sprint(productID), payload)
-		return err
+		return requestProductReindex(transactionContext, tx, productID, next)
 	})
 }
 
@@ -602,26 +629,12 @@ func (r *CommerceRepository) SubmitProduct(ctx context.Context, ownerUserID, pro
 		if status != "draft" && status != "rejected" {
 			return ports.ErrInvalidState
 		}
-		var admitted, firstPending bool
-		if err := tx.QueryRow(transactionContext, `SELECT seller_catalog_can_publish($1),
-			EXISTS(SELECT 1 FROM products WHERE seller_id=$1 AND status='pending_review')`, sellerID).Scan(&admitted, &firstPending); err != nil {
-			return err
-		}
-		if !admitted && firstPending {
-			return ports.ErrFirstListingInReview
-		}
-		next, auditAction := "pending_review", "catalog.product_submitted"
-		if admitted {
-			next, auditAction = "approved", "catalog.product_published"
-			if _, err := tx.Exec(transactionContext, `UPDATE sellers SET catalog_admitted=true WHERE id=$1 AND NOT catalog_admitted`, sellerID); err != nil {
-				return err
-			}
-		}
+		const next = "pending_review"
 		if _, err := tx.Exec(transactionContext, `UPDATE products SET status=$2,updated_at=NOW() WHERE id=$1`, productID, next); err != nil {
 			return err
 		}
 		metadata, _ := json.Marshal(map[string]string{"source": "seller"})
-		if _, err := tx.Exec(transactionContext, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,$2,'product',$3,$4,$5)`, fmt.Sprint(ownerUserID), auditAction, fmt.Sprint(productID), ports.RequestID(transactionContext), metadata); err != nil {
+		if _, err := tx.Exec(transactionContext, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'catalog.product_submitted','product',$2,$3,$4)`, fmt.Sprint(ownerUserID), fmt.Sprint(productID), ports.RequestID(transactionContext), metadata); err != nil {
 			return err
 		}
 		return requestProductReindex(transactionContext, tx, productID, next)
@@ -773,8 +786,10 @@ type catalogProductQuerier interface {
 
 func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catalogProductQuerier, ownerUserID, productID int64) (domaincommerce.ManagedProduct, error) {
 	var product domaincommerce.ManagedProduct
-	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID)
+	var craftRaw []byte
+	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw)
 	if err == nil {
+		product.CraftAttributes = scanCraftAttributes(craftRaw)
 		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned)
 	}
 	return product, err

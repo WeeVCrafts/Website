@@ -23,6 +23,9 @@ type MarketplacePage struct {
 	Root, Back, ActionPath, CSRFToken, Key, Notice string
 	ShippingConfigured, BookingsEnabled            bool
 	CheckoutEnabled                                bool
+	PackingVideoUploads                            bool
+	Analytics                                      *ports.FulfillmentAnalytics
+	AnalyticsUnavailable                           bool
 	Tab                                            string
 	Setup                                          *ports.MarketplaceSetup
 	States                                         []domain.IndianState

@@ -12,6 +12,7 @@ type MarketplaceLine struct {
 	Quantity, Cancelled, Refunded int
 	PaidCents                     int64
 	CanCancel, CanReturn          bool
+	ParcelHint                    Parcel
 }
 type MarketplacePackage struct {
 	ID int64
@@ -20,7 +21,26 @@ type MarketplacePackage struct {
 	DeliveryMethod                                                string
 	CancellationRequested, PickupCleared, CancellationNeedsReview bool
 	DeliveredAt                                                   *time.Time
+	EstimatedDeliveryAt                                           *time.Time
+	LastScanLocation                                              string
+	LastScanAt                                                    *time.Time
+	NDRRequestPending                                             bool
+	CustomerNDRReattempts                                         int
+	CanCustomerRescheduleNDR                                      bool
+	Scans                                                         []TrackingScan
 	Items                                                         []MarketplacePackageItem
+}
+type MarketplacePackingVideo struct {
+	ID, OrderID, SellerID, PackageID int64
+	Filename, ContentType            string
+	SizeBytes                        int64
+	CreatedAt                        time.Time
+}
+type MarketplaceCancellation struct {
+	ID, ItemID     int64
+	Quantity       int
+	Status, Reason string
+	CreatedAt      time.Time
 }
 type MarketplacePackageItem struct {
 	OrderItemID int64 `json:"-"`
@@ -52,9 +72,11 @@ type MarketplaceOrderSummary struct {
 	Number, Status, SellerStage string
 }
 type MarketplaceJobSummary struct {
-	ID                      int64
+	ID, ResourceID          int64
 	Kind, Status, LastError string
 	Attempts                int
+	NextRunAt               time.Time
+	CanRun                  bool
 }
 type MarketplaceReturn struct {
 	ID, ItemID, SellerID              int64
@@ -108,7 +130,14 @@ type MarketplaceView struct {
 	Orders                                  []MarketplaceOrderSummary
 	NextOrderID, NextCaseID                 int64
 	Jobs                                    []MarketplaceJobSummary
+	OrderJobs                               []MarketplaceJobSummary
+	Cancellations                           []MarketplaceCancellation
+	PackingVideos                           []MarketplacePackingVideo
 	Returns                                 []MarketplaceReturn
+}
+
+type PackageTrackingStore interface {
+	SavePackageTracking(context.Context, int64, TrackingHistory) error
 }
 type MarketplaceCommand struct {
 	InspectionPassed                                             bool
@@ -121,6 +150,17 @@ type MarketplaceCommand struct {
 	Restock           bool
 	Carrier, Tracking string
 	PreferredDate     string
+	PickupAddressID   int64
+	PickupLabel       string
+	PickupContactName string
+	PickupPhone       string
+	PickupLine1       string
+	PickupLine2       string
+	PickupCity        string
+	PickupState       string
+	PickupPostalCode  string
+	PickupEdited      bool
+	SavePickupAddress bool
 }
 type MarketplaceJob struct {
 	ID, ResourceID int64

@@ -72,6 +72,10 @@ templ CommerceOrderWorkspace(p viewmodels.MarketplacePage) {
       }
      </article>
     }
+    if (p.Role=="admin" || p.Role=="super_admin") && len(p.OrderJobs)>0 {
+     <h3>Background operations</h3>
+     @MarketplaceJobList(p, p.OrderJobs)
+    }
     <p>Support conversations, delivery decisions and refunds retain their own statuses.</p>
    </section>
   } else if p.OrderTab=="returns" {
@@ -105,6 +109,9 @@ templ CommerceOrderWorkspace(p viewmodels.MarketplacePage) {
     }
    }
   } else {
+   if p.OrderTab=="documents" {
+    @MarketplacePackingVideos(p)
+   }
    if p.OrderTab=="documents" && p.Role=="customer" && (p.Summary.Financial.CapturedCents>0 || p.Payment=="funded") {
     <p><a class="commerce-button secondary" href={templ.SafeURL("/orders/"+url.PathEscape(p.Number)+"/invoice?format=pdf")}>Download payment receipt</a></p>
    }

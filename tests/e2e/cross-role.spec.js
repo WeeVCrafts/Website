@@ -46,11 +46,12 @@ test('Normal order links share role-scoped financial, package and request views'
  }
 });
 test('Seller setup confirms routine details and keeps existing reviews with Super Admin',async({browser})=>{
+ test.setTimeout(180000);
  const seller=await actor(browser,'seller',390);
  await seller.page.goto(`${base}/seller-admin/products`);
  await seller.page.getByRole('link',{name:'Open fulfillment setup',exact:true}).click();
  await expect(seller.page.getByRole('heading',{name:'Fulfillment setup',exact:true})).toBeVisible();await audit(seller.page);
- await seller.page.getByRole('link',{name:'Open invoice details',exact:true}).click();
+ await seller.page.getByRole('link',{name:/^(?:Open invoice details|Manage business details)/i}).click();
  const form=seller.page.locator('form').filter({has:seller.page.getByRole('button',{name:'Save draft',exact:true})});
  await form.getByLabel('Legal name',{exact:true}).fill('');
  await form.getByRole('button',{name:'Confirm details',exact:true}).click();

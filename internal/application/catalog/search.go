@@ -117,6 +117,35 @@ func (s *SearchService) SearchWithFilters(ctx context.Context, options ports.Pro
 }
 
 func (s *SearchService) searchBackend(ctx context.Context, options ports.ProductSearchOptions, cacheKey string) (searchResult, error) {
+	if s.canUseSearchEngine(options) {
+		indexed, err := s.engine.Search(ctx, ports.SearchRequest{
+			Query:         options.Query,
+			CategorySlug:  options.CategorySlug,
+			CategorySlugs: options.CategorySlugs,
+			BrandSlugs:    options.BrandSlugs,
+			Sort:          options.Sort,
+			PriceRange:    options.PriceRange,
+			InStock:       options.InStock,
+			OffersOnly:    options.OffersOnly,
+			Limit:         options.Limit,
+			Offset:        options.Offset,
+		})
+		if err == nil {
+			slugs := dedupeSlugs(indexed.ProductSlugs)
+			if len(slugs) > 0 {
+				products, hydrateErr := s.repository.SearchBySlugs(ctx, slugs)
+				if hydrateErr == nil && len(products) > 0 {
+					total := indexed.Total
+					if total < len(products) {
+						total = len(products)
+					}
+					result := searchResult{Products: products, Total: total, Facets: s.searchFacets(ctx, options), Backend: "meilisearch"}
+					s.storeCachedResult(ctx, cacheKey, options, result)
+					return result, nil
+				}
+			}
+		}
+	}
 	var products []domaincatalog.Product
 	var total int
 	var err error
@@ -129,12 +158,39 @@ func (s *SearchService) searchBackend(ctx context.Context, options ports.Product
 		return searchResult{}, err
 	}
 	result := searchResult{Products: products, Total: total, Facets: s.searchFacets(ctx, options), Backend: "postgresql"}
+	s.storeCachedResult(ctx, cacheKey, options, result)
+	return result, nil
+}
+
+func (s *SearchService) canUseSearchEngine(options ports.ProductSearchOptions) bool {
+	return s.engine != nil && !options.DatabaseOnly && !options.Featured && !options.SelectedOnly &&
+		options.MinPriceCents == 0 && options.MaxPriceCents == 0 && options.PriceRange != "under-1500" &&
+		strings.TrimSpace(options.Query) != ""
+}
+
+func (s *SearchService) storeCachedResult(ctx context.Context, cacheKey string, options ports.ProductSearchOptions, result searchResult) {
 	if s.cache != nil && !options.DatabaseOnly && !options.InStock {
 		if value, marshalErr := json.Marshal(result); marshalErr == nil {
 			_ = s.cache.Set(ctx, cacheKey, value, 30)
 		}
 	}
-	return result, nil
+}
+
+func dedupeSlugs(values []string) []string {
+	seen := make(map[string]struct{}, len(values))
+	slugs := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if _, ok := seen[value]; ok {
+			continue
+		}
+		seen[value] = struct{}{}
+		slugs = append(slugs, value)
+	}
+	return slugs
 }
 
 func requiresDatabaseSearch(options ports.ProductSearchOptions) bool {

@@ -25,6 +25,7 @@ import (
 	"github.com/wecratfs/commerce/internal/adapters/meilisearch"
 	metricsadapter "github.com/wecratfs/commerce/internal/adapters/metrics"
 	msg91adapter "github.com/wecratfs/commerce/internal/adapters/msg91"
+	"github.com/wecratfs/commerce/internal/adapters/opsalert"
 	"github.com/wecratfs/commerce/internal/adapters/photograph"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	razorpayadapter "github.com/wecratfs/commerce/internal/adapters/razorpay"
@@ -245,7 +246,10 @@ func main() {
 	webHandler.SetSupportService(supportService)
 	webHandler.SetSupportAttachmentService(supportAttachmentService)
 	webHandler.SetReturnService(returnService)
-	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo)
+	phoneOTPService := applicationauth.NewPhoneOTPService(postgres.NewOTPRepository(pool), cfg.LocalMode, cfg.Environment)
+	webHandler.SetPhoneOTPService(phoneOTPService)
+	sellerStudioRepo := postgres.NewSellerStudioRepository(pool)
+	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo)
 	var firebaseProvider *firebaseadapter.Provider
 	if project := os.Getenv("WECRATFS_FIREBASE_PROJECT_ID"); project != "" {
 		credentialFile := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
@@ -285,7 +289,7 @@ func main() {
 			return err
 		})
 	}
-	marketplaceRepository := postgres.NewMarketplaceRepository(pool).WithInvoiceRenderer(webHandlers.MarketplaceInvoicePDF)
+	marketplaceRepository := postgres.NewMarketplaceRepository(pool).WithInvoiceRenderer(webHandlers.MarketplaceInvoicePDF).WithWakeNotifier(redisadapter.NewJobWakeNotifier(redisClient))
 	durableHandlers := make(map[string]func(context.Context) error)
 	orderEmails := emailSender
 	emailDeliveryRepository := postgres.NewEmailDeliveryRepository(pool)
@@ -299,11 +303,43 @@ func main() {
 			logger.Error("SMS private credential unavailable")
 			os.Exit(1)
 		}
-		smsProcessor.Sender, err = msg91adapter.New(key, cfg.SMS.SenderID, cfg.SMS.Templates)
+		smsSender, err := msg91adapter.New(key, cfg.SMS.SenderID, cfg.SMS.Templates)
 		if err != nil {
 			logger.Error("SMS sender configuration invalid")
 			os.Exit(1)
 		}
+		smsProcessor.Sender = smsSender
+		if cfg.SMS.OTPTemplateID != "" {
+			phoneOTPService.WithSMSSender(func(ctx context.Context, phone, code string) error {
+				return smsSender.SendPhoneOTP(ctx, cfg.SMS.OTPTemplateID, phone, code)
+			})
+		}
+	}
+	whatsappProcessor := &applicationcommunication.WhatsAppProcessor{Store: postgres.NewWhatsAppRepository(pool)}
+	if cfg.WhatsApp.Enabled {
+		if valErr := cfg.WhatsApp.Validate(cfg.Environment, cfg.Staging); valErr != nil {
+			logger.Error("WhatsApp configuration incomplete", "error", valErr)
+			os.Exit(1)
+		}
+		key, keyErr := cfg.WhatsApp.ReadAuthKey()
+		if keyErr != nil {
+			logger.Error("WhatsApp private credential unavailable")
+			os.Exit(1)
+		}
+		whatsappProcessor.Sender, err = msg91adapter.NewWhatsApp(key, cfg.WhatsApp.IntegratedNumber, cfg.WhatsApp.Templates)
+		if err != nil {
+			logger.Error("WhatsApp sender configuration invalid")
+			os.Exit(1)
+		}
+	}
+	var opsAlertProcessor *applicationcommunication.OpsAlertProcessor
+	if cfg.OpsAlertWebhookURL != "" {
+		alertSender, alertErr := opsalert.NewWebhookSender(cfg.OpsAlertWebhookURL, cfg.PublicURL)
+		if alertErr != nil {
+			logger.Error("Ops alert webhook URL invalid", "error", alertErr)
+			os.Exit(1)
+		}
+		opsAlertProcessor = &applicationcommunication.OpsAlertProcessor{Store: marketplaceRepository, Sender: alertSender}
 	}
 	backgroundWorker, err := worker.New(1, 16)
 	if err != nil {
@@ -337,6 +373,17 @@ func main() {
 		}
 		return err
 	})
+	if whatsappProcessor.Sender != nil {
+		worker.RegisterDurablePeriodic(workerContext, 30*time.Second, "whatsapp-notifications", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
+			_, err := whatsappProcessor.Process(ctx, 5)
+			if err != nil {
+				logger.Warn("transactional WhatsApp requires review")
+			}
+			return err
+		})
+	}
+	worker.RegisterDurablePeriodic(workerContext, 10*time.Minute, "featured-popularity-refresh", marketplaceRepository, durableHandlers, searchRepository.RefreshFeaturedPopularity)
+	worker.RegisterDurablePeriodic(workerContext, 15*time.Minute, "analytics-refresh", marketplaceRepository, durableHandlers, marketplaceRepository.RefreshFulfillmentAnalytics)
 	worker.RegisterDurablePeriodic(workerContext, time.Minute, "payment-reconciliation", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
 		reconcileContext, cancel := context.WithTimeout(ctx, 50*time.Second)
 		defer cancel()
@@ -446,11 +493,14 @@ func main() {
 	feedHandler := merchantFeedHandler(pool, cfg.PublicURL)
 	mux.HandleFunc("/robots.txt", robotsHandler)
 	mux.HandleFunc("/sitemap.xml", sitemapHandler)
+	registerRoleGuide(mux)
 	mux.HandleFunc("/feeds/google-merchant.xml", feedHandler)
 	mux.HandleFunc("/api/v1/products", apiHandler.Products)
 	mux.HandleFunc("/api/v1/products/", apiHandler.Products)
 	mux.HandleFunc("/api/v1/search", apiHandler.Search)
 	mux.HandleFunc("/api/v1/auth/register", apiHandler.Register)
+	mux.HandleFunc("/api/v1/auth/otp/send", apiHandler.PhoneOTPSend)
+	mux.HandleFunc("/api/v1/auth/otp/verify", apiHandler.PhoneOTPVerify)
 	mux.HandleFunc("/api/v1/auth/login", apiHandler.Login)
 	mux.HandleFunc("/api/v1/auth/firebase/session", apiHandler.FirebaseSession)
 	mux.HandleFunc("/api/v1/auth/firebase/verification", apiHandler.FirebaseVerificationRequest)
@@ -493,6 +543,10 @@ func main() {
 	mux.HandleFunc("/api/v1/seller/products/media-upload/", apiHandler.MediaUpload)
 	mux.HandleFunc("/api/v1/seller/products/media-finalize", apiHandler.MediaFinalize)
 	mux.HandleFunc("/api/v1/seller/products/media-delete", apiHandler.MediaDelete)
+	mux.HandleFunc("/api/v1/seller/products/media-reorder", apiHandler.MediaReorder)
+	mux.HandleFunc("/api/v1/seller/products/media-primary", apiHandler.MediaPrimary)
+	mux.HandleFunc("/api/v1/seller/products/autosave", apiHandler.ProductAutosave)
+	mux.HandleFunc("/api/v1/seller/categories/", apiHandler.CategoryAttributes)
 	if cfg.LocalMode && !strings.EqualFold(cfg.Environment, "production") {
 		mux.Handle("/api/v1/local/", apiTransport.NewLocalDemoHandler(pool, sessionService))
 	}
@@ -509,7 +563,7 @@ func main() {
 	var marketplaceGateway ports.ShippingGateway
 	var productDelivery ports.ProductDeliveryReader
 	if (cfg.Shipping.Mode == "sandbox" || cfg.Shipping.Mode == "live") && cfg.ValidateShipping() == nil {
-		gateway := configuredShiprocket(cfg.Shipping)
+		gateway := configuredShiprocket(cfg.Shipping).WithTokenCache(searchCache)
 		if cfg.Shipping.Mode == "live" {
 			marketplaceGateway = gateway
 			pins := make(map[int64]string)
@@ -539,9 +593,10 @@ func main() {
 		}
 		if cfg.Shipping.BookingsEnabled || cfg.Shipping.Mode == "live" {
 			commerceRepository.ConfigureCheckoutDelivery(gateway, profiles, cfg.Shipping.Mode)
+			commerceRepository.WithDeliveryCache(searchCache)
 		}
 		if cfg.Shipping.Mode == "live" {
-			productDelivery = postgres.NewProductDeliveryRepository(pool, gateway, profiles)
+			productDelivery = postgres.NewProductDeliveryRepository(pool, gateway, profiles).WithCache(searchCache)
 		}
 		portalHandler.SetShipping(shipping)
 		portalHandler.SetDeliveryExceptions(commerceRepository)
@@ -628,6 +683,9 @@ func main() {
 
 	mux.Handle("/api/v1/products/{slug}/delivery", apiTransport.ProductDelivery(productDelivery, rateLimiter, clientAddress))
 	marketplaceProcessor := &applicationcommerce.MarketplaceProcessor{Store: marketplaceRepository, Handlers: durableHandlers, Shipping: marketplaceGateway, Refunds: refundGateway, BookingsEnabled: cfg.Shipping.Mode == "live" && cfg.Shipping.BookingsEnabled}
+	if opsAlertProcessor != nil {
+		marketplaceProcessor.OpsAlert = opsAlertProcessor.ProcessCase
+	}
 	marketplaceProcessor.NotifyEmail = func(ctx context.Context, notificationID int64) error {
 		return marketplaceRepository.SendNotificationEmail(ctx, notificationID, orderEmails, cfg.PublicURL)
 	}

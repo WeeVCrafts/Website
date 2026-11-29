@@ -585,7 +585,48 @@
         const result = await api.signIn({ email: values.email, password: values.password, remember: values.remember === "on", next: values.next || "", authRoot: form.closest('[data-auth-surface]') });
         global.location.assign(result.redirect_to || "/");
       } else if (action === "register") {
-        const result = await api.signUp({ email: values.email, password: values.password, displayName: values.display_name, username: values.username.trim(), authRoot: form.closest("[data-auth-surface]"), phone: values.phone, acceptedTerms: values.consent === "on", next: values.next || "" });
+        const isSeller = form.querySelector('[name="account_role"]:checked')?.value === "seller";
+        if ((isSeller || values.confirm_password) && values.confirm_password !== values.password) {
+          throw new Error("Password and confirm password must match.");
+        }
+        if (isSeller && !values.otp_verification_token) {
+          throw new Error("Verify your mobile phone number with OTP before creating your seller account.");
+        }
+        const result = await api.signUp({
+          accountRole: isSeller ? "seller" : "customer",
+          email: values.email,
+          password: values.password,
+          confirmPassword: values.confirm_password || "",
+          displayName: values.display_name,
+          username: values.username.trim(),
+          authRoot: form.closest("[data-auth-surface]"),
+          phone: values.phone,
+          whatsappSameAsPhone: form.elements.whatsapp_same_as_phone ? form.elements.whatsapp_same_as_phone.checked : true,
+          whatsappPhone: values.whatsapp_phone || "",
+          otpVerificationToken: values.otp_verification_token || "",
+          storeName: values.store_name || "",
+          sellerType: values.seller_type || "individual",
+          businessRegistered: Boolean(form.elements.business_registered?.checked),
+          gstRegistered: Boolean(form.elements.gst_registered?.checked),
+          legalName: values.legal_name || "",
+          gstin: values.gstin || "",
+          warehouseLine1: values.warehouse_line1 || "",
+          warehouseLine2: values.warehouse_line2 || "",
+          warehouseCity: values.warehouse_city || "",
+          warehouseState: values.warehouse_state || "",
+          warehousePostalCode: values.warehouse_postal_code || "",
+          pickupSameAsWarehouse: form.elements.pickup_same_as_warehouse ? form.elements.pickup_same_as_warehouse.checked : true,
+          pickupLabel: values.pickup_label || "",
+          pickupContactName: values.pickup_contact_name || "",
+          pickupPhone: values.pickup_phone || "",
+          pickupLine1: values.pickup_line1 || "",
+          pickupLine2: values.pickup_line2 || "",
+          pickupCity: values.pickup_city || "",
+          pickupState: values.pickup_state || "",
+          pickupPostalCode: values.pickup_postal_code || "",
+          acceptedTerms: values.consent === "on",
+          next: values.next || ""
+        });
         const data = unwrap(result) || result;
         if (data && (data.access_token || result.csrf_token)) global.location.assign(result.redirect_to || "/");
         else showFormMessage(form, "Check your email to verify your new account.", false);
@@ -688,10 +729,219 @@
     checkout.open();
   }
 
+  const homepageDeliveryPIN = "weevcrafts_delivery_pin";
+  const validDeliveryPIN = pin => /^[1-9][0-9]{5}$/.test(pin);
+  const includedDeliveryCents = cents => Math.floor(cents / 2);
+
+  function readHomepageDeliveryPIN() {
+    try {
+      return global.sessionStorage.getItem(homepageDeliveryPIN) || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function bindHomepageDelivery() {
+    const form = document.querySelector("[data-home-delivery]");
+    if (!form) return;
+    const field = form.elements.namedItem("postal_code");
+    const status = form.querySelector("[data-home-delivery-status]");
+    const cards = () => document.querySelectorAll("#page [data-card-delivery-variant]");
+    if (!cards().length) return;
+    const jobs = new Map();
+    const observed = new WeakSet();
+    const queue = [];
+    let active = 0;
+    let pin = "";
+    let pauseUntil = 0;
+    let pauseTimer;
+    let session = new AbortController();
+    form.hidden = false;
+
+    function showPrice(price, result) {
+      const article = price.closest("[data-product]");
+      const amount = result?.included || 0;
+      const detail = article.querySelector("[data-card-delivery-detail]");
+      price.hidden = !amount;
+      price.textContent = amount ? checkoutMoney(Number(price.dataset.cardDeliveryPrice) + amount) : "";
+      article.querySelectorAll("[data-card-base-price], .price del, .price mark").forEach(element => {
+        element.hidden = !!amount;
+      });
+      detail.hidden = !amount;
+      detail.textContent = amount ? `Includes ${checkoutMoney(amount)} estimated delivery` : "";
+    }
+
+    function observeCards() {
+      for (const price of cards()) {
+        if (observed.has(price)) continue;
+        observed.add(price);
+        observer.observe(price.closest("[data-product]"));
+      }
+    }
+
+    const observer = new IntersectionObserver(entries => {
+      if (!pin) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const price = entry.target.querySelector("[data-card-delivery-variant]");
+        const key = price.dataset.cardDeliveryVariant;
+        observer.unobserve(entry.target);
+        const job = jobs.get(key);
+        if (job) {
+          job.prices.push(price);
+          if (job.finished) showPrice(price, job.result?.expires > Date.now() ? job.result : undefined);
+        } else {
+          const next = { slug: entry.target.dataset.product, key, prices: [price], finished: false };
+          jobs.set(key, next);
+          queue.push(next);
+        }
+      }
+      runQueue();
+    });
+
+    function runQueue() {
+      if (!pin || !queue.length) return;
+      if (Date.now() < pauseUntil) {
+        status.textContent = "More estimates will load shortly. Other items show their product price.";
+        if (!pauseTimer) {
+          pauseTimer = global.setTimeout(() => {
+            pauseTimer = undefined;
+            runQueue();
+          }, pauseUntil - Date.now());
+        }
+        return;
+      }
+      status.textContent = `Checking delivery to ${pin}…`;
+      while (active < 2 && queue.length) {
+        active++;
+        void quoteCard(queue.shift(), pin, session);
+      }
+    }
+
+    async function quoteCard(job, destination, controller) {
+      let result;
+      let retry = false;
+      try {
+        const query = new URLSearchParams({ postal_code: destination, variant_id: job.key, quantity: "1" });
+        const response = await fetch(`/api/v1/products/${encodeURIComponent(job.slug)}/delivery?${query}`, {
+          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After")) || 60;
+          pauseUntil = Date.now() + Math.max(1, seconds) * 1000;
+          queue.unshift(job);
+          retry = true;
+          return;
+        }
+        if (response.ok) {
+          const data = unwrap(await response.json());
+          const expires = Date.parse(data?.rate_expires_at);
+          if (data?.state === "available" && Number.isSafeInteger(data.rate_cents) &&
+              data.rate_cents > 0 && expires > Date.now()) {
+            result = { included: includedDeliveryCents(data.rate_cents), expires };
+          }
+        }
+      } catch (_) {
+        // The product price stays visible when an estimate cannot be obtained.
+      } finally {
+        active--;
+        if (!controller.signal.aborted && !retry) {
+          job.finished = true;
+          job.result = result;
+          job.prices.forEach(price => showPrice(price, result));
+          if (result) {
+            global.setTimeout(() => {
+              if (controller.signal.aborted) return;
+              job.result = undefined;
+              job.prices.forEach(price => showPrice(price));
+              status.textContent = "Some estimates expired. Select Estimate delivery to update prices.";
+            }, result.expires - Date.now());
+          }
+        }
+        if (queue.length) runQueue();
+        else if (!active && pin) {
+          const hasEstimate = Array.from(jobs.values()).some(job => job.result);
+          status.textContent = hasEstimate
+            ? `Estimates for ${pin} appear on eligible items.`
+            : `No estimate for ${pin} yet. Try another PIN or check delivery at checkout.`;
+        }
+      }
+    }
+
+    function resetEstimates() {
+      session.abort();
+      session = new AbortController();
+      jobs.clear();
+      queue.length = 0;
+      observer.disconnect();
+      for (const price of cards()) {
+        observed.delete(price);
+        showPrice(price);
+      }
+    }
+
+    function applyPIN(destination) {
+      resetEstimates();
+      pin = destination;
+      try {
+        global.sessionStorage.setItem(homepageDeliveryPIN, destination);
+      } catch (_) { /* The estimate still works when storage is blocked. */ }
+      status.textContent = `Scroll to an item to see its estimate for ${pin}.`;
+      observeCards();
+    }
+
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      if (validDeliveryPIN(field.value)) applyPIN(field.value);
+    });
+    field.addEventListener("input", () => {
+      if (!pin || field.value === pin) return;
+      pin = "";
+      resetEstimates();
+      try {
+        global.sessionStorage.removeItem(homepageDeliveryPIN);
+      } catch (_) { /* No persisted PIN to remove. */ }
+      status.textContent = "Select Estimate delivery to check the new PIN.";
+    });
+    document.addEventListener("htmx:afterSettle", () => {
+      if (pin) observeCards();
+    });
+
+    const saved = readHomepageDeliveryPIN();
+    if (validDeliveryPIN(saved)) {
+      field.value = saved;
+      applyPIN(saved);
+    }
+  }
+
   let quotedShippingPIN = "";
+
+  function showCheckoutDeliverySplit(quote) {
+    const included = quote?.delivery_state === "confirmed" && !quote.shipping_pending &&
+      document.querySelector("[data-checkout-live-rates]") ? includedDeliveryCents(quote.shipping_cents) : 0;
+    const subtotal = document.querySelector("[data-quote-subtotal]");
+    const subtotalLabel = document.querySelector("[data-quote-subtotal-label]");
+    const shipping = document.querySelector("[data-quote-shipping]");
+    const shippingLabel = document.querySelector("[data-quote-shipping-label]");
+    const detail = document.querySelector("[data-quote-delivery-split]");
+    if (!subtotal || !subtotalLabel || !shipping || !shippingLabel || !detail) return;
+    subtotalLabel.textContent = included ? "Items + half of delivery" : "Subtotal";
+    shippingLabel.textContent = included ? "Remaining delivery" : "Shipping";
+    detail.hidden = !included;
+    detail.textContent = included
+      ? `Total delivery is ${checkoutMoney(quote.shipping_cents)}. ${checkoutMoney(included)} is included in the items line above.`
+      : "";
+    if (subtotal.dataset.cents !== undefined) {
+      subtotal.textContent = checkoutMoney(Number(subtotal.dataset.cents) + included);
+    }
+    if (included) shipping.textContent = checkoutMoney(quote.shipping_cents - included);
+  }
 
   function resetCheckoutShipping() {
     quotedShippingPIN = "";
+    updateMakerDelivery();
+    showCheckoutDeliverySplit();
     document.querySelectorAll("[data-quote-shipping], [data-quote-total], [data-quote-cash]").forEach(element => {
       element.textContent = element.hasAttribute("data-quote-shipping") ? "Calculated with your PIN" : "—";
       delete element.dataset.cents;
@@ -700,7 +950,23 @@
     if (payLabel) payLabel.textContent = "Review total to pay";
   }
 
+  function updateMakerDelivery(shipments = []) {
+    const byVariant = new Map(shipments.map(shipment => [String(shipment.variant_id), shipment]));
+    document.querySelectorAll('.checkout-maker-group').forEach(group => {
+      const label = group.querySelector('[data-checkout-maker-delivery]');
+      const shipment = Array.from(group.querySelectorAll('[data-checkout-delivery-variant]'))
+        .map(line => byVariant.get(line.dataset.checkoutDeliveryVariant)).find(Boolean);
+      if (!label) return;
+      label.hidden = !shipment;
+      label.textContent = '';
+      if (!shipment) return;
+      const days = shipment.transit_days;
+      label.textContent = `Shipping ${checkoutMoney(shipment.shipping_cents)}${days > 0 ? ` · about ${days} ${days === 1 ? 'day' : 'days'} in transit` : ''}`;
+    });
+  }
+
   function updateCheckoutDelivery(quote) {
+    updateMakerDelivery(quote?.delivery_shipments);
     const feedback = document.querySelector("[data-checkout-delivery-feedback]");
     const detail = document.querySelector("[data-checkout-delivery-detail]");
     const days = quote?.delivery_transit_days;
@@ -756,7 +1022,7 @@
       const elements = document.querySelectorAll("[data-quote-" + field + "]");
       elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"]); element.dataset.cents = String(quote[field + "_cents"]); });
     }
-    document.querySelectorAll("[data-quote-shipping-label]").forEach(label => { label.textContent="Shipping"; });
+    showCheckoutDeliverySplit(quote);
     const payLabel = document.querySelector("[data-checkout-pay-label]");
     if (payLabel) payLabel.textContent = quote.cash_due_cents===0 ? "Confirm prepaid order" : "Pay " + checkoutMoney(quote.cash_due_cents);
     if (quote.shipping_pending) resetCheckoutShipping();
@@ -1015,6 +1281,9 @@
     const checkoutAddressForm = document.getElementById("checkout-address-form");
     if (checkoutAddressForm) {
       const liveRates = !!document.querySelector("[data-checkout-live-rates]");
+      const pinField = checkoutAddressForm.elements.namedItem("postal_code");
+      const shoppingPIN = readHomepageDeliveryPIN();
+      if (liveRates && !pinField.value && validDeliveryPIN(shoppingPIN)) pinField.value = shoppingPIN;
       const updateSummary = function () {
         const values = formData(checkoutAddressForm);
         if (liveRates && quotedShippingPIN && quotedShippingPIN !== (values.postal_code || "").trim()) {
@@ -1269,6 +1538,120 @@
       }
     }, true);
 
+    function initRegistrationStudio() {
+      const form = document.querySelector("form[data-register-form]");
+      if (!form || form.dataset.regStudioBound === "true") return;
+      form.dataset.regStudioBound = "true";
+      const roleRadios = Array.from(form.querySelectorAll('[name="account_role"]'));
+      const sellerPanel = form.querySelector("[data-seller-register-panel]");
+      const otpPanel = form.querySelector("[data-otp-panel]");
+      const otpSendBtn = form.querySelector("[data-otp-send]");
+      const otpVerifyBtn = form.querySelector("[data-otp-verify]");
+      const otpCodeInput = form.querySelector("[data-otp-code]");
+      const otpTokenInput = form.querySelector("[data-otp-token]");
+      const otpStatus = form.querySelector("[data-otp-status]");
+      const waCheckbox = form.querySelector("[data-whatsapp-same]");
+      const waWrap = form.querySelector("[data-whatsapp-wrap]");
+      const gstCheckbox = form.querySelector("[data-gst-registered]");
+      const gstFields = form.querySelector("[data-gst-fields]");
+      const pickupCheckbox = form.querySelector("[data-pickup-same]");
+      const pickupFields = form.querySelector("[data-pickup-fields]");
+      const confirmPw = form.querySelector('[name="confirm_password"]');
+
+      function syncVisibility() {
+        const isSeller = form.querySelector('[name="account_role"]:checked')?.value === "seller";
+        if (sellerPanel) {
+          sellerPanel.hidden = !isSeller;
+          sellerPanel.querySelectorAll('input,select').forEach(el => { el.disabled = !isSeller; });
+        }
+        if (otpPanel) otpPanel.hidden = !isSeller && !(otpTokenInput && otpTokenInput.value);
+        if (otpSendBtn) otpSendBtn.hidden = !isSeller && !(otpTokenInput && otpTokenInput.value);
+        if (confirmPw) confirmPw.required = isSeller;
+        if (waWrap && waCheckbox) {
+          waWrap.hidden = waCheckbox.checked;
+          waWrap.querySelectorAll('input').forEach(el => { el.disabled = waCheckbox.checked; el.required = !waCheckbox.checked; });
+        }
+        if (gstFields && gstCheckbox) {
+          const showGST = isSeller && gstCheckbox.checked;
+          gstFields.hidden = !showGST;
+          gstFields.querySelectorAll('input').forEach(el => { el.disabled = !showGST; el.required = showGST; });
+        }
+        if (pickupFields && pickupCheckbox) {
+          const showPU = isSeller && !pickupCheckbox.checked;
+          pickupFields.hidden = !showPU;
+          pickupFields.querySelectorAll('input,select').forEach(el => {
+            el.disabled = !showPU;
+            if (["pickup_line1", "pickup_city", "pickup_state", "pickup_postal_code"].includes(el.name)) el.required = showPU;
+          });
+        }
+      }
+      roleRadios.forEach(r => r.addEventListener("change", syncVisibility));
+      waCheckbox?.addEventListener("change", syncVisibility);
+      gstCheckbox?.addEventListener("change", syncVisibility);
+      pickupCheckbox?.addEventListener("change", syncVisibility);
+      syncVisibility();
+
+      let cooldownTimer = null;
+      otpSendBtn?.addEventListener("click", async event => {
+        event.preventDefault();
+        const phone = (form.elements.phone?.value || "").trim();
+        if (!phone) { otpStatus.textContent = "Enter your phone number first."; form.elements.phone?.focus(); return; }
+        otpSendBtn.disabled = true;
+        try {
+          const api = backend || await create();
+          if (!backend) { backend = api; global.weevcraftsBackend = api; }
+          const res = unwrap(await api.otpSend(phone, "register"));
+          otpStatus.textContent = res.dev_preview_code
+            ? "Code sent (local dev code: " + res.dev_preview_code + ")."
+            : "6-digit verification code sent to your mobile number.";
+          if (res.dev_preview_code && otpCodeInput && !otpCodeInput.value) otpCodeInput.value = res.dev_preview_code;
+          let remaining = Number(res.resend_in_seconds || 60);
+          clearInterval(cooldownTimer);
+          cooldownTimer = setInterval(() => {
+            remaining -= 1;
+            if (remaining <= 0) {
+              clearInterval(cooldownTimer);
+              otpSendBtn.disabled = false;
+              otpSendBtn.textContent = "Resend OTP";
+            } else {
+              otpSendBtn.textContent = "Resend (" + remaining + "s)";
+            }
+          }, 1000);
+          otpCodeInput?.focus();
+        } catch (err) {
+          otpSendBtn.disabled = false;
+          otpStatus.textContent = err.message || "Could not send OTP.";
+        }
+      });
+
+      otpVerifyBtn?.addEventListener("click", async event => {
+        event.preventDefault();
+        const phone = (form.elements.phone?.value || "").trim();
+        const code = (otpCodeInput?.value || "").trim();
+        if (!phone || code.length !== 6) {
+          otpStatus.textContent = "Enter the 6-digit OTP code sent to your phone.";
+          otpCodeInput?.focus();
+          return;
+        }
+        otpVerifyBtn.disabled = true;
+        try {
+          const api = backend || await create();
+          if (!backend) { backend = api; global.weevcraftsBackend = api; }
+          const res = unwrap(await api.otpVerify(phone, "register", code));
+          if (otpTokenInput) otpTokenInput.value = res.verification_token || "";
+          otpStatus.textContent = "Phone verified via OTP.";
+          otpStatus.classList.add("auth-otp-verified");
+          if (otpVerifyBtn.closest(".auth-otp-verify-row")) otpVerifyBtn.closest(".auth-otp-verify-row").hidden = true;
+          clearInterval(cooldownTimer);
+          if (otpSendBtn) { otpSendBtn.textContent = "Verified"; otpSendBtn.disabled = true; }
+        } catch (err) {
+          otpVerifyBtn.disabled = false;
+          otpStatus.textContent = err.message || "Incorrect or expired OTP code.";
+        }
+      });
+    }
+    initRegistrationStudio();
+
     document.addEventListener("submit", function (event) {
       const form = event.target.closest("form[data-backend-auth]");
       if (form?.dataset.backendAuth) { event.preventDefault(); event.stopImmediatePropagation(); submitAuth(form); return; }
@@ -1396,6 +1779,7 @@
       });
     }
     bindActions();
+    bindHomepageDelivery();
     reconcileWishlistHearts();
     document.addEventListener('htmx:afterSettle', reconcileWishlistHearts);
     document.addEventListener('htmx:historyRestore', reconcileWishlistHearts);

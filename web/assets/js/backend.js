@@ -141,11 +141,66 @@
       return result;
     }
 
-    async signUp(input) {
-      if (global.WeevCraftsFirebase && !input.nativeOnly) return global.WeevCraftsFirebase.signUp(this, input, () => this.signUp(Object.assign({},input,{nativeOnly:true})));
-      const result = await this.call(ROOT + "/auth/register", {
-        method: "POST", body: { email: input.email, password: input.password, display_name: input.displayName || "", username: input.username || "", phone: input.phone || "", accepted_terms: input.acceptedTerms === true, next: input.next || "" }
+    async otpSend(phone, purpose) {
+      return this.call(ROOT + "/auth/otp/send", {
+        method: "POST",
+        authenticated: true,
+        body: { phone: phone || "", purpose: purpose || "register" }
       });
+    }
+
+    async otpVerify(phone, purpose, code) {
+      return this.call(ROOT + "/auth/otp/verify", {
+        method: "POST",
+        authenticated: true,
+        body: { phone: phone || "", purpose: purpose || "register", code: code || "" }
+      });
+    }
+
+    async signUp(input) {
+      const accountRole = input.accountRole === "seller" ? "seller" : "customer";
+      if (global.WeevCraftsFirebase && !input.nativeOnly && accountRole === "customer" && !input.otpVerificationToken) {
+        return global.WeevCraftsFirebase.signUp(this, input, () => this.signUp(Object.assign({}, input, { nativeOnly: true })));
+      }
+      const payload = {
+        email: input.email,
+        password: input.password,
+        display_name: input.displayName || "",
+        username: input.username || "",
+        phone: input.phone || "",
+        accepted_terms: input.acceptedTerms === true,
+        next: input.next || ""
+      };
+      if (accountRole === "seller") payload.account_role = "seller";
+      if (input.confirmPassword) payload.confirm_password = input.confirmPassword;
+      if (input.whatsappSameAsPhone !== undefined) payload.whatsapp_same_as_phone = input.whatsappSameAsPhone === true;
+      if (input.whatsappPhone) payload.whatsapp_phone = input.whatsappPhone;
+      if (input.otpVerificationToken) payload.otp_verification_token = input.otpVerificationToken;
+      if (accountRole === "seller") {
+        payload.store_name = input.storeName || "";
+        payload.seller_type = input.sellerType || "individual";
+        payload.business_registered = input.businessRegistered === true;
+        payload.gst_registered = input.gstRegistered === true;
+        payload.legal_name = input.legalName || "";
+        payload.gstin = input.gstin || "";
+        payload.warehouse_line1 = input.warehouseLine1 || "";
+        payload.warehouse_line2 = input.warehouseLine2 || "";
+        payload.warehouse_city = input.warehouseCity || "";
+        payload.warehouse_state = input.warehouseState || "";
+        payload.warehouse_postal_code = input.warehousePostalCode || "";
+        payload.pickup_same_as_warehouse = input.pickupSameAsWarehouse !== false;
+        if (!payload.pickup_same_as_warehouse) {
+          payload.pickup_label = input.pickupLabel || "";
+          payload.pickup_contact_name = input.pickupContactName || "";
+          payload.pickup_phone = input.pickupPhone || "";
+          payload.pickup_line1 = input.pickupLine1 || "";
+          payload.pickup_line2 = input.pickupLine2 || "";
+          payload.pickup_city = input.pickupCity || "";
+          payload.pickup_state = input.pickupState || "";
+          payload.pickup_postal_code = input.pickupPostalCode || "";
+        }
+      }
+      const result = await this.call(ROOT + "/auth/register", { method: "POST", body: payload });
       this.csrf = result.csrf_token || "";
       return result;
     }

@@ -21,17 +21,21 @@ import (
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
 	"github.com/wecratfs/commerce/internal/ports"
+	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 )
 
 type Handler struct {
 	catalog         *applicationcatalog.Service
 	search          *applicationcatalog.SearchService
 	auth            *applicationauth.Service
+	phoneOTP        *applicationauth.PhoneOTPService
 	sessions        *applicationauth.SessionService
 	cart            *applicationcommerce.CartService
 	orders          *applicationcommerce.OrderService
 	privacy         *applicationprivacy.Service
 	media           *applicationcommerce.MediaService
+	commerceCatalog *applicationcommerce.CatalogService
+	sellerStudio    ports.SellerStudioStore
 	payment         *applicationpayment.OrderService
 	checkoutPayment *applicationpayment.CheckoutVerificationService
 	noPaymentDemo   bool
@@ -89,6 +93,16 @@ func NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService *applica
 
 func (h *Handler) WithCheckoutPaymentVerification(service *applicationpayment.CheckoutVerificationService) *Handler {
 	h.checkoutPayment = service
+	return h
+}
+
+func (h *Handler) WithSellerStudio(store ports.SellerStudioStore) *Handler {
+	h.sellerStudio = store
+	return h
+}
+
+func (h *Handler) WithSellerCatalog(service *applicationcommerce.CatalogService) *Handler {
+	h.commerceCatalog = service
 	return h
 }
 
@@ -162,18 +176,89 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Username      string `json:"username"`
-		Email         string `json:"email"`
-		DisplayName   string `json:"display_name"`
-		Phone         string `json:"phone"`
-		Password      string `json:"password"`
-		AcceptedTerms bool   `json:"accepted_terms"`
-		Next          string `json:"next"`
+		AccountRole           string `json:"account_role"`
+		Username              string `json:"username"`
+		Email                 string `json:"email"`
+		DisplayName           string `json:"display_name"`
+		Phone                 string `json:"phone"`
+		WhatsAppSameAsPhone   *bool  `json:"whatsapp_same_as_phone"`
+		WhatsAppPhone         string `json:"whatsapp_phone"`
+		Password              string `json:"password"`
+		ConfirmPassword       string `json:"confirm_password"`
+		AcceptedTerms         bool   `json:"accepted_terms"`
+		Next                  string `json:"next"`
+		OTPVerificationToken  string `json:"otp_verification_token"`
+		StoreName             string `json:"store_name"`
+		SellerType            string `json:"seller_type"`
+		BusinessRegistered    bool   `json:"business_registered"`
+		GSTRegistered         bool   `json:"gst_registered"`
+		LegalName             string `json:"legal_name"`
+		GSTIN                 string `json:"gstin"`
+		WarehouseLabel        string `json:"warehouse_label"`
+		WarehouseLine1        string `json:"warehouse_line1"`
+		WarehouseLine2        string `json:"warehouse_line2"`
+		WarehouseCity         string `json:"warehouse_city"`
+		WarehouseState        string `json:"warehouse_state"`
+		WarehousePostalCode   string `json:"warehouse_postal_code"`
+		PickupSameAsWarehouse *bool  `json:"pickup_same_as_warehouse"`
+		PickupLabel           string `json:"pickup_label"`
+		PickupContactName     string `json:"pickup_contact_name"`
+		PickupPhone           string `json:"pickup_phone"`
+		PickupLine1           string `json:"pickup_line1"`
+		PickupLine2           string `json:"pickup_line2"`
+		PickupCity            string `json:"pickup_city"`
+		PickupState           string `json:"pickup_state"`
+		PickupPostalCode      string `json:"pickup_postal_code"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	user, err := h.auth.Register(r.Context(), applicationauth.RegisterInput{Username: input.Username, Email: input.Email, DisplayName: input.DisplayName, Phone: input.Phone, Password: input.Password, AcceptedTerms: input.AcceptedTerms})
+	waSame := true
+	if input.WhatsAppSameAsPhone != nil {
+		waSame = *input.WhatsAppSameAsPhone
+	}
+	pickupSame := true
+	if input.PickupSameAsWarehouse != nil {
+		pickupSame = *input.PickupSameAsWarehouse
+	}
+	user, err := h.auth.RegisterAccount(r.Context(), applicationauth.RegisterAccountInput{
+		AccountRole:          input.AccountRole,
+		Username:             input.Username,
+		Email:                input.Email,
+		DisplayName:          input.DisplayName,
+		Phone:                input.Phone,
+		WhatsAppSameAsPhone:  waSame,
+		WhatsAppPhone:        input.WhatsAppPhone,
+		Password:             input.Password,
+		ConfirmPassword:      input.ConfirmPassword,
+		AcceptedTerms:        input.AcceptedTerms,
+		OTPVerificationToken: input.OTPVerificationToken,
+		StoreName:            input.StoreName,
+		SellerType:           input.SellerType,
+		BusinessRegistered:   input.BusinessRegistered,
+		GSTRegistered:        input.GSTRegistered,
+		LegalName:            input.LegalName,
+		GSTIN:                input.GSTIN,
+		WarehouseAddress: applicationauth.SellerAddressInput{
+			Label:      input.WarehouseLabel,
+			Line1:      input.WarehouseLine1,
+			Line2:      input.WarehouseLine2,
+			City:       input.WarehouseCity,
+			State:      input.WarehouseState,
+			PostalCode: input.WarehousePostalCode,
+		},
+		PickupSameAsWarehouse: pickupSame,
+		PickupAddress: applicationauth.SellerAddressInput{
+			Label:       input.PickupLabel,
+			ContactName: input.PickupContactName,
+			Phone:       input.PickupPhone,
+			Line1:       input.PickupLine1,
+			Line2:       input.PickupLine2,
+			City:        input.PickupCity,
+			State:       input.PickupState,
+			PostalCode:  input.PickupPostalCode,
+		},
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, ports.ErrUsernameTaken):
@@ -182,6 +267,16 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "EMAIL_TAKEN", "An account with that email already exists.")
 		case errors.Is(err, applicationauth.ErrInvalidUsername):
 			writeError(w, http.StatusUnprocessableEntity, "USERNAME_INVALID", applicationauth.ErrInvalidUsername.Error()+".")
+		case errors.Is(err, applicationauth.ErrPasswordMismatch):
+			writeError(w, http.StatusUnprocessableEntity, "PASSWORD_MISMATCH", "Password and confirm password must match.")
+		case errors.Is(err, ports.ErrOTPRequired):
+			writeError(w, http.StatusUnprocessableEntity, "OTP_REQUIRED", "Verify your phone number via OTP before creating a seller account.")
+		case errors.Is(err, applicationauth.ErrInvalidGSTIN):
+			writeError(w, http.StatusUnprocessableEntity, "GSTIN_INVALID", applicationauth.ErrInvalidGSTIN.Error()+".")
+		case errors.Is(err, applicationauth.ErrInvalidPostalCode):
+			writeError(w, http.StatusUnprocessableEntity, "POSTAL_CODE_INVALID", applicationauth.ErrInvalidPostalCode.Error()+".")
+		case errors.Is(err, applicationauth.ErrInvalidSellerData):
+			writeError(w, http.StatusUnprocessableEntity, "SELLER_DETAILS_INVALID", "Complete your studio name and valid warehouse/pickup address details.")
 		default:
 			writeError(w, http.StatusUnprocessableEntity, "REGISTRATION_INVALID", "Registration details and required privacy notice agreement are invalid.")
 		}
@@ -193,7 +288,9 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.setSessionCookie(w, session)
-	h.mergeGuestCart(r.Context(), w, r, user.ID)
+	if len(user.Roles) == 1 && user.Roles[0] == domainidentity.RoleCustomer {
+		h.mergeGuestCart(r.Context(), w, r, user.ID)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": user, "csrf_token": session.CSRFToken, "redirect_to": applicationauth.RedirectDestination(user.Roles, input.Next)})
 }
 

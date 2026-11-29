@@ -11,7 +11,7 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
-func TestSellerPublishesAfterFirstListingIsApproved(t *testing.T) {
+func TestEachNewSellerProductRequiresApproval(t *testing.T) {
 	pool := openIntegrationPool(t)
 	f := newCommerceFixture(t, pool, 2, 2)
 	ctx := t.Context()
@@ -35,24 +35,31 @@ func TestSellerPublishesAfterFirstListingIsApproved(t *testing.T) {
 	if err := repo.SubmitProduct(ctx, f.ownerID, f.productID); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SubmitProduct(ctx, f.ownerID, next.ID); !errors.Is(err, ports.ErrFirstListingInReview) {
-		t.Fatalf("second draft submitted while first under review: %v", err)
-	}
 	if err := repo.ApproveProduct(ctx, f.userIDs[0], f.productID, true, "Ordinary admin"); !errors.Is(err, ports.ErrForbidden) {
 		t.Fatalf("ordinary admin approved first listing: %v", err)
 	}
 	if err := repo.ApproveProduct(ctx, f.userIDs[1], f.productID, true, "First listing reviewed"); err != nil {
 		t.Fatal(err)
 	}
+	if err := repo.SubmitProduct(ctx, f.ownerID, next.ID); err != nil {
+		t.Fatalf("a separate product should be able to enter review: %v", err)
+	}
 	if err := repo.ArchiveSellerProduct(ctx, f.ownerID, f.productID, "Discontinued listing"); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.SubmitProduct(ctx, f.ownerID, next.ID); err != nil {
+	got, err := repo.GetSellerProduct(ctx, f.ownerID, next.ID)
+	if err != nil || got.Status != "pending_review" {
+		t.Fatalf("second listing skipped review: %+v, %v", got, err)
+	}
+	if err := repo.ApproveProduct(ctx, f.userIDs[1], next.ID, true, "Second listing reviewed"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := repo.GetSellerProduct(ctx, f.ownerID, next.ID)
-	if err != nil || got.Status != "approved" {
-		t.Fatalf("second listing: %+v, %v", got, err)
+	if err := repo.RestoreSellerProduct(ctx, f.ownerID, f.productID, "Resume selling"); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := repo.GetSellerProduct(ctx, f.ownerID, f.productID)
+	if err != nil || restored.Status != "approved" {
+		t.Fatalf("already approved listing did not come back live: %+v, %v", restored, err)
 	}
 }
 

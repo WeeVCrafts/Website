@@ -48,14 +48,18 @@ type backedUpObject struct {
 }
 
 func requiredObjectQuery(ctx context.Context, tx pgx.Tx) (string, error) {
-	var prepared bool
-	err := tx.QueryRow(ctx, `SELECT to_regclass('product_image_derivatives') IS NOT NULL`).Scan(&prepared)
+	var derivatives, packingVideos bool
+	err := tx.QueryRow(ctx, `SELECT to_regclass('product_image_derivatives') IS NOT NULL,
+		to_regclass('marketplace_packing_videos') IS NOT NULL`).Scan(&derivatives, &packingVideos)
 	if err != nil {
 		return "", err
 	}
 	query := requiredObjects
-	if prepared {
+	if derivatives {
 		query += " UNION SELECT d.object_key FROM product_image_derivatives d JOIN product_media pm ON pm.id=d.media_id WHERE pm.status='ready'"
+	}
+	if packingVideos {
+		query += " UNION SELECT object_key FROM marketplace_packing_videos"
 	}
 	return query, nil
 }
@@ -71,7 +75,8 @@ func checkReferenceInventory(ctx context.Context, tx pgx.Tx) error {
 		"product_media.object_key": true, "product_image_derivatives.object_key": true, "categories.image_object_key": true,
 		"storefront_media.object_key": true, "marketplace_claim_evidence.object_key": true,
 		"support_attachments.object_key": true, "user_avatars.object_key": true,
-		"avatar_cleanup.object_key": true, "seller_documents.object_key": true,
+		"marketplace_packing_videos.object_key": true,
+		"avatar_cleanup.object_key":             true, "seller_documents.object_key": true,
 		"data_export_requests.object_key": true, "seller_payout_payee_versions.evidence_key": true,
 		"seller_settlements.transfer_evidence_key": true,
 	}

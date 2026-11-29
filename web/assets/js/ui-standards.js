@@ -444,7 +444,7 @@
   const customerFormPath = path => /^\/account\/(profile|addresses(?:\/delete)?|notifications|reviews)$/.test(path) || /^\/support\/(create|customer-reply)$/.test(path) || /^\/privacy\/(consent|requests)$/.test(path) || /^\/orders\/[^/]+\/(cancel|return|refund)$/.test(path);
   // Protect long edits in memory. Do not persist account/product form values locally.
   const dirtyForms = new Set();
-  const dirtySelector = '[data-product-builder], [data-store-profile], .admin-product-editor-form, .role-user-edit-form, [data-storefront-dirty], [data-customer-retain], [data-fulfillment-setup-action]';
+  const dirtySelector = '[data-product-builder], [data-store-profile], .admin-product-editor-form, .role-user-edit-form, [data-storefront-dirty], [data-customer-retain], [data-fulfillment-setup-action], [data-seller-preferences-form]';
   function dirtyForm() {
     for (const form of dirtyForms) {
       if (!form.isConnected) { dirtyForms.delete(form); continue; }
@@ -551,11 +551,13 @@
     const buttons=Array.from(form.querySelectorAll('button[type="submit"],input[type="submit"]')).filter(button=>!button.disabled);
     const oldError=form.querySelector('.ui-form-error'); oldError?.remove();
     form.dataset.saving="true"; form.setAttribute('aria-busy','true'); buttons.forEach(button=>{button.disabled=true;busy(button,true);});
-    const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),form.hasAttribute('data-shiprocket-form')?100000:30000);
+    const controller=new AbortController();
+    const timeout = form.hasAttribute('data-packing-video-upload') ? 120000 : form.hasAttribute('data-shiprocket-form') ? 100000 : 30000;
+    const timer=setTimeout(()=>controller.abort(),timeout);
     let productInvalidField = null;
     try {
       const response=await fetch(action.href,{method:'POST',credentials:'same-origin',headers:{'X-UI-Form':'true'},body:(customerForm && form.enctype!=='multipart/form-data') || form.hasAttribute('data-shiprocket-form') ? new URLSearchParams(payload) : payload,signal:controller.signal});
-      if ((customerForm || form.classList.contains('marketplace-form') || form.hasAttribute('data-store-profile') || form.closest('[data-form-dialog]')) && response.redirected && new URL(response.url).pathname === '/login') {
+      if ((customerForm || form.classList.contains('marketplace-form') || form.hasAttribute('data-store-profile') || form.hasAttribute('data-seller-preferences-form') || form.closest('[data-form-dialog]')) && response.redirected && new URL(response.url).pathname === '/login') {
         const error = new Error('Your session ended. Your entries are still here. Copy your changes before signing in again.');
         error.customerSession = true; throw error;
       }

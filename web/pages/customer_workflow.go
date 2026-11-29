@@ -27,8 +27,8 @@ func checkoutMakersLabel(items []viewmodels.CartItem) string {
 }
 
 type checkoutMakerGroup struct {
-	Name  string
-	Items []viewmodels.CartItem
+	Name, Location, Delivery string
+	Items                    []viewmodels.CartItem
 }
 
 func checkoutSellerCount(items []viewmodels.CartItem) int {
@@ -48,7 +48,10 @@ func checkoutMakerGroups(items []viewmodels.CartItem) []checkoutMakerGroup {
 			if name == "" {
 				name = "Maker"
 			}
-			groups = append(groups, checkoutMakerGroup{Name: name})
+			groups = append(groups, checkoutMakerGroup{Name: name, Location: item.Product.Location, Delivery: item.Delivery})
+		}
+		if groups[i].Delivery != item.Delivery {
+			groups[i].Delivery = "Delivery confirmed at checkout"
 		}
 		groups[i].Items = append(groups[i].Items, item)
 	}

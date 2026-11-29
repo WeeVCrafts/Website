@@ -112,7 +112,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		var setupValues url.Values
-		if number != "" && (r.Method == "GET" || r.Method == "HEAD") && r.URL.Query().Get("invoice") == "" && r.URL.Query().Get("packing_slip") == "" && r.URL.Query().Get("evidence") == "" {
+		if number != "" && (r.Method == "GET" || r.Method == "HEAD") && r.URL.Query().Get("invoice") == "" && r.URL.Query().Get("packing_slip") == "" && r.URL.Query().Get("evidence") == "" && r.URL.Query().Get("packing_video") == "" {
 			tab := r.URL.Query().Get("tab")
 			if tab == "" {
 				tab = "packages"
@@ -194,7 +194,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 					}
 				}
 			}
-			for _, action := range []string{"cancel", "reject", "ready", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement"} {
+			for _, action := range []string{"cancel", "reject", "ready", "quick_pack", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement"} {
 				if c.Action == action && f.Get("confirmed") != "yes" {
 					http.Error(w, "Confirm the action before submitting", 422)
 					return
@@ -214,6 +214,22 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 						return
 					}
 					e = h.uploadClaimEvidence(r.Context(), session.UserID, c.CaseID, r.MultipartForm.File["evidence"][0])
+				case "upload_packing_video":
+					if r.MultipartForm == nil || len(r.MultipartForm.File["packing_video"]) != 1 {
+						http.Error(w, "Choose one packing video", 422)
+						return
+					}
+					orderView := view
+					if orderView.OrderID == 0 && c.Number != "" {
+						orderView, e = h.Repository.ViewPage(r.Context(), session.UserID, c.Number, 0, 0, "")
+					}
+					sellerID := c.SellerID
+					if sellerID == 0 && len(orderView.Sellers) == 1 {
+						sellerID = orderView.Sellers[0].SellerID
+					}
+					if e == nil {
+						e = h.uploadPackingVideo(r.Context(), session.UserID, orderView.OrderID, sellerID, c.PackageID, r.MultipartForm.File["packing_video"][0])
+					}
 				case "check_checkout_health":
 					if view.Role != "super_admin" || h.RequestCheckoutCheck == nil {
 						http.Error(w, "Forbidden", http.StatusForbidden)
@@ -298,10 +314,21 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				}
 				r.URL.RawQuery = setupPostContext(f).Encode()
 			} else if e != nil {
+				if c.Action == "customer_ndr_reattempt" && errors.Is(e, ports.ErrShippingInput) {
+					http.Error(w, "Choose a future date other than Sunday and enter at least four characters of delivery instructions.", http.StatusUnprocessableEntity)
+					return
+				}
+				if c.Action == "upload_packing_video" && errors.Is(e, ports.ErrInvalidState) {
+					http.Error(w, "Choose an MP4, MOV or WebM file up to 200 MB and check that the package is still available.", http.StatusUnprocessableEntity)
+					return
+				}
 				marketplaceHTTPError(w, e)
 				return
 			} else {
 				target := root + "?saved=1"
+				if c.Action == "retry_job" {
+					target += "&tab=operations&saved_action=retry_job"
+				}
 				if isMarketplaceSetupAction(c.Action) {
 					q := setupPostContext(f)
 					if f.Get("intent") == "continue" && (c.Action == "save_invoice_profile" || c.Action == "save_shipping_profile" || c.Action == "save_setup_parcel" || c.Action == "save_setup_tax") {
@@ -326,7 +353,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				if c.Number != "" {
 					target += "&order=" + url.QueryEscape(c.Number)
 					if f.Get("workspace_tab") != "" {
-						target = canonicalCommerceURL(view.Role, c.Number, f.Get("workspace_tab")) + "&saved=1"
+						target = canonicalCommerceURL(view.Role, c.Number, f.Get("workspace_tab")) + "&saved=1&saved_action=" + url.QueryEscape(c.Action)
 						if c.Action == "assign_case" || c.Action == "resolve_case" {
 							target += "&case_id=" + fmt.Sprint(c.CaseID)
 						}
@@ -346,6 +373,10 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 		}
 		if evidence, _ := strconv.ParseInt(r.URL.Query().Get("evidence"), 10, 64); evidence > 0 {
 			h.serveClaimEvidence(w, r, session.UserID, evidence)
+			return
+		}
+		if packingVideo, _ := strconv.ParseInt(r.URL.Query().Get("packing_video"), 10, 64); packingVideo > 0 {
+			h.servePackingVideo(w, r, session.UserID, packingVideo)
 			return
 		}
 		if slip := r.URL.Query().Get("packing_slip"); slip != "" {
@@ -415,8 +446,18 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 		}
 		p := viewmodels.MarketplacePage{MarketplaceView: view, Root: root, Back: back, ActionPath: root + "/action", CSRFToken: session.CSRFToken, Key: hex.EncodeToString(keyBytes), ShippingConfigured: h.ShippingConfigured, BookingsEnabled: h.BookingsEnabled}
 		p.CheckoutEnabled = h.CheckoutEnabled
+		_, p.PackingVideoUploads = h.Storage.(ports.ObjectStorageWriter)
 		p.Tab = "operations"
-		if view.Role == "super_admin" && number == "" && r.URL.Query().Get("tab") != "operations" {
+		if view.Role == "super_admin" && number == "" && r.URL.Query().Get("tab") == "analytics" {
+			p.Tab = "analytics"
+			analytics, err := h.Repository.LoadFulfillmentAnalytics(r.Context())
+			if err != nil {
+				p.AnalyticsUnavailable = true
+			} else {
+				p.Analytics = &analytics
+			}
+		}
+		if view.Role == "super_admin" && number == "" && r.URL.Query().Get("tab") != "operations" && p.Tab != "analytics" {
 			p.Tab = "setup"
 			p.SetupContext = setupContext(r.URL.Query())
 			p.SetupValues = setupValues
@@ -431,7 +472,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if view.Role == "super_admin" && number == "" {
+		if p.Tab == "setup" {
 			before, _ := strconv.ParseInt(r.URL.Query().Get("setup_before"), 10, 64)
 			p.Readiness, p.NextSetupID, e = h.Repository.ShippingReadinessFiltered(r.Context(), session.UserID, before, func() int64 {
 				if p.Setup != nil {
@@ -445,7 +486,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			}
 		}
 		if r.URL.Query().Get("saved") == "1" {
-			p.Notice = "Request saved. Payment and carrier operations update after provider confirmation."
+			p.Notice = fulfillmentActionNotice(r.URL.Query().Get("saved_action"), "Request saved. Payment and carrier operations update after provider confirmation.")
 			if p.Tab == "setup" {
 				switch r.URL.Query().Get("saved_action") {
 				case "save_invoice_profile":
@@ -1252,4 +1293,19 @@ func marketplacePackingSlipPDF(number string, p ports.MarketplacePackage) ([]byt
 	var b bytes.Buffer
 	err = pdf.Output(&b)
 	return b.Bytes(), err
+}
+
+func fulfillmentActionNotice(action, fallback string) string {
+	switch action {
+	case "quick_pack":
+		return "Package saved. The order is ready to ship."
+	case "customer_ndr_reattempt":
+		return "Redelivery requested. Check Packages for courier confirmation."
+	case "upload_packing_video":
+		return "Packing video uploaded. It’s available under Documents."
+	case "retry_job":
+		return "Operation queued to run now."
+	default:
+		return fallback
+	}
 }

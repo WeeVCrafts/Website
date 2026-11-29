@@ -28,6 +28,12 @@ type MediaLifecycleRepository interface {
 	ListExpiredMedia(ctx context.Context, olderThan time.Time, limit int) ([]domaincommerce.MediaRecord, error)
 }
 
+// MediaOrderingRepository is additive to MediaLifecycleRepository for gallery sorting and cover selection.
+type MediaOrderingRepository interface {
+	ReorderProductMedia(ctx context.Context, sellerOwnerID, productID int64, mediaIDs []int64) error
+	SetPrimaryProductMedia(ctx context.Context, sellerOwnerID, productID, mediaID int64) (domaincommerce.MediaRecord, error)
+}
+
 type MediaServicePort interface {
 	PrepareUpload(ctx context.Context, sellerOwnerID, productID int64, contentType string, byteSize int64) (domaincommerce.MediaUpload, error)
 }

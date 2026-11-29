@@ -60,6 +60,8 @@ func pageIsIndexable(p viewmodels.CustomerPage) bool {
 		return !p.StorefrontPage.Hidden
 	}
 	switch {
+	case p.Route == "/returns-replacements-authenticity":
+		return true
 	case p.Route == "/", p.Route == "/categories", p.Route == "/brands", p.Route == "/products", p.Route == "/makers", p.Route == "/our-story", p.Route == "/about", p.Route == "/contact", p.Route == "/shipping", p.Route == "/faq", p.Route == "/sustainability", p.Route == "/privacy", p.Route == "/terms", p.Route == "/size-guide", p.Route == "/press", p.Route == "/careers":
 		return true
 	case strings.HasPrefix(p.Route, "/products/"), strings.HasPrefix(p.Route, "/categories/"), strings.HasPrefix(p.Route, "/brands/"), strings.HasPrefix(p.Route, "/makers/"):

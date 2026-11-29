@@ -22,6 +22,9 @@ import (
 func commerceOrderPath(path string) (prefix, number string, ok bool) {
 	for _, base := range []string{"/super-admin", "/seller-admin", "/admin", ""} {
 		if n, found := strings.CutPrefix(path, base+"/orders/"); found && n != "" && len(n) <= 120 && !strings.Contains(n, "/") {
+			if n == "fulfill" || n == "shiprocket" || n == "decision" || n == "invoice" {
+				return "", "", false
+			}
 			return base, n, true
 		}
 	}
@@ -113,6 +116,7 @@ func (h *MarketplaceHandler) serveCommerceSurface(w http.ResponseWriter, r *http
 			return false
 		}
 		p.Summary = &summary
+		_, p.PackingVideoUploads = h.Storage.(ports.ObjectStorageWriter)
 		p.Status = summary.Status
 		p.Payment = summary.Financial.DisplayStatus
 		p.Focus = r.URL.Query().Get("focus")
@@ -149,7 +153,7 @@ func (h *MarketplaceHandler) serveCommerceSurface(w http.ResponseWriter, r *http
 			p.Refunds = nil
 		}
 		if r.URL.Query().Get("saved") == "1" {
-			p.Notice = "Request saved. Payment and delivery outcomes update after confirmation."
+			p.Notice = fulfillmentActionNotice(r.URL.Query().Get("saved_action"), "Request saved. Payment and delivery outcomes update after confirmation.")
 		}
 		body = components.CommerceOrderWorkspace(p)
 	} else {

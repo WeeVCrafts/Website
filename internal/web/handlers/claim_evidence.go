@@ -15,11 +15,34 @@ import (
 )
 
 func (h *MarketplaceHandler) uploadClaimEvidence(ctx context.Context, actor, claim int64, header *multipart.FileHeader) error {
+	return h.uploadPrivateMedia(ctx, header, true, "private/claim-evidence/", func() error {
+		return h.Repository.AuthorizeClaimEvidence(ctx, actor, claim, true)
+	}, func(key, name, kind string, size int64) error {
+		return h.Repository.SaveClaimEvidence(ctx, actor, claim, key, name, kind, size)
+	})
+}
+
+func (h *MarketplaceHandler) uploadPackingVideo(ctx context.Context, actor, orderID, sellerID, packageID int64, header *multipart.FileHeader) error {
+	return h.uploadPrivateMedia(ctx, header, false, "private/packing-videos/", func() error {
+		return h.Repository.AuthorizePackingVideo(ctx, actor, orderID, sellerID, true)
+	}, func(key, name, kind string, size int64) error {
+		return h.Repository.SavePackingVideo(ctx, actor, orderID, sellerID, packageID, key, name, kind, size)
+	})
+}
+
+func (h *MarketplaceHandler) uploadPrivateMedia(
+	ctx context.Context,
+	header *multipart.FileHeader,
+	allowImages bool,
+	keyPrefix string,
+	authorize func() error,
+	persist func(key, name, kind string, size int64) error,
+) error {
 	writer, ok := h.Storage.(ports.ObjectStorageWriter)
 	if !ok || header == nil || header.Size <= 0 || header.Size > 200<<20 {
 		return ports.ErrInvalidState
 	}
-	if err := h.Repository.AuthorizeClaimEvidence(ctx, actor, claim, true); err != nil {
+	if err := authorize(); err != nil {
 		return err
 	}
 	file, err := header.Open()
@@ -29,6 +52,33 @@ func (h *MarketplaceHandler) uploadClaimEvidence(ctx context.Context, actor, cla
 	defer file.Close()
 	reader := bufio.NewReaderSize(file, 4096)
 	sample, _ := reader.Peek(int(min(header.Size, 4096)))
+	kind := detectUploadedMediaKind(sample)
+	allowedVideo := kind == "video/mp4" || kind == "video/quicktime" || kind == "video/webm"
+	allowedImage := allowImages && (kind == "image/jpeg" || kind == "image/png" || kind == "image/webp")
+	if !allowedVideo && !allowedImage {
+		return ports.ErrInvalidState
+	}
+	if strings.HasPrefix(kind, "image/") && header.Size > 10<<20 {
+		return ports.ErrInvalidState
+	}
+	var nonce [24]byte
+	if _, err = rand.Read(nonce[:]); err != nil {
+		return err
+	}
+	key := keyPrefix + hex.EncodeToString(nonce[:])
+	if err = writer.PutObject(ctx, key, kind, header.Size, io.LimitReader(reader, header.Size)); err != nil {
+		return err
+	}
+	err = persist(key, filepath.Base(header.Filename), kind, header.Size)
+	if err != nil {
+		if cleaner, ok := h.Storage.(ports.ObjectStorageReader); ok {
+			_ = cleaner.DeleteObject(ctx, key)
+		}
+	}
+	return err
+}
+
+func detectUploadedMediaKind(sample []byte) string {
 	kind := http.DetectContentType(sample)
 	if len(sample) >= 12 && string(sample[4:8]) == "ftyp" {
 		kind = "video/mp4"
@@ -42,43 +92,32 @@ func (h *MarketplaceHandler) uploadClaimEvidence(ctx context.Context, actor, cla
 	if len(sample) >= 12 && string(sample[:4]) == "RIFF" && string(sample[8:12]) == "WEBP" {
 		kind = "image/webp"
 	}
-	if kind != "video/mp4" && kind != "video/quicktime" && kind != "video/webm" && kind != "image/jpeg" && kind != "image/png" && kind != "image/webp" {
-		return ports.ErrInvalidState
-	}
-	if strings.HasPrefix(kind, "image/") && header.Size > 10<<20 {
-		return ports.ErrInvalidState
-	}
-	var nonce [24]byte
-	if _, err = rand.Read(nonce[:]); err != nil {
-		return err
-	}
-	key := "private/claim-evidence/" + hex.EncodeToString(nonce[:])
-	if err = writer.PutObject(ctx, key, kind, header.Size, io.LimitReader(reader, header.Size)); err != nil {
-		return err
-	}
-	err = h.Repository.SaveClaimEvidence(ctx, actor, claim, key, filepath.Base(header.Filename), kind, header.Size)
-	if err != nil {
-		if cleaner, ok := h.Storage.(ports.ObjectStorageReader); ok {
-			_ = cleaner.DeleteObject(ctx, key)
-		}
-	}
-	return err
+	return kind
 }
 
 func (h *MarketplaceHandler) serveClaimEvidence(w http.ResponseWriter, r *http.Request, actor, id int64) {
 	key, name, kind, err := h.Repository.ClaimEvidenceObject(r.Context(), actor, id)
-	if err != nil {
-		marketplaceHTTPError(w, err)
+	h.servePrivateObject(w, r, key, name, kind, err)
+}
+
+func (h *MarketplaceHandler) servePackingVideo(w http.ResponseWriter, r *http.Request, actor, id int64) {
+	key, name, kind, err := h.Repository.PackingVideoObject(r.Context(), actor, id)
+	h.servePrivateObject(w, r, key, name, kind, err)
+}
+
+func (h *MarketplaceHandler) servePrivateObject(w http.ResponseWriter, r *http.Request, key, name, kind string, lookupErr error) {
+	if lookupErr != nil {
+		marketplaceHTTPError(w, lookupErr)
 		return
 	}
 	reader, ok := h.Storage.(ports.ObjectStorageContentReader)
 	if !ok {
-		http.Error(w, "Evidence storage unavailable", 503)
+		http.Error(w, "Media storage unavailable", 503)
 		return
 	}
 	body, _, err := reader.OpenObject(r.Context(), key)
 	if err != nil {
-		http.Error(w, "Evidence temporarily unavailable", 503)
+		http.Error(w, "Media temporarily unavailable", 503)
 		return
 	}
 	defer body.Close()

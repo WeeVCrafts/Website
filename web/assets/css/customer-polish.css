@@ -628,6 +628,11 @@ html {scroll-padding-block-start:90px;}
 .checkout-reference .steps .active i { color:#fff; background:var(--forest); border-color:var(--forest); }
 .checkout-guided .checkout-main .checkout-card > header h2 { font-size:clamp(1.65rem, 3vw, 2.15rem); line-height:1.15; }
 .checkout-address-locality { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; grid-column:1/-1; }
+.home-page .home-delivery-form { max-width: 440px; gap: 8px; margin-block: 12px; }
+.home-delivery-form[hidden], .product-card [hidden], [data-quote-delivery-split][hidden] { display: none !important; }
+.home-delivery-form small, .product-card [data-card-delivery-detail] { color: var(--muted); }
+.home-delivery-form [data-home-delivery-status]:empty { margin-top: -8px; }
+
 .checkout-pin { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:8px; }
 .checkout-pin .outline-button { min-height:44px; margin-top:22px; }
 .checkout-delivery-feedback { grid-column:1/-1; min-width:0; color:var(--forest); }

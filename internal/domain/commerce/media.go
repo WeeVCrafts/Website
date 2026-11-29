@@ -22,5 +22,7 @@ type MediaRecord struct {
 	Visibility  string    `json:"visibility"`
 	Status      string    `json:"status"`
 	PublicPath  string    `json:"public_path"`
+	SortOrder   int       `json:"sort_order"`
+	IsPrimary   bool      `json:"is_primary"`
 	CreatedAt   time.Time `json:"created_at"`
 }

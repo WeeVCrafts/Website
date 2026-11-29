@@ -7,7 +7,10 @@ import (
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
 	"net/url"
 	"strings"
+	"time"
 )
+
+var marketplaceIST = time.FixedZone("IST", 19800)
 
 func commerceMoney(v int64) string {
 	sign := ""
@@ -173,4 +176,11 @@ func commerceFocusedRequests(p viewmodels.MarketplacePage) []ports.CommerceReque
 		return []ports.CommerceRequest{*p.Requests.Selected}
 	}
 	return p.Requests.Rows
+}
+
+func marketplaceMetricHours(hours float64) string {
+	if hours == 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f", hours)
 }

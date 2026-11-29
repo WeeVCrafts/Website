@@ -1,0 +1,708 @@
+package selleradmin
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/wecratfs/commerce/web/components"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+)
+
+templ StudioDashboard(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack" data-seller-control-center>
+			<section class="sr-hero-banner seller-panel">
+				<div class="sr-hero-copy">
+					<div class="sr-title-row">
+						<h1>Control Center</h1>
+						<span class="sr-workspace-pill">Your Guided Workspace</span>
+					</div>
+					<p>Run, grow and automate your craft business — all in one place.</p>
+				</div>
+				<div class="sr-journey-bar" role="region" aria-label="Seller guided workflow">
+					@studioJourneyStep(1, "Set up shop", "Profile & policies", "/seller-admin/settings", p.Checklist.ShopProfileDone && p.Checklist.AddressesDone && p.Checklist.BankDone, !p.Checklist.ShopProfileDone || !p.Checklist.AddressesDone || !p.Checklist.BankDone)
+					<span class="sr-journey-arrow" aria-hidden="true">→</span>
+					@studioJourneyStep(2, "Add products", "List your items", "/seller-admin/products/new", p.Checklist.FirstProductDone, p.Checklist.ShopProfileDone && !p.Checklist.FirstProductDone)
+					<span class="sr-journey-arrow" aria-hidden="true">→</span>
+					@studioJourneyStep(3, "Fulfil orders", "Pack & ship", "/seller-admin/orders", p.Checklist.FirstOrderFulfilled, p.Checklist.FirstProductDone && !p.Checklist.FirstOrderFulfilled)
+					<span class="sr-journey-arrow" aria-hidden="true">→</span>
+					@studioJourneyStep(4, "Get paid", "Receive earnings", "/seller-admin/earnings", p.PaidPayoutRupees != "₹0", p.Checklist.FirstOrderFulfilled)
+					<span class="sr-journey-arrow" aria-hidden="true">→</span>
+					@studioJourneyStep(5, "Grow sales", "Analytics & insights", "/seller-admin/analytics", false, false)
+				</div>
+			</section>
+
+			if p.ActionConfirmCount > 0 || p.ActionPackCount > 0 || p.ActionPickupCount > 0 {
+				<section class="sr-action-strip" aria-label="Action required">
+					<div class="sr-strip-head">
+						<h2>Action Required</h2>
+						<a href="/seller-admin/orders">Open Fulfilment →</a>
+					</div>
+					<div class="sr-action-cards">
+						<a class="sr-action-card tone-warn" href="/seller-admin/orders?tab=new">
+							<span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+							<div>
+								<strong>{ fmt.Sprintf("%d", p.ActionConfirmCount) } Confirm Orders</strong>
+								<small>Accept and lock pickup PIN</small>
+							</div>
+							<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+						</a>
+						<a class="sr-action-card tone-info" href="/seller-admin/orders?tab=accepted">
+							<span class="material-symbols-outlined" aria-hidden="true">inventory_2</span>
+							<div>
+								<strong>{ fmt.Sprintf("%d", p.ActionPackCount) } Orders to Pack</strong>
+								<small>Mark packed &amp; request pickup</small>
+							</div>
+							<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+						</a>
+						<a class="sr-action-card tone-forest" href="/seller-admin/orders?tab=ready_to_ship">
+							<span class="material-symbols-outlined" aria-hidden="true">local_shipping</span>
+							<div>
+								<strong>{ fmt.Sprintf("%d", p.ActionPickupCount) } Prepare Pickup</strong>
+								<small>Awaiting courier handover</small>
+							</div>
+							<span class="material-symbols-outlined" aria-hidden="true">chevron_right</span>
+						</a>
+					</div>
+				</section>
+			}
+
+			<section class="sr-kpi-grid" aria-label="Studio metrics">
+				<button type="button" class="sr-kpi-card sr-kpi-btn" data-dialog-open="today-orders-dialog">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span></span>
+					<div>
+						<strong>{ fmt.Sprintf("%d", p.OrdersTodayCount) }</strong>
+						<span>Orders Today</span>
+						<small>View weekly &amp; daily orders</small>
+					</div>
+				</button>
+				<a class="sr-kpi-card" href="/seller-admin/products?tab=active">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span></span>
+					<div>
+						<strong>{ fmt.Sprintf("%d", p.ProductsActiveCount) }</strong>
+						<span>Active Products</span>
+						<small>{ fmt.Sprintf("%d", p.ActionPackCount) } orders to pack</small>
+					</div>
+				</a>
+				<a class="sr-kpi-card" href="/seller-admin/earnings?period=week">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">currency_rupee</span></span>
+					<div>
+						<strong>{ p.TotalSalesRupees }</strong>
+						<span>Sales (This Week)</span>
+						<small>9% marketplace commission</small>
+					</div>
+				</a>
+				<a class="sr-kpi-card" href="/seller-admin/earnings">
+					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span></span>
+					<div>
+						<strong>{ p.PendingPayoutRupees }</strong>
+						<span>Next Payout · { p.NextPayoutDate }</span>
+						<small>
+							if p.ApprovedPayoutRupees != "₹0" && p.ApprovedPayoutRupees != "" {
+								{ p.ApprovedPayoutRupees } Approved for Payment
+							} else {
+								{ p.PaidPayoutRupees } paid lifetime
+							}
+						</small>
+					</div>
+				</a>
+			</section>
+
+			<section class="sr-dashboard-split">
+				@StudioSalesSVGChart(p.SalesTrend, "Sales This Week", "Real confirmed order value by day (IST)")
+				<article class="seller-panel sr-recent-orders-card">
+					<div class="seller-panel-heading">
+						<div>
+							<span class="material-symbols-outlined" aria-hidden="true">receipt_long</span>
+							<div>
+								<h2>Recent Orders</h2>
+								<p>Accept with pickup confirmation or pack right away</p>
+							</div>
+						</div>
+						<a href="/seller-admin/orders" class="seller-panel-link">View All →</a>
+					</div>
+					if len(p.Orders) == 0 {
+						@SellerTableEmpty("No orders yet.", "Once customers place orders for your crafts, they appear here for fast acceptance.")
+					} else {
+						<div class="sr-compact-orders">
+							for i, order := range p.Orders {
+								if i < 5 {
+									<div class="sr-compact-order-row">
+										<img src={ order.Image } alt="" width="44" height="44"/>
+										<div class="sr-compact-order-meta">
+											<a href={ "/seller-admin/orders/" + order.Number }><strong>#{ order.Number }</strong></a>
+											<small>{ order.Customer } · { order.Date }</small>
+										</div>
+										<div class="sr-compact-order-right">
+											<strong>{ order.Value }</strong>
+											if order.CanConfirm {
+												<button type="button" class="seller-button primary sr-btn-sm" data-order-accept={ order.Number } data-order-shiprocket-pickup={ order.ShiprocketPickup } data-order-revision={ order.Revision } data-dialog-open="order-pickup-dialog">Accept</button>
+											} else if order.CanPack {
+												<form method="post" action="/seller-admin/orders/decision" novalidate>
+													<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+													<input type="hidden" name="order_number" value={ order.Number }/>
+													<input type="hidden" name="revision" value={ order.Revision }/>
+													<input type="hidden" name="decision" value="pack"/>
+													<input type="hidden" name="return_to" value="/seller-admin"/>
+													<button type="submit" class="seller-button outline sr-btn-sm">Pack Order</button>
+												</form>
+											} else {
+												<span class={ "ui-status " + studioOrderRawStatusTone(order.RawStatus) }>{ order.Status }</span>
+											}
+										</div>
+									</div>
+								}
+							}
+						</div>
+					}
+				</article>
+			</section>
+		</div>
+	}
+}
+
+templ studioJourneyStep(num int, label, sub, href string, done, current bool) {
+	<a class={ "sr-journey-step", templ.KV("is-done", done), templ.KV("is-current", current) } href={ href }>
+		<span class="sr-step-badge">
+			if done {
+				<span class="material-symbols-outlined" aria-hidden="true">check</span>
+			} else {
+				{ fmt.Sprintf("%d", num) }
+			}
+		</span>
+		<span>
+			<strong>{ label }</strong>
+			<small>{ sub }</small>
+		</span>
+	</a>
+}
+
+templ StudioProductActions(p viewmodels.SellerAdminPage, product viewmodels.SellerAdminProduct) {
+	if p.CanProductWrite {
+		<div class="sr-row-actions">
+			if product.Status == "archived" {
+				<form method="post" action="/seller-admin/products/restore" novalidate>
+					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+					<input type="hidden" name="product_id" value={ product.ID }/>
+					<input type="hidden" name="reason" value="Seller restored listing"/>
+					<button type="submit" class="seller-button outline sr-btn-sm">Restore product</button>
+				</form>
+			} else {
+				<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/products/" + product.ID + "/edit" } title="Edit product">Edit product</a>
+				<details class="sr-product-more">
+					<summary aria-label={ "More actions for " + product.Name }>More actions</summary>
+					<form method="post" action="/seller-admin/products/duplicate" novalidate>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<input type="hidden" name="product_id" value={ product.ID }/>
+						<button type="submit" class="seller-button outline sr-btn-sm">Duplicate as draft</button>
+					</form>
+					<form method="post" action="/seller-admin/products/archive" data-confirm={ "Remove " + product.Name + "? It will be hidden from customers. Past orders stay available, and you can restore it from Archived." } novalidate>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<input type="hidden" name="product_id" value={ product.ID }/>
+						<input type="hidden" name="reason" value="Seller archived listing"/>
+						<button type="submit" class="seller-button danger outline sr-btn-sm">Remove product</button>
+					</form>
+				</details>
+			}
+		</div>
+	}
+}
+
+templ StudioProducts(p viewmodels.SellerAdminPage) {
+	@Document(p) {
+		<div class="sr-page-stack" data-seller-products-page>
+			<nav class="sr-pill-tabs" aria-label="Product status filter">
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "" || p.Tab == "all") } href="/seller-admin/products">All ({ fmt.Sprintf("%d", p.ProductsAllCount) })</a>
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "active" || p.Tab == "approved") } href="/seller-admin/products?tab=active">Active ({ fmt.Sprintf("%d", p.ProductsActiveCount) })</a>
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "draft") } href="/seller-admin/products?tab=draft">Drafts ({ fmt.Sprintf("%d", p.ProductsDraftCount) })</a>
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "review") } href="/seller-admin/products?tab=review">Under Review ({ fmt.Sprintf("%d", p.ProductsReviewCount) })</a>
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "out_of_stock" || p.Tab == "stock") } href="/seller-admin/products?tab=out_of_stock">Out of Stock ({ fmt.Sprintf("%d", p.ProductsOutCount) })</a>
+				<a class={ "sr-pill-tab", templ.KV("is-active", p.Tab == "archived") } href="/seller-admin/products?tab=archived">Archived ({ fmt.Sprintf("%d", p.ProductsArchivedCount) })</a>
+			</nav>
+
+			<div class="seller-panel">
+				<div class="sr-toolbar-wrap">
+					<form class="seller-toolbar sr-search-inline" action="/seller-admin/products" method="get" novalidate>
+						if p.Tab != "" {
+							<input type="hidden" name="tab" value={ p.Tab }/>
+						}
+						if p.ViewMode == "grid" {
+							<input type="hidden" name="view" value="grid"/>
+						}
+						<label class="sr-search-box">
+							<span class="sr-only">Search products by title or SKU</span>
+							<span class="material-symbols-outlined" aria-hidden="true">search</span>
+							<input name="q" value={ p.Query } placeholder="Search product title, SKU or category..."/>
+						</label>
+						<button class="seller-button outline" type="submit">Filter</button>
+						if p.Query != "" {
+							<a class="seller-button outline" href={ studioStepURL("/seller-admin/products", p.Tab, "") }>Clear</a>
+						}
+					</form>
+					<div class="sr-toolbar-right">
+						<div class="sr-view-toggle" role="group" aria-label="Product layout view">
+							<a class={ "sr-toggle-btn", templ.KV("is-active", p.ViewMode != "grid") } href={ studioStepURL("/seller-admin/products", p.Tab, "view=list") } aria-label="List view" title="List view"><span class="material-symbols-outlined" aria-hidden="true">list</span></a>
+							<a class={ "sr-toggle-btn", templ.KV("is-active", p.ViewMode == "grid") } href={ studioStepURL("/seller-admin/products", p.Tab, "view=grid") } aria-label="Grid view" title="Grid view"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span></a>
+						</div>
+						if p.CanProductWrite {
+							<a class="seller-button primary" href="/seller-admin/products/new">+ Add Product</a>
+						}
+					</div>
+				</div>
+				<p class="sr-help">New products go live after Super Admin approval. You can update live products directly.</p>
+
+				if p.CanProductWrite && len(p.Products) > 0 {
+					<form class="sr-bulk-bar" method="post" action="/seller-admin/products/bulk" data-bulk-products-form novalidate hidden>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<input type="hidden" name="product_ids" value="" data-bulk-ids-input/>
+						<strong data-bulk-count-label>0 selected</strong>
+						<div class="sr-bulk-actions">
+							<button type="submit" name="action" value="submit" class="seller-button outline sr-btn-sm">Submit Drafts for Review</button>
+							<button type="submit" name="action" value="archive" class="seller-button danger outline sr-btn-sm" data-confirm="Archive all selected products? They will be hidden from customers.">Archive Selected</button>
+							if p.Tab == "archived" {
+								<button type="submit" name="action" value="restore" class="seller-button outline sr-btn-sm">Restore selected</button>
+							}
+						</div>
+					</form>
+				}
+
+				if len(p.Products) == 0 {
+					@SellerTableEmpty("No products match this view.", "Add a handcrafted product or switch your status tab.")
+				} else if p.ViewMode == "grid" {
+					<div class="sr-product-card-grid">
+						for _, product := range p.Products {
+							<article class="sr-product-card">
+								<div class="sr-card-img-wrap">
+									<img src={ product.Image } alt={ product.Name } width="360" height="280"/>
+									<span class={ "ui-status sr-card-status " + components.StatusTone(product.Status) }>{ components.StatusLabel(product.Status) }</span>
+								</div>
+								<div class="sr-product-card-body">
+									<small>{ product.Category } · SKU: { product.SKU }</small>
+									<h3>{ product.Name }</h3>
+									<div class="sr-card-meta-row">
+										<strong>{ product.Price }</strong>
+										<span class={ sellerStockClass(product.Stock) }>Stock: { product.Stock }</span>
+									</div>
+									@StudioProductActions(p, product)
+								</div>
+							</article>
+						}
+					</div>
+				} else {
+					<div class="seller-table-scroll">
+						<table class="ui-table ui-table--records">
+							<thead>
+								<tr>
+									if p.CanProductWrite {
+										<th scope="col" class="sr-check-col"><label><span class="sr-only">Select all products</span><input type="checkbox" data-select-all-products/></label></th>
+									}
+									<th scope="col">Product</th>
+									<th scope="col">Category</th>
+									<th scope="col">Price</th>
+									<th scope="col">Stock</th>
+									<th scope="col">Status</th>
+									<th scope="col">Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								for _, product := range p.Products {
+									<tr>
+										if p.CanProductWrite {
+											<td data-label="Select" class="sr-check-col">
+												<label><span class="sr-only">Select { product.Name }</span><input type="checkbox" value={ product.ID } data-product-select/></label>
+											</td>
+										}
+										<th scope="row" class="sr-product-cell">
+											<img src={ product.Image } alt={ product.Name } width="48" height="48"/>
+											<div>
+												<a href={ "/seller-admin/products/" + product.ID + "/edit" }><strong>{ product.Name }</strong></a>
+												<small>SKU: { product.SKU }
+													if product.ProductType != "" {
+														· { product.ProductType }
+													}
+												</small>
+											</div>
+										</th>
+										<td data-label="Category">{ product.Category }</td>
+										<td data-label="Price">
+											<strong>{ product.Price }</strong>
+											if product.HasCost {
+												<small class="sr-sub-cell">Margin: { product.Margin }</small>
+											}
+										</td>
+										<td data-label="Stock"><span class={ sellerStockClass(product.Stock) }>{ product.Stock }</span></td>
+										<td data-label="Status"><span class={ "ui-status " + components.StatusTone(product.Status) }>{ components.StatusLabel(product.Status) }</span></td>
+										<td data-label="Actions">
+											@StudioProductActions(p, product)
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+		</div>
+	}
+}
+
+templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProductForm) {
+	@Document(p) {
+		<div class="sr-page-stack">
+			<section class="seller-panel sr-wizard-panel">
+				<div class="sr-wizard-topbar">
+					<div>
+						<a class="sr-back-link" href="/seller-admin/products">← Back to My Products</a>
+						<h1>
+							if form.ID == "" {
+								Add New Product
+							} else {
+								Edit: { form.Name }
+							}
+						</h1>
+					</div>
+					<span class="sr-autosave-pill" data-autosave-status role="status">
+						if form.Status == "approved" {
+							Live
+						} else if form.Status == "pending_review" {
+							In review
+						} else if form.Status == "rejected" {
+							Changes requested
+						} else if form.ID != "" {
+							Draft
+						} else {
+							New product
+						}
+					</span>
+				</div>
+				if form.Status == "rejected" {
+					<div class="seller-notice seller-notice--error">
+						<strong>Changes requested</strong>
+						if form.ReviewNote != "" {
+							<p>{ form.ReviewNote }</p>
+						}
+						<p>Update the product and send it for review again.</p>
+					</div>
+				}
+
+				<form
+					class="seller-form-grid seller-product-wizard"
+					action={ form.Action }
+					method="post"
+					enctype="multipart/form-data"
+					data-product-builder
+					data-saved-product={ form.ID }
+					data-autosave-url={ form.AutoSaveEndpoint }
+					data-category-schemas={ studioCategorySchemasJSON(form.CategorySchemas) }
+					data-saved-craft-attrs={ studioCraftAttrsJSON(form.CraftAttributes) }
+					data-saved-product-type={ form.ProductType }
+					novalidate
+				>
+					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+					<input type="hidden" name="slug" value={ form.Slug }/>
+					<input type="hidden" name="brand_name" value={ form.BrandName }/>
+					<input type="hidden" name="brand_slug" value={ form.BrandSlug }/>
+					if form.ErrorMessage != "" {
+						<p id="product-error" class="seller-form-error ui-form-error seller-form-wide" role="alert" tabindex="-1" data-server-product-field={ form.ErrorField }>{ form.ErrorMessage }</p>
+					}
+
+					<div class="sr-stepper seller-form-wide" role="tablist" aria-label="Product editor steps">
+						<button type="button" role="tab" aria-selected="true" id="sr-tab-1" aria-controls="sr-panel-1" class="sr-step-btn is-active" data-product-step-tab="1"><span aria-hidden="true">1</span><b>1. Basics</b></button>
+						<button type="button" role="tab" aria-selected="false" id="sr-tab-2" aria-controls="sr-panel-2" class="sr-step-btn" data-product-step-tab="2"><span aria-hidden="true">2</span><b>2. Details</b></button>
+						<button type="button" role="tab" aria-selected="false" id="sr-tab-3" aria-controls="sr-panel-3" class="sr-step-btn" data-product-step-tab="3"><span aria-hidden="true">3</span><b>3. Variants</b></button>
+						<button type="button" role="tab" aria-selected="false" id="sr-tab-4" aria-controls="sr-panel-4" class="sr-step-btn" data-product-step-tab="4"><span aria-hidden="true">4</span><b>4. Pricing</b></button>
+						<button type="button" role="tab" aria-selected="false" id="sr-tab-5" aria-controls="sr-panel-5" class="sr-step-btn" data-product-step-tab="5"><span aria-hidden="true">5</span><b>5. Shipping</b></button>
+						<button type="button" role="tab" aria-selected="false" id="sr-tab-6" aria-controls="sr-panel-6" class="sr-step-btn" data-product-step-tab="6"><span aria-hidden="true">6</span><b>6. Review</b></button>
+					</div>
+
+					<!-- STEP 1: Basics & Photos -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="1" role="tabpanel" id="sr-panel-1" aria-labelledby="sr-tab-1">
+						<div class="sr-basics-grid">
+							<div class="sr-media-stage"
+								data-media-upload
+								data-media-product={ form.ID }
+								data-upload-url="/api/v1/seller/products/media-url"
+								data-upload-finalize="/api/v1/seller/products/media-finalize"
+								data-upload-delete="/api/v1/seller/products/media-delete"
+								data-upload-reorder={ form.ReorderEndpoint }
+								data-upload-primary={ form.PrimaryEndpoint }
+							>
+								<span class="sr-field-label">Product Photos &amp; Short Video</span>
+								<div class="sr-dropzone" data-dropzone tabindex="0" role="button" aria-label="Choose product photos or video">
+									<span class="material-symbols-outlined sr-drop-icon" aria-hidden="true">upload</span>
+									<strong>Add product photos</strong>
+									<small>Drag &amp; drop up to 8 images or click below (auto-compressed for fast mobile uploads)</small>
+									<div class="sr-upload-buttons">
+										<label class="seller-button outline sr-btn-sm">
+											<span class="material-symbols-outlined" aria-hidden="true">photo</span>
+											Choose Photos
+											<input type="file" name="image_file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" multiple data-media-file data-main-image hidden/>
+										</label>
+										<label class="seller-button outline sr-btn-sm">
+											<span class="material-symbols-outlined" aria-hidden="true">photo_camera</span>
+											Take Photo
+											<input type="file" accept="image/*" capture="environment" data-media-camera hidden/>
+										</label>
+									</div>
+								</div>
+								<div class="sr-progress-queue" data-media-progress aria-live="polite"></div>
+								<div class="sr-gallery-grid" data-media-gallery>
+									for _, m := range form.Media {
+										<div class="sr-media-thumb" data-media-item={ m.ID }>
+											if m.IsVideo {
+												<video src={ m.URL } muted playsinline></video>
+											} else {
+												<img src={ m.URL } alt="Product media" width="120" height="120"/>
+											}
+											if m.IsPrimary {
+												<span class="sr-cover-badge">Cover</span>
+											}
+											<div class="sr-media-actions">
+												if !m.IsVideo && !m.IsPrimary {
+													<button type="button" class="sr-media-btn" data-media-primary={ m.ID } title="Set as Cover">★ Cover</button>
+												}
+												<button type="button" class="sr-media-btn" data-media-move="left" data-media-id={ m.ID } title="Move earlier">←</button>
+												<button type="button" class="sr-media-btn" data-media-move="right" data-media-id={ m.ID } title="Move later">→</button>
+												<button type="button" class="sr-media-btn danger" data-media-delete={ m.ID } title="Remove">×</button>
+											</div>
+										</div>
+									}
+								</div>
+							</div>
+
+							<div class="sr-basics-fields">
+								<label>
+									Title *
+									<input name="name" value={ form.Name } required minlength="2" maxlength="160" placeholder="e.g. Handcrafted Terracotta Planter"/>
+									<small class="sr-help">Include craft form, material, and key motif.</small>
+								</label>
+								<label>
+									Category *
+									<select name="category_slug" required>
+										<option value="">Choose craft category</option>
+										for _, cat := range form.Categories {
+											<option value={ cat.Slug } selected?={ cat.Slug == form.CategorySlug }>{ cat.Name }</option>
+										}
+									</select>
+								</label>
+								<div>
+									<span class="sr-field-label">Product Type</span>
+									<div class="sr-type-pills" data-product-type-pills></div>
+								</div>
+							</div>
+						</div>
+					</div>
+
+					<!-- STEP 2: Craft Story & Dynamic Category Attributes -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="2" role="tabpanel" id="sr-panel-2" aria-labelledby="sr-tab-2">
+						<div class="sr-craft-attrs-box">
+							<h2>Craft &amp; Material Specifications</h2>
+							<p class="sr-help">Fields automatically adapt to your selected craft category so buyers get accurate fabric, glaze, size, and care details.</p>
+							<div class="seller-form-grid" data-craft-attributes-grid>
+								for _, cat := range form.CategorySchemas {
+									if cat.Slug == form.CategorySlug {
+										for _, f := range cat.Fields {
+											<label>
+												{ f.Label }
+												if f.Type == "select" && len(f.Options) > 0 {
+													<select name={ "craft_attr_" + f.Key }>
+														<option value="">Select { f.Label }</option>
+														for _, opt := range f.Options {
+															<option value={ opt } selected?={ form.CraftAttributes[f.Key] == opt }>{ opt }</option>
+														}
+													</select>
+												} else {
+													<input name={ "craft_attr_" + f.Key } value={ form.CraftAttributes[f.Key] } placeholder={ f.Placeholder }/>
+												}
+											</label>
+										}
+									}
+								}
+							</div>
+						</div>
+						<label class="seller-form-wide">
+							Description &amp; Craft Story *
+							<textarea name="description" class="resize-none" required rows="5" maxlength="10000" placeholder="Describe how this item is crafted, materials used, finish, and care tips...">{ form.Description }</textarea>
+						</label>
+						<div class="seller-form-grid">
+							<label>Search Tags (comma-separated)<input name="search_tags" value={ form.SearchTags } placeholder="handloom, cotton, natural dye, festival"/></label>
+							<label>Dispatch &amp; Delivery Note<input name="delivery_label" value={ form.DeliveryLabel } maxlength="120"/></label>
+						</div>
+					</div>
+
+					<!-- STEP 3: Variants & Identifiers -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="3" role="tabpanel" id="sr-panel-3" aria-labelledby="sr-tab-3">
+						<div class="seller-form-grid">
+							if form.ID == "" {
+								<label>
+									Initial Stock Quantity *
+									<input type="number" name="initial_stock" value={ form.InitialStock } min="0" max="100000" step="1" inputmode="numeric" required/>
+								</label>
+							} else {
+								<div class="sr-info-box">
+									<strong>Stock Managed in Inventory</strong>
+									<p>To adjust stock safely with audit trail, use <a href="/seller-admin/inventory">Inventory</a> after saving details.</p>
+									<input type="hidden" name="initial_stock" value={ form.InitialStock }/>
+								</div>
+							}
+							<details class="sr-disclosure" open?={ form.ErrorField == "sku" || form.SKU != "" }>
+								<summary>Advanced identifiers</summary>
+								<div class="seller-form-grid" style="margin-top:.75rem;">
+									<label>SKU (leave blank to auto-generate)<input name="sku" value={ form.SKU } maxlength="80" placeholder="WC-CER-001"/></label>
+								</div>
+							</details>
+						</div>
+						if form.ID != "" && len(form.Variants) > 0 {
+							<div class="sr-variants-readonly">
+								<h3>Saved Product Variants ({ fmt.Sprintf("%d", len(form.Variants)) })</h3>
+								<div class="sr-variant-chips">
+									for _, v := range form.Variants {
+										<span class="sr-variant-pill">{ v.Name } · SKU { v.SKU } · Available { v.Available }</span>
+									}
+								</div>
+							</div>
+						}
+					</div>
+
+					<!-- STEP 4: Pricing & Profit Transparency -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="4" role="tabpanel" id="sr-panel-4" aria-labelledby="sr-tab-4">
+						<div class="seller-form-grid">
+							<label>
+								Price (INR) *
+								<input name="price_rupees" value={ rupeesValue(form.PriceCents, form.Input["price_rupees"]) } required inputmode="decimal" placeholder="1499"/>
+							</label>
+							<details class="sr-disclosure" open?={ form.CompareAtCents != "" || form.Input["compare_at_rupees"] != "" || form.ErrorField == "compare_at_rupees" }>
+								<summary>Optional compare-at &amp; unit cost</summary>
+								<div class="seller-form-grid" style="margin-top:.75rem;">
+									<label>Compare-at price (INR, optional)<input name="compare_at_rupees" value={ rupeesValue(form.CompareAtCents, form.Input["compare_at_rupees"]) } inputmode="decimal" placeholder="1999"/></label>
+									<label>Your unit cost (INR, optional)<input name="cost_price_rupees" value={ rupeesValue(form.CostPriceCents, form.Input["cost_price_rupees"]) } inputmode="decimal" placeholder="750"/></label>
+								</div>
+							</details>
+						</div>
+						<div class="sr-margin-card" data-margin-preview>
+							<h3>Estimated Earnings Breakdown</h3>
+							<div class="sr-margin-grid">
+								<div><small>Customer Price</small><strong data-calc-gross>₹0</strong></div>
+								<div><small>WeevCrafts Fee (9%)</small><strong data-calc-fee>₹0</strong></div>
+								<div><small>Your Net Payout</small><strong data-calc-net class="sr-text-forest">₹0</strong></div>
+								<div><small>Estimated Profit Margin</small><strong data-calc-margin>—</strong></div>
+							</div>
+						</div>
+					</div>
+
+					<!-- STEP 5: Shipping & Parcel Dimensions -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="5" role="tabpanel" id="sr-panel-5" aria-labelledby="sr-tab-5">
+						<h2>Packed Parcel Measurements</h2>
+						<p class="sr-help">Accurate packed dimensions ensure correct Shiprocket courier calculation and prevent weight disputes.</p>
+						<label>
+							Shipping parcel rule *
+							<select name="listing_parcel" data-listing-parcel-select>
+								if form.ParcelDefaultName != "" {
+									<option value="default" selected?={ (form.ID == "" && form.Input["listing_parcel"] == "") || form.Input["listing_parcel"] == "default" }>Use studio default ({ form.ParcelDefaultName })</option>
+								}
+								<option value="custom" selected?={ form.Input["listing_parcel"] == "custom" }>Custom packed measurements for this product</option>
+								<option value="later" selected?={ form.Input["listing_parcel"] == "later" || (form.Input["listing_parcel"] == "" && (form.ParcelDefaultName == "" || form.ID != "")) }>
+									if form.ID == "" {
+										Enter measurements later
+									} else {
+										Keep existing measurements
+									}
+								</option>
+							</select>
+						</label>
+						<div class="seller-form-grid" data-custom-parcel-fields>
+							<label>Packed Weight (grams, min 100g) *<input type="number" name="shipping_weight_g" min="100" max="50000" value={ form.Input["shipping_weight_g"] } placeholder="450"/></label>
+							<label>Length (cm) *<input type="number" name="shipping_length_cm" min="1" max="250" value={ form.Input["shipping_length_cm"] } placeholder="24"/></label>
+							<label>Width (cm) *<input type="number" name="shipping_width_cm" min="1" max="250" value={ form.Input["shipping_width_cm"] } placeholder="18"/></label>
+							<label>Height (cm) *<input type="number" name="shipping_height_cm" min="1" max="250" value={ form.Input["shipping_height_cm"] } placeholder="10"/></label>
+						</div>
+					</div>
+
+					<!-- STEP 6: Review & Publish -->
+					<div class="seller-form-wide sr-step-pane" data-product-step="6" role="tabpanel" id="sr-panel-6" aria-labelledby="sr-tab-6">
+						<div class="sr-review-card" data-product-review>
+							<h2>Review product details</h2>
+							if form.Status == "approved" {
+								<p>Saving updates this listing for customers.</p>
+							} else if form.Status == "pending_review" {
+								<p>Super Admin will review the latest saved details before this product goes live.</p>
+							} else {
+								<p>Send your product to Super Admin when it is ready. You can also save it as a private draft.</p>
+							}
+							<dl class="sr-detail-list" data-review-summary-list>
+								<div><dt>Title</dt><dd data-rev="name">{ form.Name }</dd></div>
+								<div><dt>Category / Type</dt><dd data-rev="category">{ form.CategoryName }</dd></div>
+								<div><dt>Selling Price</dt><dd data-rev="price">{ rupeesValue(form.PriceCents, "") }</dd></div>
+								<div><dt>Stock</dt><dd data-rev="stock">{ form.InitialStock }</dd></div>
+								<div><dt>Parcel Weight</dt><dd data-rev="parcel">{ form.Input["shipping_weight_g"] }</dd></div>
+							</dl>
+						</div>
+					</div>
+
+					<div class="seller-form-wide sr-wizard-footer">
+						<div class="sr-wizard-nav-btns">
+							<a class="seller-button outline" href="/seller-admin/products">Cancel</a>
+							<button type="button" class="seller-button outline" data-product-prev hidden>Back</button>
+							<button type="button" class="seller-button primary" data-product-next>Next →</button>
+						</div>
+						<div class="sr-wizard-submit-btns">
+							if form.Status == "approved" || form.Status == "pending_review" {
+								<button type="submit" class="seller-button primary" data-product-save>Save changes</button>
+							} else {
+								<button type="submit" class="seller-button outline" data-product-save>Save product draft</button>
+								<button type="submit" name="product_intent" value="review" class="seller-button primary" data-studio-submit-review>Send for review</button>
+							}
+						</div>
+					</div>
+				</form>
+				if form.ID != "" {
+					<section id="product-variants" class="sr-variants-section">
+						<h2>Manage Variants &amp; Options ({ fmt.Sprintf("%d", len(form.Variants)) })</h2>
+						<p class="sr-help">Add colour, size, or weave options with separate SKUs and prices.</p>
+						for _, variant := range form.Variants {
+							<div class="sr-variant-row">
+								<form class="seller-form-grid product-variant-edit" method="post" action="/seller-admin/products/variants/update" novalidate>
+									<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+									<input type="hidden" name="product_id" value={ form.ID }/>
+									<input type="hidden" name="variant_id" value={ variant.ID }/>
+									<input type="hidden" name="cost_price_cents" value={ variant.CostPriceCents }/>
+									<label>Variant name<input name="name" value={ variant.Name } required maxlength="120"/></label>
+									<label>SKU<input name="sku" value={ variant.SKU } required maxlength="120"/></label>
+									<label>Price (INR)<input name="price_rupees" value={ rupeeInput(variant.PriceCents) } required inputmode="decimal"/></label>
+									@SellerParcelFields(variant)
+									<div class="sr-row-actions"><button type="submit" class="seller-button outline sr-btn-sm">Save Option</button></div>
+								</form>
+								if variant.Status == "active" {
+									<form method="post" action="/seller-admin/products/variants/archive" data-confirm="Archive this variant? Existing orders will remain intact." novalidate>
+										<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+										<input type="hidden" name="product_id" value={ form.ID }/>
+										<input type="hidden" name="variant_id" value={ variant.ID }/>
+										<input type="hidden" name="reason" value="Seller archived option"/>
+										<button type="submit" class="seller-button danger outline sr-btn-sm">Archive Option</button>
+									</form>
+								}
+							</div>
+						}
+						<form class="seller-form-grid product-variant-create" method="post" action="/seller-admin/products/variants/create" novalidate style="margin-top:1rem;">
+							<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+							<input type="hidden" name="product_id" value={ form.ID }/>
+							<label>New Option Name *<input name="name" required maxlength="120" placeholder="e.g. Royal Maroon / 6.2m"/></label>
+							<label>SKU *<input name="sku" required maxlength="120" placeholder="WC-SAR-001-MRN"/></label>
+							<label>Price (INR) *<input name="price_rupees" required inputmode="decimal" placeholder="1499"/></label>
+							<label>Initial Stock<input type="number" name="initial_stock" value="0" min="0" max="100000" required/></label>
+							@SellerParcelFields(viewmodels.ProductVariant{})
+							<div class="seller-form-wide"><button type="submit" class="seller-button outline">+ Add Variant Option</button></div>
+						</form>
+					</section>
+				}
+			</section>
+		</div>
+	}
+}
+
+func rupeesValue(cents, fallback string) string {
+	if strings.TrimSpace(fallback) != "" {
+		return fallback
+	}
+	return rupeeInput(strings.TrimSpace(cents))
+}

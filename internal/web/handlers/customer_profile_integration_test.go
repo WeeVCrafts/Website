@@ -11,7 +11,9 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +65,7 @@ func TestAvatarStorageFailurePreservesProfileAndCleanupRetries(t *testing.T) {
 	client := redisclient.NewClient(&redisclient.Options{Addr: os.Getenv("REDIS_ADDR")})
 	t.Cleanup(func() { _ = client.Close() })
 	var id int64
-	if err := pool.QueryRow(ctx, `INSERT INTO users(email,display_name,phone,status) VALUES($1,'Saved customer','+919876543210','active') RETURNING id`, fmt.Sprintf("photo-failure-%d@example.invalid", time.Now().UnixNano())).Scan(&id); err != nil {
+	if err := pool.QueryRow(ctx, `INSERT INTO users(email,display_name,phone,status,phone_verified_at) VALUES($1,'Saved customer','+919876543210','active',NOW()) RETURNING id`, fmt.Sprintf("photo-failure-%d@example.invalid", time.Now().UnixNano())).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	savedKey := fmt.Sprintf("avatars/%d/%032x", id, 1)
@@ -143,5 +145,30 @@ func TestAvatarStorageFailurePreservesProfileAndCleanupRetries(t *testing.T) {
 	}
 	if queued != 1 {
 		t.Fatalf("expected only protected live key, queued=%d", queued)
+	}
+
+	for _, tc := range []struct {
+		phone    string
+		verified bool
+	}{
+		{"+919876543210", true},
+		{"+918888888888", false},
+	} {
+		fields := url.Values{"csrf_token": {session.CSRFToken}, "name": {"Saved customer"}, "phone": {tc.phone}}
+		request := httptest.NewRequest(http.MethodPost, "/account/profile", strings.NewReader(fields.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		request.AddCookie(&http.Cookie{Name: "wecratfs_session", Value: session.ID})
+		response := httptest.NewRecorder()
+		handler.saveCustomerProfile(response, request)
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("save profile status=%d", response.Code)
+		}
+		var verified bool
+		if err := pool.QueryRow(ctx, `SELECT phone,phone_verified_at IS NOT NULL FROM users WHERE id=$1`, id).Scan(&phone, &verified); err != nil {
+			t.Fatal(err)
+		}
+		if phone != tc.phone || verified != tc.verified {
+			t.Fatalf("saved phone=%q verified=%t, want phone=%q verified=%t", phone, verified, tc.phone, tc.verified)
+		}
 	}
 }

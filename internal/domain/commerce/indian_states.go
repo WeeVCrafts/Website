@@ -1,9 +1,31 @@
 package commerce
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 )
+
+var (
+	indianPINPattern  = regexp.MustCompile(`^[1-9][0-9]{5}$`)
+	indianGSTPattern  = regexp.MustCompile(`^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$`)
+	indianIFSCPattern = regexp.MustCompile(`^[A-Z]{4}0[A-Z0-9]{6}$`)
+)
+
+// IsValidIndianPostalCode reports whether pin is a valid 6-digit Indian PIN code.
+func IsValidIndianPostalCode(pin string) bool {
+	return indianPINPattern.MatchString(strings.TrimSpace(pin))
+}
+
+// IsValidGSTIN reports whether gstin matches the standard 15-character Indian GSTIN format.
+func IsValidGSTIN(gstin string) bool {
+	return indianGSTPattern.MatchString(strings.ToUpper(strings.TrimSpace(gstin)))
+}
+
+// IsValidIFSC reports whether ifsc matches the standard 11-character Indian IFSC format.
+func IsValidIFSC(ifsc string) bool {
+	return indianIFSCPattern.MatchString(strings.ToUpper(strings.TrimSpace(ifsc)))
+}
 
 func IndianStateCode(name string) string {
 	s := strings.ToLower(strings.TrimSpace(name))
@@ -24,6 +46,25 @@ func ValidIndianStateCode(code string) bool { return code != "" && IndianStateCo
 var indianStateNames = map[string]string{"jammu and kashmir": "01", "himachal pradesh": "02", "punjab": "03", "chandigarh": "04", "uttarakhand": "05", "haryana": "06", "delhi": "07", "rajasthan": "08", "uttar pradesh": "09", "bihar": "10", "sikkim": "11", "arunachal pradesh": "12", "nagaland": "13", "manipur": "14", "mizoram": "15", "tripura": "16", "meghalaya": "17", "assam": "18", "west bengal": "19", "jharkhand": "20", "odisha": "21", "chhattisgarh": "22", "madhya pradesh": "23", "gujarat": "24", "dadra and nagar haveli and daman and diu": "26", "maharashtra": "27", "karnataka": "29", "goa": "30", "lakshadweep": "31", "kerala": "32", "tamil nadu": "33", "puducherry": "34", "andaman and nicobar islands": "35", "telangana": "36", "andhra pradesh": "37", "ladakh": "38"}
 
 type IndianState struct{ Code, Name string }
+
+// NormalizeIndianState maps known names, abbreviations, or GST state codes
+// back to the canonical English state/UT name while preserving unknown trimmed text.
+func NormalizeIndianState(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	code := IndianStateCode(trimmed)
+	if code == "" {
+		return trimmed
+	}
+	for _, st := range IndianStates() {
+		if st.Code == code {
+			return st.Name
+		}
+	}
+	return trimmed
+}
 
 // IndianStates is the shared selector catalog for supported invoice state codes.
 func IndianStates() []IndianState {

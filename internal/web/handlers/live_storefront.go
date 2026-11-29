@@ -92,8 +92,8 @@ func paymentReady(mode string, paymentConfigured bool) bool {
 }
 
 func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/pages/returns" && r.Method == http.MethodGet {
-		http.Redirect(w, r, "/returns-replacements-authenticity", http.StatusTemporaryRedirect)
+	if r.URL.Path == "/pages/returns" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		http.Redirect(w, r, "/returns-replacements-authenticity", http.StatusMovedPermanently)
 		return
 	}
 	if r.URL.Path == "/ui/orders/status" && r.Method == http.MethodGet {
@@ -332,6 +332,7 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 			return
 		}
 		page.Title = "Returns & refunds policy"
+		page.Description = "Find out when you can request a return, replacement or refund on WeevCrafts and what to include with your request."
 		page.ReturnPolicyEffective = effective.In(time.FixedZone("IST", 19800)).Format("2 January 2006")
 		component = pages.ReturnPolicy(page)
 	case page.StorefrontPage != nil && !page.StorefrontPage.Legacy:
@@ -922,7 +923,8 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		CouponCode: strings.ToUpper(strings.TrimSpace(filters.Get("coupon"))),
 		Notice:     filters.Get("notice"), Filters: filters, Brand: identity.Name,
 		Tagline: identity.Tagline, Description: identity.Description,
-		PaymentMode: h.paymentMode, PaymentPublicKey: h.paymentPublicKey, PaymentReady: h.paymentReady, NoPaymentDemo: h.noPaymentDemo, PublicURL: h.publicURL,
+		LiveDeliveryRates: h.orders != nil && h.orders.LiveDeliveryRates(),
+		PaymentMode:       h.paymentMode, PaymentPublicKey: h.paymentPublicKey, PaymentReady: h.paymentReady, NoPaymentDemo: h.noPaymentDemo, PublicURL: h.publicURL,
 		Products: products, Categories: h.categories(r.Context()), Sellers: h.sellers(r.Context()), Brands: h.brands(r.Context()),
 		Authenticated: authenticated, CanCreateSupport: authenticated && h.customerRole(userID, r), CanFollowSeller: authenticated && h.customerRole(userID, r), CSRFToken: csrf, Now: time.Now(), Page: currentPage, Pages: totalPages, TotalResults: totalResults,
 	}
@@ -1100,6 +1102,17 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			}
 			page.SupportOrderNumber = detail.OrderNumber
 		}
+	}
+	if r.URL.Path == "/register" {
+		role := "customer"
+		if r.URL.Query().Get("role") == "seller" {
+			role = "seller"
+		}
+		page.FormRole = role
+		page.FormSellerType = "individual"
+		page.FormWhatsAppSameAsPhone = true
+		page.FormPickupSameAsWarehouse = true
+		page.IndianStates = domaincommerce.IndianStates()
 	}
 	if r.URL.Path == "/account/sessions" && !isDraftPreview(r) {
 		sessions, err := h.sessions.List(r.Context(), userID)

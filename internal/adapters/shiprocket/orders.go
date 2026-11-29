@@ -210,11 +210,26 @@ func (g *Gateway) Status(ctx context.Context, shipment ports.Shipment) (ports.Sh
 		return shipment, err
 	}
 	order := response.Data
-	details, err := order.shipment()
-	if err != nil || order.ID != shipment.ProviderOrderID || order.Reference != shipment.Reference || details.ID != shipment.ProviderShipmentID {
+	if order.ID != shipment.ProviderOrderID || order.Reference != shipment.Reference {
 		return shipment, ports.ErrShippingPending
 	}
-	shipment.ProviderStatus, shipment.AWB, shipment.Courier, shipment.PickupReference = details.deliveryStatus(order.Status), details.AWB, details.Courier, details.Pickup
+	orderStatus := strings.ToUpper(strings.TrimSpace(order.Status))
+	details, err := order.shipment()
+	if err != nil {
+		if ports.ShipmentCancelled(orderStatus) {
+			shipment.ProviderStatus = "CANCELLED"
+			return shipment, nil
+		}
+		return shipment, ports.ErrShippingPending
+	}
+	if details.ID != shipment.ProviderShipmentID {
+		return shipment, ports.ErrShippingPending
+	}
+	status := details.deliveryStatus(order.Status)
+	if ports.ShipmentCancelled(orderStatus) && !ports.ShipmentCancelled(status) {
+		status = "CANCELLED"
+	}
+	shipment.ProviderStatus, shipment.AWB, shipment.Courier, shipment.PickupReference = status, details.AWB, details.Courier, details.Pickup
 	return shipment, nil
 }
 

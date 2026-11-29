@@ -78,6 +78,20 @@ func seoHandler(pool *pgxpool.Pool, publicURL string) (http.HandlerFunc, http.Ha
 			})
 		}
 		if pool != nil {
+			var returnsPublished bool
+			if err := pool.QueryRow(r.Context(), `
+				SELECT EXISTS (
+					SELECT 1 FROM marketplace_policy_settings p
+					JOIN marketplace_policy_versions v ON v.version=p.version
+					WHERE p.id AND p.published_at IS NOT NULL
+				)`).Scan(&returnsPublished); err != nil {
+				w.Header().Set("Retry-After", "300")
+				http.Error(w, "Sitemap temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if returnsPublished {
+				set.URLs = append(set.URLs, sitemapEntry{Loc: base + "/returns-replacements-authenticity"})
+			}
 			// Query products with rich images and modification dates
 			prodRows, err := pool.Query(r.Context(), `
 				SELECT p.slug, p.name, COALESCE(p.image_url, ''), p.updated_at
@@ -173,6 +187,9 @@ func sitemapContentPaths(config storefront.Config) []string {
 		if page.Legacy {
 			prefix = "/"
 		}
+		if prefix+page.Slug == "/pages/returns" {
+			continue
+		}
 		paths = append(paths, prefix+page.Slug)
 	}
 	return paths
@@ -188,8 +205,8 @@ var legacyPublicURLs = map[string]string{
 }
 
 var sitemapCatalogSources = []struct {
-	query, prefix       string
-	maker               bool
+	query, prefix        string
+	maker                bool
 	priority, changeFreq string
 }{
 	{`SELECT DISTINCT s.display_name FROM sellers s WHERE s.status='active' AND EXISTS (SELECT 1 FROM products p WHERE p.seller_id=s.id AND p.status='approved') ORDER BY s.display_name LIMIT 5000`, "/makers/", true, "0.7", "weekly"},

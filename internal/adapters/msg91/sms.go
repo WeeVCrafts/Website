@@ -29,7 +29,6 @@ func New(key, senderID string, templates map[string]ports.SMSTemplate) (*Sender,
 }
 
 func (s *Sender) SendTransactionalSMS(ctx context.Context, job ports.SMSJob) (ports.SMSResult, error) {
-	uncertain := ports.SMSResult{Outcome: "uncertain"}
 	t, ok := s.templates[job.TemplateKey]
 	phone, valid := communication.IndianMobile(job.Phone)
 	if !ok || !valid || !regexp.MustCompile(`^[a-fA-F0-9]{24}$`).MatchString(t.ID) || len(t.Variables) != 2 || !safeVariable(job.Reference) || !safeVariable(job.Update) {
@@ -48,9 +47,24 @@ func (s *Sender) SendTransactionalSMS(ctx context.Context, job ports.SMSJob) (po
 			recipient[key] = job.Update
 		}
 	}
+	return s.submit(ctx, t.ID, recipient)
+}
+
+// SendPhoneOTP sends a locally generated registration code using an approved SMS flow.
+func (s *Sender) SendPhoneOTP(ctx context.Context, templateID, rawPhone, code string) error {
+	phone, valid := communication.IndianMobile(rawPhone)
+	if !valid || !regexp.MustCompile(`^[a-fA-F0-9]{24}$`).MatchString(templateID) || !regexp.MustCompile(`^[0-9]{6}$`).MatchString(code) {
+		return errors.New("OTP template, recipient or code invalid")
+	}
+	_, err := s.submit(ctx, templateID, map[string]string{"mobiles": phone, "OTP": code})
+	return err
+}
+
+func (s *Sender) submit(ctx context.Context, templateID string, recipient map[string]string) (ports.SMSResult, error) {
+	uncertain := ports.SMSResult{Outcome: "uncertain"}
 	// The approved MSG91 template owns the sender/DLT mapping. No arbitrary
 	// message body, route override, international bypass or URL shortening.
-	body, _ := json.Marshal(map[string]any{"template_id": t.ID, "sender": s.senderID, "short_url": "0", "recipients": []map[string]string{recipient}})
+	body, _ := json.Marshal(map[string]any{"template_id": templateID, "sender": s.senderID, "short_url": "0", "recipients": []map[string]string{recipient}})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return ports.SMSResult{Outcome: "skipped"}, errors.New("SMS preparation failed")

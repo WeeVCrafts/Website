@@ -7,7 +7,7 @@ import (
 )
 
 func homepageShippingText(p viewmodels.CustomerPage) string {
-	if p.Storefront != nil && p.Storefront.Settings.Policy.FreeShippingCents > 0 {
+	if !p.LiveDeliveryRates && p.Storefront != nil && p.Storefront.Settings.Policy.FreeShippingCents > 0 {
 		cents := p.Storefront.Settings.Policy.FreeShippingCents
 		amount := fmt.Sprintf("%d", cents/100)
 		if cents%100 != 0 {
