@@ -458,13 +458,8 @@ test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-sa
   await form.locator('[data-product-step-tab="6"]').click();
   await expect(form.locator('[data-product-review]')).toContainText('Studio Mug QA ' + suffix);
   await form.getByRole('button', { name: 'Save product draft' }).click();
-  await expect(page).toHaveURL(/\/seller-admin\/products(?:\?|$)/);
-
-  // Open created draft editor to test S3 photo upload, reload persistence, Cover & auto-save
-  const createdRow = page.locator('tr', { hasText: 'Studio Mug QA ' + suffix }).first();
-  await expect(createdRow).toBeVisible();
-  await createdRow.getByRole('link', { name: 'Edit product' }).click();
   await expect(page).toHaveURL(/\/seller-admin\/products\/\d+\/edit/);
+  await expect(page.locator('.seller-notice[role="status"]')).toContainText('Draft saved');
 
   // Upload 2 photos via Garage S3 media pipeline & reorder / set cover
   await page.locator('[data-product-step-tab="1"]').click();
