@@ -729,34 +729,40 @@
     checkout.open();
   }
 
-  const homepageDeliveryPIN = "weevcrafts_delivery_pin";
-  const validDeliveryPIN = pin => /^[1-9][0-9]{5}$/.test(pin);
   const includedDeliveryCents = cents => Math.floor(cents / 2);
 
-  function readHomepageDeliveryPIN() {
-    try {
-      return global.sessionStorage.getItem(homepageDeliveryPIN) || "";
-    } catch (_) {
-      return "";
+  function restoreProvisionalHomePrices() {
+    for (const basePrice of document.querySelectorAll("#page [data-card-base-price]:not([hidden])")) {
+      const cents = Number(basePrice.dataset.cardBasePrice);
+      if (!Number.isSafeInteger(cents) || cents <= 0) continue;
+      const card = basePrice.closest("[data-product]");
+      const price = card.querySelector("[data-card-provisional-price]");
+      price.textContent = checkoutMoney(cents + Math.round(cents / 2));
+      price.hidden = false;
+      card.querySelector("[data-card-provisional-detail]").hidden = false;
+      for (const element of card.querySelectorAll("[data-card-base-price], .price del, .price mark")) {
+        element.hidden = true;
+      }
     }
   }
 
   function bindHomepageDelivery() {
-    const form = document.querySelector("[data-home-delivery]");
-    if (!form) return;
-    const field = form.elements.namedItem("postal_code");
-    const status = form.querySelector("[data-home-delivery-status]");
+    if (document.querySelector("[data-home-provisional]")) {
+      document.addEventListener("htmx:afterSettle", restoreProvisionalHomePrices);
+      return;
+    }
+    const pricing = document.querySelector("[data-home-delivery]");
+    if (!pricing) return;
+    const pin = pricing.dataset.homeDelivery;
+    const status = pricing.querySelector("[data-home-delivery-status]");
     const cards = () => document.querySelectorAll("#page [data-card-delivery-variant]");
     if (!cards().length) return;
     const jobs = new Map();
     const observed = new WeakSet();
     const queue = [];
     let active = 0;
-    let pin = "";
     let pauseUntil = 0;
     let pauseTimer;
-    let session = new AbortController();
-    form.hidden = false;
 
     function showPrice(price, result) {
       const article = price.closest("[data-product]");
@@ -780,10 +786,10 @@
     }
 
     const observer = new IntersectionObserver(entries => {
-      if (!pin) return;
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const price = entry.target.querySelector("[data-card-delivery-variant]");
+        if (!price) continue;
         const key = price.dataset.cardDeliveryVariant;
         observer.unobserve(entry.target);
         const job = jobs.get(key);
@@ -800,7 +806,7 @@
     });
 
     function runQueue() {
-      if (!pin || !queue.length) return;
+      if (!queue.length) return;
       if (Date.now() < pauseUntil) {
         status.textContent = "More estimates will load shortly. Other items show their product price.";
         if (!pauseTimer) {
@@ -811,22 +817,21 @@
         }
         return;
       }
-      status.textContent = `Checking delivery to ${pin}…`;
+      status.textContent = "Checking delivery estimates…";
       while (active < 2 && queue.length) {
         active++;
-        void quoteCard(queue.shift(), pin, session);
+        void quoteCard(queue.shift());
       }
     }
 
-    async function quoteCard(job, destination, controller) {
+    async function quoteCard(job) {
       let result;
       let retry = false;
       try {
-        const query = new URLSearchParams({ postal_code: destination, variant_id: job.key, quantity: "1" });
+        const query = new URLSearchParams({ postal_code: pin, variant_id: job.key, quantity: "1" });
         const response = await fetch(`/api/v1/products/${encodeURIComponent(job.slug)}/delivery?${query}`, {
-          cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
+          cache: "no-store", signal: AbortSignal.timeout(6000),
         });
-        if (controller.signal.aborted) return;
         if (response.status === 429) {
           const seconds = Number(response.headers.get("Retry-After")) || 60;
           pauseUntil = Date.now() + Math.max(1, seconds) * 1000;
@@ -846,73 +851,34 @@
         // The product price stays visible when an estimate cannot be obtained.
       } finally {
         active--;
-        if (!controller.signal.aborted && !retry) {
+        if (!retry) {
           job.finished = true;
           job.result = result;
           job.prices.forEach(price => showPrice(price, result));
           if (result) {
             global.setTimeout(() => {
-              if (controller.signal.aborted) return;
-              job.result = undefined;
-              job.prices.forEach(price => showPrice(price));
-              status.textContent = "Some estimates expired. Select Estimate delivery to update prices.";
+              jobs.delete(job.key);
+              for (const price of job.prices) {
+                if (!price.isConnected) continue;
+                observed.delete(price);
+                showPrice(price);
+              }
+              observeCards();
             }, result.expires - Date.now());
           }
         }
         if (queue.length) runQueue();
-        else if (!active && pin) {
+        else if (!active) {
           const hasEstimate = Array.from(jobs.values()).some(job => job.result);
           status.textContent = hasEstimate
-            ? `Estimates for ${pin} appear on eligible items.`
-            : `No estimate for ${pin} yet. Try another PIN or check delivery at checkout.`;
+            ? "Estimates appear on eligible items."
+            : "Delivery could not be estimated for these items. Check availability at checkout.";
         }
       }
     }
 
-    function resetEstimates() {
-      session.abort();
-      session = new AbortController();
-      jobs.clear();
-      queue.length = 0;
-      observer.disconnect();
-      for (const price of cards()) {
-        observed.delete(price);
-        showPrice(price);
-      }
-    }
-
-    function applyPIN(destination) {
-      resetEstimates();
-      pin = destination;
-      try {
-        global.sessionStorage.setItem(homepageDeliveryPIN, destination);
-      } catch (_) { /* The estimate still works when storage is blocked. */ }
-      status.textContent = `Scroll to an item to see its estimate for ${pin}.`;
-      observeCards();
-    }
-
-    form.addEventListener("submit", event => {
-      event.preventDefault();
-      if (validDeliveryPIN(field.value)) applyPIN(field.value);
-    });
-    field.addEventListener("input", () => {
-      if (!pin || field.value === pin) return;
-      pin = "";
-      resetEstimates();
-      try {
-        global.sessionStorage.removeItem(homepageDeliveryPIN);
-      } catch (_) { /* No persisted PIN to remove. */ }
-      status.textContent = "Select Estimate delivery to check the new PIN.";
-    });
-    document.addEventListener("htmx:afterSettle", () => {
-      if (pin) observeCards();
-    });
-
-    const saved = readHomepageDeliveryPIN();
-    if (validDeliveryPIN(saved)) {
-      field.value = saved;
-      applyPIN(saved);
-    }
+    document.addEventListener("htmx:afterSettle", observeCards);
+    observeCards();
   }
 
   let quotedShippingPIN = "";
@@ -1281,9 +1247,6 @@
     const checkoutAddressForm = document.getElementById("checkout-address-form");
     if (checkoutAddressForm) {
       const liveRates = !!document.querySelector("[data-checkout-live-rates]");
-      const pinField = checkoutAddressForm.elements.namedItem("postal_code");
-      const shoppingPIN = readHomepageDeliveryPIN();
-      if (liveRates && !pinField.value && validDeliveryPIN(shoppingPIN)) pinField.value = shoppingPIN;
       const updateSummary = function () {
         const values = formData(checkoutAddressForm);
         if (liveRates && quotedShippingPIN && quotedShippingPIN !== (values.postal_code || "").trim()) {

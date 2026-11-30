@@ -660,6 +660,9 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
         @ProfileEditor(p)
       } else if p.Route == "/account/addresses" {
         <section class="utility-card account-panel"><div class="utility-panel-heading"><div><p class="eyebrow">DELIVERY DETAILS</p><h2>Saved addresses</h2></div><span class="material-symbols-outlined" aria-hidden="true">location_on</span></div>
+          if p.Filters.Get("from") == "home" {
+            <a class="text-link" href="/">Back to the homepage</a>
+          }
           if len(p.Addresses) > 0 {
             <div class="saved-address-list">
               for _, address := range p.Addresses {
@@ -667,6 +670,9 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
                   <h3>{ address.Name }</h3>
                   <form class="utility-form two-column" action="/account/addresses" method="post" data-address-edit={ address.ID }>
                     @AddressFormFields(address, p.CSRFToken)
+                    if p.Filters.Get("from") == "home" {
+                       <input type="hidden" name="return_to" value="/"/>
+                    }
                     <button class="primary-button" type="submit">Save address</button>
                   </form>
                   <form action="/account/addresses/delete" method="post" data-address-delete={ address.ID } data-confirm="Delete this saved address? Your existing orders keep their delivery details.">
@@ -682,6 +688,9 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
           <h3>Add an address</h3>
           <form class="utility-form two-column" action="/account/addresses" method="post" data-address-create>
             @AddressFormFields(viewmodels.Address{}, p.CSRFToken)
+            if p.Filters.Get("from") == "home" {
+              <input type="hidden" name="return_to" value="/"/>
+            }
             <button class="primary-button" type="submit">Add address</button>
           </form>
         </section>

@@ -64,7 +64,7 @@ test('changing PIN discards an earlier serviceability response', async ({ page }
 });
 
 
-test('homepage pricing follows the submitted PIN and checkout recalculates the delivery split', async ({ page }) => {
+test('homepage uses saved addresses and checkout recalculates the delivery split', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const productChecks = [];
   const checkoutChecks = [];
@@ -90,20 +90,33 @@ test('homepage pricing follows the submitted PIN and checkout recalculates the d
     await route.fulfill({ json: { data: [] } });
   });
 
-  await page.goto('/?fixture_delivery=live');
-  const form = page.locator('[data-home-delivery]');
-  const pin = form.getByLabel('Delivery PIN code');
   const card = page.locator('#page .product-card[data-product="layout-mug"]').first();
-  await expect(card.locator('[data-card-base-price]')).toHaveText('₹500');
+  const status = page.locator('[data-home-delivery-status]');
+  await page.addInitScript(() => sessionStorage.setItem('weevcrafts_delivery_pin', '400001'));
+  await page.goto('/?fixture_delivery=live&fixture_address=guest');
+  await expect(page.getByRole('link', { name: 'Sign in to add a delivery address' })).toBeVisible();
+  await expect(page.getByLabel('Delivery PIN code')).toHaveCount(0);
+  await expect(card.locator('[data-card-provisional-price]')).toHaveText('₹750.00');
+  await expect(card.locator('[data-card-base-price]')).toBeHidden();
+  await expect(card.locator('[data-card-provisional-detail]')).toBeVisible();
   await card.scrollIntoViewIfNeeded();
   expect(productChecks).toHaveLength(0);
-  await pin.fill('110030');
-  await pin.press('Enter');
+
+  await page.goto('/?fixture_delivery=live');
+  await expect(page.getByRole('link', { name: 'Add a delivery address', exact: true })).toBeVisible();
+  await expect(card.locator('[data-card-provisional-price]')).toHaveText('₹750.00');
+  await expect(page.locator('[data-home-delivery]')).toHaveCount(0);
   await card.scrollIntoViewIfNeeded();
-  await expect(form.getByRole('status')).toContainText('No estimate for 110030');
+  expect(productChecks).toHaveLength(0);
+
+  await page.goto('/?fixture_delivery=live&fixture_address=unavailable');
+  await expect(card.locator('[data-card-base-price]')).toHaveText('₹500');
+  await card.scrollIntoViewIfNeeded();
+  await expect(status).toContainText('Delivery could not be estimated');
   await expect(card.locator('[data-card-delivery-price]')).toBeHidden();
-  await pin.fill('500079');
-  await pin.press('Enter');
+
+  await page.goto('/?fixture_delivery=live&fixture_address=available');
+  await expect(page.getByLabel('Delivery PIN code')).toHaveCount(0);
   await card.scrollIntoViewIfNeeded();
   await expect(card.locator('[data-card-delivery-price]')).toHaveText('₹540');
   await expect(card.locator('[data-card-delivery-detail]')).toBeVisible();
@@ -115,7 +128,7 @@ test('homepage pricing follows the submitted PIN and checkout recalculates the d
     { postal_code: '500079', variant_id: '101', quantity: '1' },
   ]);
 
-  await page.goto('/checkout?fixture_delivery=live');
+  await page.goto('/checkout?fixture_delivery=live&fixture_address=available');
   const checkoutPIN = page.locator('#checkout-address-form [name="postal_code"]');
   await expect(checkoutPIN).toHaveValue('500079');
   await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');

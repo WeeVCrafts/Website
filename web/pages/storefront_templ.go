@@ -37,11 +37,11 @@ func StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		deliveryFormShown := false
+		deliveryPricingShown := false
 		for _, s := range storefrontDisplaySections(p, sections) {
 			if !s.Hidden {
-				if s.Type == "products" && p.Route == "/" && p.LiveDeliveryRates && !deliveryFormShown && len(p.SectionProducts[s.ID]) > 0 {
-					templ_7745c5c3_Err = HomeDeliveryPricing().Render(ctx, templ_7745c5c3_Buffer)
+				if s.Type == "products" && p.Route == "/" && !deliveryPricingShown && len(p.SectionProducts[s.ID]) > 0 {
+					templ_7745c5c3_Err = HomeDeliveryPricing(p).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -49,7 +49,7 @@ func StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					deliveryFormShown = true
+					deliveryPricingShown = true
 				}
 				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, " ")
 				if templ_7745c5c3_Err != nil {
@@ -345,7 +345,7 @@ func StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = ProductCards(p.SectionProducts[s.ID], false).Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = HomeProductCards(p, p.SectionProducts[s.ID]).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
@@ -389,7 +389,7 @@ func StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}
-						templ_7745c5c3_Err = ProductCards(p.SectionProducts[s.ID], false).Render(ctx, templ_7745c5c3_Buffer)
+						templ_7745c5c3_Err = HomeProductCards(p, p.SectionProducts[s.ID]).Render(ctx, templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

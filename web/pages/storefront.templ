@@ -9,12 +9,12 @@ import (
 )
 
 templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section) {
-	{{ deliveryFormShown := false }}
+	{{ deliveryPricingShown := false }}
 	for _,s:=range storefrontDisplaySections(p,sections) {
 		if !s.Hidden {
-			if s.Type == "products" && p.Route == "/" && p.LiveDeliveryRates && !deliveryFormShown && len(p.SectionProducts[s.ID]) > 0 {
-				@HomeDeliveryPricing()
-				{{ deliveryFormShown = true }}
+			if s.Type == "products" && p.Route == "/" && !deliveryPricingShown && len(p.SectionProducts[s.ID]) > 0 {
+				@HomeDeliveryPricing(p)
+				{{ deliveryPricingShown = true }}
 			}
 			<div id={ "section-" + s.ID } class={ "sf-section",templ.KV("sf-hide-desktop",s.Responsive.HideDesktop),templ.KV("sf-hide-tablet",s.Responsive.HideTablet),templ.KV("sf-hide-mobile",s.Responsive.HideMobile),templ.KV("home-gifts-band",s.Style=="band") } style={ storefrontSectionStyle(s) } data-storefront-section={ s.ID }>
 				if s.Type=="hero" && p.Storefront!=nil {
@@ -39,11 +39,11 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 						} else if s.Style=="rail" {
 							<div class="home-rail-actions" role="group" aria-label={ "Scroll " + s.Title }><button class="outline-button" type="button" data-rail-direction="-1" aria-controls={ "track-" + s.ID } aria-label={ "Previous " + s.Title }>←</button><button class="outline-button" type="button" data-rail-direction="1" aria-controls={ "track-" + s.ID } aria-label={ "Next " + s.Title }>→</button></div>
 							<div id={ "track-" + s.ID } class="home-arrivals-track" data-rail-track tabindex="0" role="region" aria-label={ s.Title }>
-								@ProductCards(p.SectionProducts[s.ID], false)
+								@HomeProductCards(p, p.SectionProducts[s.ID])
 							</div>
 						} else {
 							<div class={ "product-grid home-product-grid sf-product-grid",templ.KV("home-category-editorial",s.Style=="editorial"),templ.KV("home-gift-grid",s.Style=="band") } data-backend-products={ s.ID }>
-								@ProductCards(p.SectionProducts[s.ID], false)
+								@HomeProductCards(p, p.SectionProducts[s.ID])
 							</div>
 						}
 					</section>

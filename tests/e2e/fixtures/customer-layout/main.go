@@ -26,6 +26,14 @@ func main() {
 		page.Storefront = &config
 		if r.URL.Query().Get("fixture_delivery") == "live" {
 			page.LiveDeliveryRates = true
+			switch r.URL.Query().Get("fixture_address") {
+			case "guest":
+				page.Authenticated, page.IsCustomer, page.AccountUserID = false, false, 0
+			case "available":
+				page.Address.PostalCode = "500079"
+			case "unavailable":
+				page.Address.PostalCode = "110030"
+			}
 			product := viewmodels.Product{ID: 1, VariantID: 101, Slug: "layout-mug", Name: "Ceramic mug", Seller: "Fixture maker",
 				Price: "₹500", PriceCents: 50000, CompareAt: "₹600", Discount: "Save ₹100", InStock: true, ImageURL: "/assets/images/customer/ceramic-mugs.webp"}
 			page.SectionProducts = make(map[string][]viewmodels.Product)
@@ -60,6 +68,9 @@ func main() {
 				Product:     viewmodels.Product{ID: 1, VariantID: 101, Slug: "layout-mug", Name: "Hand painted ceramic coffee mug with traditional floral patterns", Seller: "Independent Indian Ceramics Workshop", Location: "India", Badge: "In stock", Price: "INR 99,999.00", CompareAt: "INR 1,09,999.00", ImageURL: "/assets/images/customer/ceramic-mugs.webp"},
 				VariantName: "Standard", Quantity: quantity, Delivery: "Delivery to serviceable PIN codes in India",
 			}}
+		}
+		if p.LiveDeliveryRates && r.URL.Query().Get("fixture_address") == "available" {
+			p.Address.PostalCode = "500079"
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if r.URL.Path == "/cart" {

@@ -996,7 +996,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		page.ProfileIncomplete = !validProfile(page.UserName, page.UserPhone)
 		if !needsAccountData(r.URL.Path) {
 			var addressID int64
-			addressErr := h.pool.QueryRow(r.Context(), `SELECT id, city, state FROM addresses WHERE user_id=$1 AND country_code='IN' ORDER BY id DESC LIMIT 1`, userID).Scan(&addressID, &page.Address.City, &page.Address.State)
+			addressErr := h.pool.QueryRow(r.Context(), `SELECT id, city, state, postal_code FROM addresses WHERE user_id=$1 AND country_code='IN' ORDER BY id DESC LIMIT 1`, userID).Scan(&addressID, &page.Address.City, &page.Address.State, &page.Address.PostalCode)
 			if addressErr != nil && !errors.Is(addressErr, pgx.ErrNoRows) {
 				return viewmodels.CustomerPage{}, addressErr
 			}
