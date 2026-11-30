@@ -1,3 +1,5 @@
+-- Production recorded version 89 before this tracking schema was introduced.
+-- Keep this migration ahead of the fulfillment analytics views.
 ALTER TABLE marketplace_packages
     ADD COLUMN IF NOT EXISTS estimated_delivery_at timestamptz,
     ADD COLUMN IF NOT EXISTS last_scan_location text NOT NULL DEFAULT '',

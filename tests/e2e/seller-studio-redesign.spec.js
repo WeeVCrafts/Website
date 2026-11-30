@@ -472,6 +472,7 @@ test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-sa
 
   // Reload to confirm persisted media in Postgres & Garage public route works
   await page.reload();
+  await page.locator('[data-product-step-tab="1"]').click();
   await expect(page.locator('[data-media-gallery] [data-media-item]')).toHaveCount(2);
 
   // Set second photo as Cover if primary button visible, then test reorder & auto-save
@@ -491,6 +492,7 @@ test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-sa
   await page.goto('/seller-admin/products');
   const updatedRow = page.locator('tr', { hasText: 'Studio Mug QA ' + suffix + ' Updated' }).first();
   await expect(updatedRow).toContainText('INR 1000.00');
+  await updatedRow.getByRole('button', { name: /More actions for/ }).click();
   const dupForm = updatedRow.locator('form[action="/seller-admin/products/duplicate"]');
   await expect(dupForm).toBeVisible();
   await dupForm.locator('button').click();

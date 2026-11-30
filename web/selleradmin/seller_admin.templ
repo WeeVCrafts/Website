@@ -98,13 +98,13 @@ templ SellerHeader(p viewmodels.SellerAdminPage) {
       }
       <a class="sr-header-help" href="/seller-admin/onboarding#seller-help" aria-label="Seller Help &amp; Guides" title="Help"><span class="material-symbols-outlined" aria-hidden="true">help</span></a>
       @components.NotificationBell()
-      <a class="seller-user" href="/seller-admin/settings" title="Account" aria-label={ "Account for " + p.DisplayName }>
+      <a class="seller-user" href="/seller-admin/settings" title="Account">
         if p.HasAvatar {
-          <img class="seller-user-avatar" src="/seller-admin/profile/photo" alt={ p.DisplayName } width="36" height="36" style="border-radius:9999px;object-fit:cover;"/>
+          <img class="seller-user-avatar" src="/seller-admin/profile/photo" alt="" width="36" height="36" style="border-radius:9999px;object-fit:cover;"/>
         } else {
-          <span class="seller-user-avatar">{ p.Initials }</span>
+          <span class="seller-user-avatar" aria-hidden="true">{ p.Initials }</span>
         }
-        <span><strong>{ p.DisplayName }</strong><small>{ p.RoleLabel }</small></span>
+        <span><strong>{ p.DisplayName }</strong><small>{ p.RoleLabel }</small><span class="sr-only"> account</span></span>
       </a>
       <form class="seller-header-logout" action="/logout" method="post" novalidate><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><button type="submit" aria-label="Log out" title="Log out"><span class="material-symbols-outlined" aria-hidden="true">logout</span><span>Log out</span></button></form>
     </div>

@@ -150,3 +150,62 @@ func TestPaymentReviewMigrationBackfillsRecordedLateCapture(t *testing.T) {
 		t.Fatalf("upgrade replay cases=%d err=%v", cases, err)
 	}
 }
+func TestFulfillmentMigrationWithPreviouslyRecordedVersion89(t *testing.T) {
+	base := openIntegrationPool(t)
+	ctx := context.Background()
+	schema := fmt.Sprintf("qa_fulfillment_upgrade_%d", time.Now().UnixNano())
+	quoted := pgx.Identifier{schema}.Sanitize()
+	if _, err := base.Exec(ctx, "CREATE SCHEMA "+quoted); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = base.Exec(context.Background(), "DROP SCHEMA "+quoted+" CASCADE") })
+	cfg := base.Config().Copy()
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := pool.Exec(ctx, `CREATE TABLE schema_migrations(version bigint PRIMARY KEY, applied_at timestamptz DEFAULT now())`); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := fs.ReadDir(migrationFiles, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		version, err := migrationVersion(entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version > 90 {
+			continue
+		}
+		data, err := migrationFiles.ReadFile("migrations/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(data)); err != nil {
+			t.Fatalf("historical migration %s: %v", entry.Name(), err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES($1)`, version); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The deployed database recorded version 89 before the tracking schema existed.
+	if _, err := pool.Exec(ctx, `INSERT INTO schema_migrations(version) VALUES (89) ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyMigrations(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var upgraded bool
+	err = pool.QueryRow(ctx, `SELECT to_regclass('marketplace_package_scans') IS NOT NULL
+		AND to_regclass('marketplace_packing_videos') IS NOT NULL
+		AND to_regclass('mv_courier_lane_metrics') IS NOT NULL
+		AND to_regclass('mv_shipping_margin_metrics') IS NOT NULL
+		AND EXISTS (SELECT 1 FROM schema_migrations WHERE version=100)`).Scan(&upgraded)
+	if err != nil || !upgraded {
+		t.Fatalf("expected upgraded fulfillment schema, got %v (error %v)", upgraded, err)
+	}
+}
