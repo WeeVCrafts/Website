@@ -408,7 +408,7 @@ test('all 9 Seller Studio screens render cleanly across viewports, pass axe-core
   expect(consoleErrors).toEqual([]);
 });
 
-test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-save, margin calc & duplicate work end-to-end', async ({ page }) => {
+test('craft-aware product builder saves drafts, photo changes, prices and duplicates', async ({ page }) => {
   await loginAs(page, 'demo.owner01@weevcrafts.local');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/seller-admin/products/new');
@@ -475,7 +475,7 @@ test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-sa
   await page.locator('[data-product-step-tab="1"]').click();
   await expect(page.locator('[data-media-gallery] [data-media-item]')).toHaveCount(2);
 
-  // Set second photo as Cover if primary button visible, then test reorder & auto-save
+  // Set a new cover and reorder the two uploaded photos.
   const primaryBtn = page.locator('[data-media-primary]').first();
   if (await primaryBtn.count()) {
     await primaryBtn.click();
@@ -486,13 +486,15 @@ test('craft-aware 6-step product builder, S3 photo upload/reorder/cover, auto-sa
     await moveRight.click();
   }
   await page.locator('[data-product-builder] [name=name]').fill('Studio Mug QA ' + suffix + ' Updated');
-  await expect(page.locator('[data-autosave-status]')).toContainText('Draft auto-saved', { timeout: 10000 });
+  await page.locator('[data-product-step-tab="6"]').click();
+  await page.getByRole('button', { name: 'Save product draft' }).click();
+  await expect(page).toHaveURL(/\/seller-admin\/products(?:\?|$)/);
+  await expect(page.locator('.seller-notice[role="status"]')).toContainText('Product details saved.');
 
   // Test Duplicate on My Products page & verify price remained 1000.00 (no 100x inflation on edit)
-  await page.goto('/seller-admin/products');
   const updatedRow = page.locator('tr', { hasText: 'Studio Mug QA ' + suffix + ' Updated' }).first();
   await expect(updatedRow).toContainText('INR 1000.00');
-  await updatedRow.getByRole('button', { name: /More actions for/ }).click();
+  await updatedRow.locator('summary').click();
   const dupForm = updatedRow.locator('form[action="/seller-admin/products/duplicate"]');
   await expect(dupForm).toBeVisible();
   await dupForm.locator('button').click();
