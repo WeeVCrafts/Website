@@ -1,4 +1,5 @@
 const { expect, test } = require('@playwright/test');
+const sharp = require('sharp');
 
 const productPath = '/products/layout-gallery';
 
@@ -16,6 +17,37 @@ async function swipeLeft(session, x, y) {
   }
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
+
+test('responsive storefront gallery fits square, portrait and landscape photos to the frame', async ({ page }) => {
+  const photos = [
+    { name: 'ceramic-mugs', width: 400, height: 400 },
+    { name: 'terracotta-planter', width: 400, height: 600 },
+    { name: 'terracotta-lamp', width: 600, height: 400 },
+  ];
+  for (const { name, width, height } of photos) {
+    const body = await sharp({ create: { width, height, channels: 3, background: '#2b6f53' } }).webp().toBuffer();
+    await page.route(`**/${name}*.webp*`, route => route.fulfill({ contentType: 'image/webp', body }));
+  }
+
+  await page.goto(productPath);
+  const frame = page.locator('.gallery-main');
+  const thumbs = page.locator('[data-gallery-select]');
+  for (const width of [320, 390, 683, 720, 721, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [index, photo] of photos.entries()) {
+      await thumbs.nth(index).press('Enter');
+      const image = frame.locator('img[data-gallery-media]:visible');
+      await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0 && img.currentSrc)).toContain(photo.name);
+      const bounds = await frame.boundingBox();
+      const imageBounds = await image.boundingBox();
+      expect(Math.abs(bounds.height - bounds.width * photo.height / photo.width)).toBeLessThan(1);
+      for (const edge of ['x', 'y', 'width', 'height']) {
+        expect(Math.abs(bounds[edge] - imageBounds[edge])).toBeLessThan(1);
+      }
+    }
+    await expectPageReflow(page);
+  }
+});
 
 test('responsive storefront gallery uses a bounded rail and keeps the single-photo state', async ({ page }) => {
   await page.goto(productPath, { waitUntil: 'domcontentloaded' });
