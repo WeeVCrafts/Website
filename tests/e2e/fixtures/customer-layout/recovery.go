@@ -79,6 +79,7 @@ func registerRecoveryRoutes(mux *http.ServeMux) {
 		}
 		product.Media = append(product.Media, viewmodels.ProductMedia{URL: "/qa-gallery-video.mp4", ContentType: "video/mp4", IsVideo: true})
 		p.Product = product
+		p.Products = []viewmodels.Product{mug}
 		renderFixture(w, r, pages.ProductDetail(p))
 	})
 	mux.HandleFunc("GET /qa-gallery-video.mp4", func(w http.ResponseWriter, r *http.Request) {

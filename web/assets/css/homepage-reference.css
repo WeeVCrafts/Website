@@ -45,7 +45,6 @@
 .storefront-body.homepage-reference .trust-strip .material-symbols-outlined {font-size:38px;color:#c6421d;}
 .storefront-body.homepage-reference .trust-strip b {font:600 15px/1.3 var(--sans);color:#181e18;}
 .storefront-body.homepage-reference .trust-strip small {font-size:12px!important;line-height:1.35;margin-top:3px;}
-.storefront-body.homepage-reference .home-page .product-card .product-media > a > img {object-fit:cover;}
 .storefront-body.homepage-reference .sf-product-section {width:calc(100% - 104px);max-width:1432px;}
 .storefront-body.homepage-reference .sf-product-section .section-head {margin-bottom:24px;align-items:end;}
 .storefront-body.homepage-reference .sf-product-section .section-head h2 {font-size:36px;line-height:1.15;color:var(--brand-primary);}

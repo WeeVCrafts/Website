@@ -18,24 +18,29 @@ async function swipeLeft(session, x, y) {
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-test('responsive storefront fills homepage thumbnails and shows the full photo on the product page', async ({ page }) => {
+async function expectThumbnailToFillFrame(frame, width) {
+  const image = frame.locator('img');
+  await image.scrollIntoViewIfNeeded();
+  await expect.poll(() => image.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  const { data, info } = await sharp(await frame.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const x = Math.floor(info.width / 2);
+  for (const y of [5, info.height - 6]) {
+    const offset = (y * info.width + x) * info.channels;
+    expect(data[offset + 1] - data[offset], `photo color at row ${y} at ${width}px`).toBeGreaterThan(60);
+  }
+}
+
+test('responsive storefront fills homepage and recommendation thumbnails and preserves the full detail photo', async ({ page }) => {
   const body = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#176a42' } }).webp().toBuffer();
   await page.route('**/ceramic-mugs*.webp*', route => route.fulfill({ contentType: 'image/webp', body }));
   await page.goto('/?fixture_delivery=live');
   const card = page.locator('.home-page .product-card[data-product="layout-mug"]').first();
   const frame = card.locator('.product-media');
-  const image = frame.locator('img');
+  const widths = [320, 390, 801, 1440];
 
-  for (const width of [320, 390, 801, 1440]) {
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
-    await image.scrollIntoViewIfNeeded();
-    await expect(image).toHaveJSProperty('complete', true);
-    const { data, info } = await sharp(await frame.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const x = Math.floor(info.width / 2);
-    for (const y of [5, info.height - 6]) {
-      const offset = (y * info.width + x) * info.channels;
-      expect(data[offset + 1] - data[offset], `photo color at row ${y} at ${width}px`).toBeGreaterThan(60);
-    }
+    await expectThumbnailToFillFrame(frame, width);
     await expectPageReflow(page);
   }
 
@@ -47,6 +52,17 @@ test('responsive storefront fills homepage thumbnails and shows the full photo o
   const bounds = await gallery.boundingBox();
   expect(Math.abs(bounds.width - bounds.height)).toBeLessThan(1);
   await expect(photo).toHaveCSS('object-fit', 'contain');
+
+  await page.goto(productPath);
+  const recommendations = page.locator('section').filter({ has: page.getByRole('heading', { name: 'More to explore', exact: true }) });
+  const recommendation = recommendations.locator('.product-card[data-product="layout-mug"]');
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectThumbnailToFillFrame(recommendation.locator('.product-media'), width);
+    await expectPageReflow(page);
+  }
+  await recommendation.getByRole('link', { name: 'Ceramic mug', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/products\/layout-mug$/);
 });
 
 test('responsive storefront gallery fits square, portrait and landscape photos to the frame', async ({ page }) => {
