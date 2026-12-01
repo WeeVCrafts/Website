@@ -18,6 +18,37 @@ async function swipeLeft(session, x, y) {
   await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
+test('responsive storefront fills homepage thumbnails and shows the full photo on the product page', async ({ page }) => {
+  const body = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#176a42' } }).webp().toBuffer();
+  await page.route('**/ceramic-mugs*.webp*', route => route.fulfill({ contentType: 'image/webp', body }));
+  await page.goto('/?fixture_delivery=live');
+  const card = page.locator('.home-page .product-card[data-product="layout-mug"]').first();
+  const frame = card.locator('.product-media');
+  const image = frame.locator('img');
+
+  for (const width of [320, 390, 801, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveJSProperty('complete', true);
+    const { data, info } = await sharp(await frame.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const x = Math.floor(info.width / 2);
+    for (const y of [5, info.height - 6]) {
+      const offset = (y * info.width + x) * info.channels;
+      expect(data[offset + 1] - data[offset], `photo color at row ${y} at ${width}px`).toBeGreaterThan(60);
+    }
+    await expectPageReflow(page);
+  }
+
+  await card.getByRole('link', { name: 'Ceramic mug' }).press('Enter');
+  await expect(page).toHaveURL(/\/products\/layout-mug$/);
+  const gallery = page.locator('.gallery-main');
+  const photo = gallery.locator('img[data-gallery-media]');
+  await expect.poll(() => photo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+  const bounds = await gallery.boundingBox();
+  expect(Math.abs(bounds.width - bounds.height)).toBeLessThan(1);
+  await expect(photo).toHaveCSS('object-fit', 'contain');
+});
+
 test('responsive storefront gallery fits square, portrait and landscape photos to the frame', async ({ page }) => {
   const photos = [
     { name: 'ceramic-mugs', width: 400, height: 400 },
