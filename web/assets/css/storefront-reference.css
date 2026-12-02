@@ -72,7 +72,7 @@
 .storefront-body .product-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--line); border-radius:5px; background:var(--surface); overflow:hidden; box-shadow:none; }
 .storefront-body .product-card .product-media { width:100%; aspect-ratio:3 / 4; position:relative; min-height:0; background:#f5f3ee; overflow:hidden; border-radius:8px 8px 0 0; }
 .storefront-body .product-card .product-media img { height:100%; width:100%; object-fit:contain; object-position:center; }
-.storefront-body :is(.home-page, .product-recommendations) .product-card .product-media img { object-fit:cover; }
+.storefront-body :is(.home-page, .product-recommendations, .listing-product-grid) .product-card .product-media img { object-fit:cover; }
 .storefront-body .product-card--compact .product-media { aspect-ratio:3 / 4; }
 .storefront-body .product-card .heart { width:44px; height:44px; min-height:44px; right:6px; top:6px; background:#fffdf9; color:#49463d; box-shadow:none; }
 .storefront-body .product-card .heart .material-symbols-outlined { font-size:21px; }

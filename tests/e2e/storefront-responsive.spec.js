@@ -65,6 +65,27 @@ test('responsive storefront fills homepage and recommendation thumbnails and pre
   await expect(page).toHaveURL(/\/products\/layout-mug$/);
 });
 
+test('responsive storefront New arrivals View all fills listing photo frames', async ({ page }) => {
+  const body = await sharp({ create: { width: 400, height: 400, channels: 3, background: '#176a42' } }).webp().toBuffer();
+  await page.route('**/ceramic-mugs*.webp*', route => route.fulfill({ contentType: 'image/webp', body }));
+  await page.goto('/?fixture_delivery=live');
+
+  const listingPath = '/products?sort=newest&availability=in-stock';
+  await page.getByRole('link', { name: 'View all', exact: true }).and(page.locator(`a[href="${listingPath}"]`)).press('Enter');
+  await expect(page).toHaveURL(/\/products\?sort=newest&availability=in-stock$/);
+  await expect(page.getByLabel('Sort by')).toHaveValue('newest');
+  await expect(page.getByRole('link', { name: 'Remove In stock' })).toBeVisible();
+  const card = page.locator('#listing-results .product-card[data-product="layout-mug"]');
+
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectThumbnailToFillFrame(card.locator('.product-media'), width);
+    await expectPageReflow(page);
+  }
+  await card.getByRole('link', { name: 'Ceramic mug', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/products\/layout-mug$/);
+});
+
 test('responsive storefront gallery fits square, portrait and landscape photos to the frame', async ({ page }) => {
   const photos = [
     { name: 'ceramic-mugs', width: 400, height: 400 },

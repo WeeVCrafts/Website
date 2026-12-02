@@ -58,6 +58,14 @@ func registerRecoveryRoutes(mux *http.ServeMux) {
 			{ID: "103", Name: "White", SKU: "MUG-W", Price: "₹500", Available: "0"},
 		},
 	}
+	mux.HandleFunc("GET /products", func(w http.ResponseWriter, r *http.Request) {
+		p := recoveryCustomerPage(r)
+		p.Filters = r.URL.Query()
+		p.Sort = p.Filters.Get("sort")
+		p.Products = []viewmodels.Product{mug}
+		p.Page, p.Pages = 1, 1
+		renderFixture(w, r, pages.Listing(p))
+	})
 	mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 		p := recoveryCustomerPage(r)
 		p.Query = r.URL.Query().Get("q")
