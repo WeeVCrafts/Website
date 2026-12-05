@@ -16,32 +16,9 @@ templ HomeSectionEmpty(copy string) {
  <div class="home-section-empty"><p>{ copy }</p><a class="text-link" href="/products">Browse the collection <span aria-hidden="true">→</span></a></div>
 }
 
-templ HomeDeliveryPricing(p viewmodels.CustomerPage) {
- if homeUsesProvisionalPrice(p) {
-  <div class="container">
-   <aside class="home-delivery-pricing" data-home-provisional aria-label="Delivery pricing">
-    <p>Homepage prices are provisional until we know where to deliver.</p>
-    if !p.Authenticated {
-     <a class="outline-button" href="/login?next=%2Faccount%2Faddresses%3Ffrom%3Dhome">Sign in to add a delivery address</a>
-    } else {
-     <a class="outline-button" href="/account/addresses?from=home">Add a delivery address</a>
-    }
-   </aside>
-  </div>
- } else if !p.StorefrontPreview && p.LiveDeliveryRates && homeDeliveryPIN(p) != "" {
-  <div class="container">
-   <aside class="home-delivery-pricing" data-home-delivery={ homeDeliveryPIN(p) } aria-label="Delivery pricing">
-    <div><p>Eligible prices include half the estimated delivery for one item to your saved address. Checkout confirms the total.</p>
-    <small data-home-delivery-status role="status"></small></div>
-    <a class="text-link" href="/account/addresses?from=home">Manage delivery addresses</a>
-   </aside>
-  </div>
- }
-}
-
-templ HomeProductCards(p viewmodels.CustomerPage, products []viewmodels.Product) {
+templ HomeProductCards(products []viewmodels.Product) {
  for _, product := range products {
-  @components.ProductCard(homePriceProduct(p, product), false)
+  @components.ProductCard(product, false)
  }
 }
 
@@ -57,7 +34,7 @@ templ HomeNewArrivals(p viewmodels.CustomerPage) {
    @HomeSectionEmpty("New arrivals will appear when available pieces are published.")
   } else {
    <div class="home-rail-actions" role="group" aria-label="Scroll new arrivals"><button class="outline-button" type="button" data-rail-direction="-1" aria-label="Previous new arrivals" aria-controls="home-arrivals-track"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button><button class="outline-button" type="button" data-rail-direction="1" aria-label="Next new arrivals" aria-controls="home-arrivals-track"><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button></div>
-   <div id="home-arrivals-track" class="home-arrivals-track" data-rail-track tabindex="0" role="region" aria-label="New arrivals products" data-backend-products="new-arrivals">@HomeProductCards(p,p.HomeNewArrivals)</div>
+   <div id="home-arrivals-track" class="home-arrivals-track" data-rail-track tabindex="0" role="region" aria-label="New arrivals products" data-backend-products="new-arrivals">@HomeProductCards(p.HomeNewArrivals)</div>
   }
  </section>
 }
@@ -73,7 +50,7 @@ templ HomeCategoryAndGifts(p viewmodels.CustomerPage) {
   if len(p.HomeCategoryProducts)==0 {
    @HomeSectionEmpty("Available products in this category will appear here.")
   } else {
-   <div class="home-category-editorial" data-backend-products="category">@HomeProductCards(p,p.HomeCategoryProducts)</div>
+   <div class="home-category-editorial" data-backend-products="category">@HomeProductCards(p.HomeCategoryProducts)</div>
   }
  </section>
  <section class="home-gifts-band" aria-labelledby="home-gifts-title"><div class="container section">
@@ -81,7 +58,7 @@ templ HomeCategoryAndGifts(p viewmodels.CustomerPage) {
   if len(p.HomeGifts)==0 {
    @HomeSectionEmpty("Available gifts under ₹1,500 will appear here as the collection grows.")
   } else {
-   <div class="home-gift-grid" data-backend-products="gifts">@HomeProductCards(p,p.HomeGifts)</div>
+   <div class="home-gift-grid" data-backend-products="gifts">@HomeProductCards(p.HomeGifts)</div>
   }
  </div></section>
 }

@@ -1706,7 +1706,7 @@ func ProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProductForm
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 166, "</div><p class=\"seller-form-wide seller-form-note\">Set or update your reusable measurements in <a href=\"/seller-admin/setup?kind=parcel\">Parcel profiles</a>.</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 166, "</div><p class=\"seller-form-wide seller-form-note\">Set reusable parcel profiles or <a href=\"/seller-admin/setup?kind=parcel#wrapped-products\">measure saved options for automatic packing</a>.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

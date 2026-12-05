@@ -12,6 +12,29 @@ import (
 
 var marketplaceIST = time.FixedZone("IST", 19800)
 
+func packingMeasurementValue(value int) string {
+	if value < 1 {
+		return ""
+	}
+	return fmt.Sprint(value)
+}
+
+func quotedSingleItemParcel(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder, lines []commercePackingLine) ports.Parcel {
+	if len(lines) != 1 || lines[0].Remaining != 1 {
+		return ports.Parcel{}
+	}
+	quantity := 0
+	for _, item := range p.Lines {
+		if item.SellerID == seller.SellerID {
+			quantity += item.Quantity
+		}
+	}
+	if quantity == 1 && seller.QuotedParcel.WeightGrams >= 100 {
+		return seller.QuotedParcel
+	}
+	return ports.Parcel{}
+}
+
 func commerceMoney(v int64) string {
 	sign := ""
 	if v < 0 {

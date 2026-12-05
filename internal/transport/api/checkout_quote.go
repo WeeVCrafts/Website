@@ -31,6 +31,12 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 	}
 	var cart domaincommerce.Cart
 	r = r.WithContext(domaincommerce.WithStoreCredit(r.Context(), r.URL.Query().Get("use_store_credit") == "true"))
+	speed := r.URL.Query().Get("delivery_speed")
+	if speed != "" && speed != "standard" && speed != "faster" {
+		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_OPTION_INVALID", "Choose an available delivery option.")
+		return
+	}
+	r = r.WithContext(domaincommerce.WithDeliverySelection(r.Context(), speed, ""))
 	var err error
 	if token := r.URL.Query().Get("intent"); token != "" {
 		cart, err = h.cart.GetCheckoutCart(r.Context(), session.UserID, token)
@@ -55,6 +61,10 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ports.ErrCartNotFound):
 			writeError(w, http.StatusUnprocessableEntity, "CART_EMPTY", "Your cart is empty or has expired. Add items before checkout.")
 		case errors.Is(err, ports.ErrQuoteChanged):
+			if speed == "faster" {
+				writeError(w, http.StatusConflict, "DELIVERY_OPTION_CHANGED", "Faster delivery is no longer available. Review the current delivery options.")
+				return
+			}
 			writeError(w, http.StatusConflict, "CART_CHANGED", "Your cart changed. Return to your cart to review the current items.")
 		case errors.Is(err, ports.ErrInsufficientStock), errors.Is(err, ports.ErrInvalidState):
 			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items are unavailable or exceed current stock. Update your cart.")

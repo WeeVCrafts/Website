@@ -18,7 +18,6 @@ type Product struct {
 	SKU                                                                                                                     string
 	CSRFToken                                                                                                               string
 	Price, CompareAt, Discount                                                                                              string
-	HomeProvisionalPrice                                                                                                    string
 	Rating                                                                                                                  string
 	Reviews                                                                                                                 int
 	InStock, HasCompareAt, Saved                                                                                            bool

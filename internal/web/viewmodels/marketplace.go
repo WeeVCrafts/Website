@@ -24,6 +24,7 @@ type MarketplacePage struct {
 	ShippingConfigured, BookingsEnabled            bool
 	CheckoutEnabled                                bool
 	PackingVideoUploads                            bool
+	PackingReviewProblem                           string
 	Analytics                                      *ports.FulfillmentAnalytics
 	AnalyticsUnavailable                           bool
 	Tab                                            string

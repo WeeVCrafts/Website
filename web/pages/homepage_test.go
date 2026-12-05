@@ -38,6 +38,18 @@ func TestHomepageTrustRendersOnceAfterCollections(t *testing.T) {
 	}
 }
 
+func TestHomepageKeepsSellerPriceWithoutDeliveryAddress(t *testing.T) {
+	product := viewmodels.Product{ID: 1, VariantID: 1, Slug: "craft", Name: "Craft", Price: "INR 139.00", PriceCents: 13900, CompareAt: "INR 169.00", InStock: true}
+	var out bytes.Buffer
+	if err := HomeProductCards([]viewmodels.Product{product}).Render(context.Background(), &out); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	if !strings.Contains(html, ">INR 139.00</strong>") || strings.Contains(html, "₹208.5") || strings.Contains(html, "Provisional price") {
+		t.Fatalf("homepage must show the seller price independently of delivery: %s", html)
+	}
+}
+
 func TestOtherStorefrontPagesRetainHeaderAndFooter(t *testing.T) {
 	c := storefront.Defaults()
 	var out bytes.Buffer

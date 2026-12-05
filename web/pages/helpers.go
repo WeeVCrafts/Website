@@ -821,26 +821,6 @@ func checkoutMoney(amount string) string {
 	return amount
 }
 
-func homeDeliveryPIN(p viewmodels.CustomerPage) string {
-	pin := p.Address.PostalCode
-	if p.IsCustomer && len(pin) == 6 && pin[0] != '0' && strings.Trim(pin, "0123456789") == "" {
-		return pin
-	}
-	return ""
-}
-
-func homeUsesProvisionalPrice(p viewmodels.CustomerPage) bool {
-	return p.Route == "/" && !p.StorefrontPreview && (!p.Authenticated || p.IsCustomer && homeDeliveryPIN(p) == "")
-}
-
-func homePriceProduct(p viewmodels.CustomerPage, product viewmodels.Product) viewmodels.Product {
-	if homeUsesProvisionalPrice(p) && product.PriceCents > 0 {
-		cents := product.PriceCents
-		product.HomeProvisionalPrice = checkoutMoney("INR " + storefrontReadMoney(cents + cents/2 + cents%2))
-	}
-	return product
-}
-
 func orderDateLabel(order viewmodels.Order) string {
 	if order.Confirmed() || order.HasPaymentReceipt() {
 		return "Order date"

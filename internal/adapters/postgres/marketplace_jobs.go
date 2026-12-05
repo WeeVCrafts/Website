@@ -62,6 +62,21 @@ func (r *MarketplaceRepository) FinishJob(ctx context.Context, j ports.Marketpla
 	if j.Kind == "cancel_items" && workErr != nil {
 		return r.recordCancellationJobFailure(ctx, j, status, delay, workErr)
 	}
+	if j.Kind == "book_package" && errors.Is(workErr, ports.ErrCheckoutCourierChanged) {
+		const reason = "The selected courier no longer meets the checkout rate or transit promise. Review the shipment before retrying."
+		return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE marketplace_jobs SET status='failed',last_error=$2,claimed_at=NULL
+				WHERE id=$1 AND status='running' AND attempts=$3`, j.ID, reason, j.Attempts)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			var order, seller int64
+			if err := tx.QueryRow(ctx, `SELECT order_id,seller_id FROM marketplace_packages WHERE id=$1`, j.ResourceID).Scan(&order, &seller); err != nil {
+				return err
+			}
+			return marketplaceCase(ctx, tx, order, seller, j.ResourceID, "provider_error", reason)
+		})
+	}
 	_, err := r.pool.Exec(ctx, `UPDATE marketplace_jobs SET status=$2,last_error=$3,available_at=now()+$4::interval,claimed_at=NULL WHERE id=$1 AND status='running' AND attempts=$5`, j.ID, status, message, delay.String(), j.Attempts)
 	if err != nil {
 		return err
@@ -114,7 +129,9 @@ func (r *MarketplaceRepository) recordCancellationJobFailure(ctx context.Context
 
 func (r *MarketplaceRepository) ShippingOrder(ctx context.Context, id int64) (ports.ShippingOrder, error) {
 	var s ports.ShippingOrder
-	err := r.pool.QueryRow(ctx, `SELECT p.order_id,p.seller_id,p.requested_by,o.order_number,p.reference,p.pickup_location,p.weight_grams,p.length_cm,p.width_cm,p.height_cm,COALESCE(p.provider_order_id,0),COALESCE(p.provider_shipment_id,0),p.pending_action,p.provider_status,p.awb,p.courier,p.pickup_reference,p.label_url,p.manifest_url,o.address_snapshot,o.created_at,u.email,COALESCE(o.address_snapshot->>'postal_code',''),COALESCE(p.checkout_courier_id,0),COALESCE(p.checkout_rate_cents,0),COALESCE(p.pickup_address_snapshot->>'postal_code','') FROM marketplace_packages p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.id=$1`, id).Scan(&s.OrderID, &s.SellerID, &s.RequestedBy, &s.OrderNumber, &s.Reference, &s.PickupLocation, &s.WeightGrams, &s.LengthCM, &s.WidthCM, &s.HeightCM, &s.ProviderOrderID, &s.ProviderShipmentID, &s.PendingAction, &s.ProviderStatus, &s.AWB, &s.Courier, &s.PickupReference, &s.LabelURL, &s.ManifestURL, &s.Address, &s.PlacedAt, &s.Email, &s.DeliveryPostalCode, &s.CheckoutCourierID, &s.CheckoutRateCents, &s.PickupPostalCode)
+	err := r.pool.QueryRow(ctx, `SELECT p.order_id,p.seller_id,p.requested_by,o.order_number,p.reference,p.pickup_location,p.weight_grams,p.length_cm,p.width_cm,p.height_cm,COALESCE(p.provider_order_id,0),COALESCE(p.provider_shipment_id,0),p.pending_action,p.provider_status,p.awb,p.courier,p.pickup_reference,p.label_url,p.manifest_url,o.address_snapshot,o.created_at,u.email,COALESCE(o.address_snapshot->>'postal_code',''),COALESCE(p.checkout_courier_id,0),COALESCE(p.checkout_rate_cents,0),COALESCE(p.pickup_address_snapshot->>'postal_code',''),
+		COALESCE(p.checkout_transit_days,(SELECT (d.estimate->>'transit_days')::int FROM order_delivery_decisions d WHERE d.order_id=p.order_id AND d.seller_id=p.seller_id),0)
+		FROM marketplace_packages p JOIN orders o ON o.id=p.order_id JOIN users u ON u.id=o.user_id WHERE p.id=$1`, id).Scan(&s.OrderID, &s.SellerID, &s.RequestedBy, &s.OrderNumber, &s.Reference, &s.PickupLocation, &s.WeightGrams, &s.LengthCM, &s.WidthCM, &s.HeightCM, &s.ProviderOrderID, &s.ProviderShipmentID, &s.PendingAction, &s.ProviderStatus, &s.AWB, &s.Courier, &s.PickupReference, &s.LabelURL, &s.ManifestURL, &s.Address, &s.PlacedAt, &s.Email, &s.DeliveryPostalCode, &s.CheckoutCourierID, &s.CheckoutRateCents, &s.PickupPostalCode, &s.CheckoutTransitDays)
 	if err != nil {
 		return s, err
 	}
@@ -192,6 +209,11 @@ func (r *MarketplaceRepository) SavePackage(ctx context.Context, id int64, s por
 		}
 		if result.RowsAffected() != 1 {
 			return ports.ErrShippingPending
+		}
+		if s.RevalidatedFreightCents > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE marketplace_packages SET revalidated_freight_cents=COALESCE(revalidated_freight_cents,$2) WHERE id=$1 AND awb<>''`, id, s.RevalidatedFreightCents); err != nil {
+				return err
+			}
 		}
 		if previous != target {
 			if target == "cancelled" {
@@ -289,6 +311,11 @@ func (r *MarketplaceRepository) SavePackage(ctx context.Context, id int64, s por
 				return err
 			}
 		}
+		if (target == "created" || target == "pickup_scheduled") && pending != "cancel" {
+			if err := queueSellerBookingEmail(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		return refreshMarketplaceAggregate(ctx, tx, order, seller)
 	})
 }
@@ -309,7 +336,10 @@ func refreshMarketplaceAggregate(ctx context.Context, tx pgx.Tx, order, seller i
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE orders o SET lifecycle_status=CASE WHEN NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=o.id AND quantity>cancelled_quantity) THEN 'cancelled' WHEN NOT EXISTS(SELECT 1 FROM seller_fulfillments WHERE order_id=o.id AND lifecycle_status NOT IN ('delivered','cancelled')) THEN 'completed' WHEN EXISTS(SELECT 1 FROM marketplace_packages WHERE order_id=o.id AND status='delivered') THEN 'partially_delivered' WHEN EXISTS(SELECT 1 FROM marketplace_packages WHERE order_id=o.id AND status IN ('picked_up','in_transit','out_for_delivery','ndr','rto')) THEN 'partially_shipped' ELSE 'confirmed' END, status=CASE WHEN NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=o.id AND quantity>cancelled_quantity) THEN 'cancelled' WHEN NOT EXISTS(SELECT 1 FROM seller_fulfillments WHERE order_id=o.id AND lifecycle_status NOT IN ('delivered','cancelled')) AND EXISTS(SELECT 1 FROM seller_fulfillments WHERE order_id=o.id AND lifecycle_status='delivered') THEN 'delivered' ELSE status END,updated_at=now() WHERE id=$1`, order)
-	return err
+	if err != nil {
+		return err
+	}
+	return queueOrderDeliveredEmail(ctx, tx, order)
 }
 
 func (r *MarketplaceRepository) QueueMaintenance(ctx context.Context) error {
@@ -320,7 +350,9 @@ func (r *MarketplaceRepository) QueueMaintenance(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(727412)`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `SELECT marketplace_enqueue('book_package',p.id,'track:'||p.id||':'||to_char(now(),'YYYYMMDDHH24MI')) FROM marketplace_packages p WHERE p.delivery_method='shiprocket' AND p.next_check_at<=now() AND p.status NOT IN ('delivered','cancelled') AND (EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=p.order_id AND sf.seller_id=p.seller_id AND sf.lifecycle_status IN ('ready_to_ship','shipped')) OR EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.id=p.replacement_claim_id AND c.status='inspected')) ORDER BY p.next_check_at LIMIT 20`)
+		_, err := tx.Exec(ctx, `SELECT marketplace_enqueue('book_package',p.id,'track:'||p.id||':'||to_char(now(),'YYYYMMDDHH24MI')) FROM marketplace_packages p WHERE p.delivery_method='shiprocket' AND p.next_check_at<=now() AND p.status NOT IN ('delivered','cancelled')
+			AND NOT EXISTS(SELECT 1 FROM marketplace_cases c WHERE c.package_id=p.id AND c.kind='provider_error' AND c.status='open' AND c.reason LIKE 'The selected courier no longer meets%')
+			AND (EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=p.order_id AND sf.seller_id=p.seller_id AND sf.lifecycle_status IN ('ready_to_ship','shipped')) OR EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.id=p.replacement_claim_id AND c.status='inspected')) ORDER BY p.next_check_at LIMIT 20`)
 		if err != nil {
 			return err
 		}
@@ -333,7 +365,10 @@ func (r *MarketplaceRepository) QueueMaintenance(ctx context.Context) error {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO marketplace_cases(order_id,seller_id,kind,reason) SELECT sf.order_id,sf.seller_id,'seller_escalation','Seller has not accepted the paid order within 48 hours' FROM seller_fulfillments sf JOIN orders o ON o.id=sf.order_id WHERE sf.lifecycle_status='new' AND sf.created_at<=now()-interval '48 hours' AND o.status='paid' ON CONFLICT DO NOTHING`)
-		return err
+		if err != nil {
+			return err
+		}
+		return queueShippingDigest(ctx, tx)
 	})
 }
 func (r *MarketplaceRepository) EnqueueScheduled(ctx context.Context, kind, key string) error {

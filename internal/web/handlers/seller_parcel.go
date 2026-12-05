@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
 	"github.com/wecratfs/commerce/web/components"
@@ -19,12 +20,47 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 		p.Values = r.PostForm
 		phase := p.Values.Get("phase")
 		var err error
+		num := func(key string) int { n, _ := strconv.Atoi(p.Values.Get(key)); return n }
+		dimensions := func(prefix string) packaging.Size {
+			return packaging.Size{L: num(prefix + "_l"), W: num(prefix + "_w"), H: num(prefix + "_h")}
+		}
 		switch phase {
 		case "create":
-			num := func(key string) int { n, _ := strconv.Atoi(p.Values.Get(key)); return n }
 			err = h.Repository.CreateSellerParcel(r.Context(), actor, p.Values.Get("profile_name"), ports.Parcel{
 				WeightGrams: num("weight_grams"), LengthCM: num("length_cm"), WidthCM: num("width_cm"), HeightCM: num("height_cm"),
 			})
+		case "save_carton":
+			if p.Values.Get("verified") != "yes" {
+				err = ports.ErrShippingInput
+				break
+			}
+			carton := packaging.Carton{Name: p.Value("carton_name"), Pickup: p.Value("packing_pickup"), Inside: dimensions("inner"), Outside: dimensions("outer"),
+				Tare: num("tare"), Filler: num("filler"), MaxGross: num("gross"), MaterialCents: num("material_cents")}
+			if stock := p.Value("stock"); stock != "" {
+				count, parseErr := strconv.Atoi(stock)
+				if parseErr != nil {
+					err = ports.ErrShippingInput
+					break
+				}
+				carton.Available = &count
+			}
+			err = h.Repository.SaveSellerCarton(r.Context(), actor, carton)
+		case "archive_carton":
+			err = h.Repository.ArchiveSellerCarton(r.Context(), actor, int64(num("carton_id")))
+		case "save_wrap":
+			rotation := p.Value("rotation")
+			if p.Value("verified") != "yes" || (rotation != "fixed" && rotation != "upright" && rotation != "any") {
+				err = ports.ErrShippingInput
+				break
+			}
+			item := packaging.Item{Variant: int64(num("variant_id")), Pickup: p.Value("packing_pickup"), Product: dimensions("raw"), Wrapped: dimensions("wrap"),
+				Weight: num("raw_weight"), WrappedWeight: num("wrap_weight"), TopLoad: num("top_load"),
+				Separate: p.Value("separate") == "yes", Fragile: p.Value("fragile") == "yes",
+				TurnUpright: rotation == "upright", FullRotation: rotation == "any"}
+			if p.Value("same_as_raw") == "yes" {
+				item.Wrapped, item.WrappedWeight = item.Product, item.Weight
+			}
+			err = h.Repository.SaveVariantPackaging(r.Context(), actor, item)
 		case "preview", "save":
 			var change ports.SellerParcelChange
 			change, err = parseSellerParcelChange(p.Values)
@@ -51,7 +87,7 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 				p.Error = "One or more options changed. Review the current measurements and preview your selection again."
 			}
 		case errors.Is(err, ports.ErrShippingInput), errors.Is(err, ports.ErrNotFound):
-			p.Error = "Choose an available profile and eligible options, or check the measurements entered."
+			p.Error = "Check the measurements, verification, and selected option. Cartons require a verified Shiprocket pickup."
 		case err != nil:
 			marketplaceHTTPError(w, err)
 			return
@@ -69,7 +105,7 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 		return
 	}
 	if r.URL.Query().Get("saved") == "1" {
-		p.Notice = "Saved. Delivery estimates now use the updated profiles for applicable options."
+		p.Notice = "Saved. New delivery quotes use the updated packaging for eligible options."
 	}
 	if p.Error != "" {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -280,7 +280,7 @@ templ ProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProductFor
 								ShippingHeight: sellerProductInput(form,"shipping_height_cm",""),
 							})
 						</div>
-						<p class="seller-form-wide seller-form-note">Set or update your reusable measurements in <a href="/seller-admin/setup?kind=parcel">Parcel profiles</a>.</p>
+						<p class="seller-form-wide seller-form-note">Set reusable parcel profiles or <a href="/seller-admin/setup?kind=parcel#wrapped-products">measure saved options for automatic packing</a>.</p>
 					} else {
 						<p class="seller-form-wide seller-form-note"><a href={ "/seller-admin/inventory?q="+form.SKU }>Update available stock in Inventory</a>.</p>
 						if len(form.Variants) > 0 {

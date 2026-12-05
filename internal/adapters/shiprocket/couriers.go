@@ -46,7 +46,7 @@ func (g *Gateway) DeliveryEstimate(ctx context.Context, pickup, destination stri
 }
 
 func (g *Gateway) DeliveryRate(ctx context.Context, pickup, destination string, parcel ports.Parcel) (ports.CourierOption, error) {
-	options, err := g.deliveryOptions(ctx, pickup, destination, parcel)
+	options, err := g.DeliveryRates(ctx, pickup, destination, parcel)
 	if err != nil {
 		return ports.CourierOption{}, err
 	}
@@ -58,9 +58,7 @@ func (g *Gateway) DeliveryRate(ctx context.Context, pickup, destination string, 
 		if option.RateCents <= 0 {
 			continue
 		}
-		if selected.ID == 0 || (option.Recommended && !selected.Recommended) ||
-			(option.Recommended == selected.Recommended &&
-				(option.RateCents < selected.RateCents || option.RateCents == selected.RateCents && option.ID < selected.ID)) {
+		if selected.ID == 0 || cheaperCourier(option, selected) {
 			selected = option
 		}
 	}
@@ -68,6 +66,41 @@ func (g *Gateway) DeliveryRate(ctx context.Context, pickup, destination string, 
 		return selected, ports.ErrShippingUnavailable
 	}
 	return selected, nil
+}
+
+func (g *Gateway) DeliveryRates(ctx context.Context, pickup, destination string, parcel ports.Parcel) ([]ports.CourierOption, error) {
+	options, err := g.deliveryOptions(ctx, pickup, destination, parcel)
+	if err != nil {
+		return nil, err
+	}
+	if len(options) == 0 {
+		return nil, ports.ErrDeliveryUnavailable
+	}
+	var eligible []ports.CourierOption
+	for _, option := range options {
+		if option.RateCents > 0 {
+			eligible = append(eligible, option)
+		}
+	}
+	if len(eligible) == 0 {
+		return nil, ports.ErrShippingUnavailable
+	}
+	return eligible, nil
+}
+
+func cheaperCourier(a, b ports.CourierOption) bool {
+	if a.RateCents != b.RateCents {
+		return a.RateCents < b.RateCents
+	}
+	aDays, _ := strconv.Atoi(a.EstimatedDays)
+	bDays, _ := strconv.Atoi(b.EstimatedDays)
+	if aDays != bDays {
+		return aDays > 0 && (bDays <= 0 || aDays < bDays)
+	}
+	if a.Recommended != b.Recommended {
+		return a.Recommended
+	}
+	return a.ID < b.ID
 }
 
 func (g *Gateway) deliveryOptions(ctx context.Context, pickup, destination string, parcel ports.Parcel) ([]ports.CourierOption, error) {

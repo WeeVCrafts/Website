@@ -9,6 +9,7 @@ import (
 type MarketplaceLine struct {
 	ID, SellerID                  int64
 	Name, SKU                     string
+	VariantID                     int64
 	Quantity, Cancelled, Refunded int
 	PaidCents                     int64
 	CanCancel, CanReturn          bool
@@ -51,6 +52,12 @@ type MarketplaceSellerOrder struct {
 	SellerID, Revision           int64
 	Name, Status, DeliveryMethod string
 	SettlementStatus             string
+	QuotedParcel                 Parcel
+	QuotedShippingCents          int64
+	PackingPlan                  []CheckoutParcel
+	PackingPickup                string
+	PackingReviews               map[int]PackingMeasurementReview
+	PackingReviewKey             string
 }
 type MarketplaceRefund struct {
 	ID, SellerID, ItemID, AmountCents, ShippingCents int64
@@ -140,6 +147,7 @@ type PackageTrackingStore interface {
 	SavePackageTracking(context.Context, int64, TrackingHistory) error
 }
 type MarketplaceCommand struct {
+	PackingReviewKey                                             string
 	InspectionPassed                                             bool
 	Kind, Resolution, EvidenceException, ReturnClass, QCEvidence string
 	Action, Number, Reason, Key, Status                          string

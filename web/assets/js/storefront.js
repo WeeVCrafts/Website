@@ -729,185 +729,65 @@
     checkout.open();
   }
 
-  const includedDeliveryCents = cents => Math.floor(cents / 2);
+  let quotedShippingPIN = "";
+  let checkoutDeliverySpeed = "standard";
+  let checkoutDeliveryPlan = "";
 
-  function restoreProvisionalHomePrices() {
-    for (const basePrice of document.querySelectorAll("#page [data-card-base-price]:not([hidden])")) {
-      const cents = Number(basePrice.dataset.cardBasePrice);
-      if (!Number.isSafeInteger(cents) || cents <= 0) continue;
-      const card = basePrice.closest("[data-product]");
-      const price = card.querySelector("[data-card-provisional-price]");
-      price.textContent = checkoutMoney(cents + Math.round(cents / 2));
-      price.hidden = false;
-      card.querySelector("[data-card-provisional-detail]").hidden = false;
-      for (const element of card.querySelectorAll("[data-card-base-price], .price del, .price mark")) {
-        element.hidden = true;
-      }
-    }
-  }
-
-  function bindHomepageDelivery() {
-    if (document.querySelector("[data-home-provisional]")) {
-      document.addEventListener("htmx:afterSettle", restoreProvisionalHomePrices);
-      return;
-    }
-    const pricing = document.querySelector("[data-home-delivery]");
-    if (!pricing) return;
-    const pin = pricing.dataset.homeDelivery;
-    const status = pricing.querySelector("[data-home-delivery-status]");
-    const cards = () => document.querySelectorAll("#page [data-card-delivery-variant]");
-    if (!cards().length) return;
-    const jobs = new Map();
-    const observed = new WeakSet();
-    const queue = [];
-    let active = 0;
-    let pauseUntil = 0;
-    let pauseTimer;
-
-    function showPrice(price, result) {
-      const article = price.closest("[data-product]");
-      const amount = result?.included || 0;
-      const detail = article.querySelector("[data-card-delivery-detail]");
-      price.hidden = !amount;
-      price.textContent = amount ? checkoutMoney(Number(price.dataset.cardDeliveryPrice) + amount) : "";
-      article.querySelectorAll("[data-card-base-price], .price del, .price mark").forEach(element => {
-        element.hidden = !!amount;
+  let cartDeliveryRequest;
+  document.addEventListener("input", event => {
+    const form = event.target.closest("[data-cart-delivery]");
+    if (!form) return;
+    cartDeliveryRequest?.abort();
+    const summary = form.closest(".cart-summary");
+    summary.querySelector("[data-cart-delivery-cost]").textContent = "Check your PIN";
+    summary.querySelector("[data-cart-delivery-total]").textContent = "—";
+    form.querySelector("[data-cart-delivery-status]").textContent = "";
+  });
+  document.addEventListener("submit", async event => {
+    const form = event.target.closest("[data-cart-delivery]");
+    if (!form) return;
+    event.preventDefault();
+    cartDeliveryRequest?.abort();
+    const request = new AbortController();
+    cartDeliveryRequest = request;
+    const pin = form.elements.namedItem("postal_code").value.trim();
+    const summary = form.closest(".cart-summary");
+    const status = form.querySelector("[data-cart-delivery-status]");
+    const cost = summary.querySelector("[data-cart-delivery-cost]");
+    const total = summary.querySelector("[data-cart-delivery-total]");
+    cost.textContent = "Checking…";
+    total.textContent = "—";
+    status.textContent = "Checking delivery for this cart.";
+    try {
+      const query = new URLSearchParams({ postal_code: pin });
+      const response = await fetch("/api/v1/checkout/quote?" + query, {
+        credentials: "same-origin", cache: "no-store",
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
       });
-      detail.hidden = !amount;
-      detail.textContent = amount ? `Includes ${checkoutMoney(amount)} estimated delivery` : "";
-    }
-
-    function observeCards() {
-      for (const price of cards()) {
-        if (observed.has(price)) continue;
-        observed.add(price);
-        observer.observe(price.closest("[data-product]"));
-      }
-    }
-
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const price = entry.target.querySelector("[data-card-delivery-variant]");
-        if (!price) continue;
-        const key = price.dataset.cardDeliveryVariant;
-        observer.unobserve(entry.target);
-        const job = jobs.get(key);
-        if (job) {
-          job.prices.push(price);
-          if (job.finished) showPrice(price, job.result?.expires > Date.now() ? job.result : undefined);
-        } else {
-          const next = { slug: entry.target.dataset.product, key, prices: [price], finished: false };
-          jobs.set(key, next);
-          queue.push(next);
-        }
-      }
-      runQueue();
-    });
-
-    function runQueue() {
-      if (!queue.length) return;
-      if (Date.now() < pauseUntil) {
-        status.textContent = "More estimates will load shortly. Other items show their product price.";
-        if (!pauseTimer) {
-          pauseTimer = global.setTimeout(() => {
-            pauseTimer = undefined;
-            runQueue();
-          }, pauseUntil - Date.now());
-        }
+      const body = await response.json();
+      if (request.signal.aborted || !form.isConnected) return;
+      const quote = unwrap(body);
+      if (!response.ok || quote?.delivery_state !== "confirmed" || quote.shipping_pending) {
+        status.textContent = body?.error?.message || "Delivery could not be estimated for this PIN.";
+        cost.textContent = "Unavailable";
         return;
       }
-      status.textContent = "Checking delivery estimates…";
-      while (active < 2 && queue.length) {
-        active++;
-        void quoteCard(queue.shift());
-      }
+      cost.textContent = checkoutMoney(quote.shipping_cents);
+      total.textContent = checkoutMoney(quote.total_cents);
+      status.textContent = "Checkout confirms the delivery fee.";
+    } catch (_) {
+      if (request.signal.aborted || !form.isConnected) return;
+      cost.textContent = "Unavailable";
+      status.textContent = "Could not check delivery. Please try again.";
     }
-
-    async function quoteCard(job) {
-      let result;
-      let retry = false;
-      try {
-        const query = new URLSearchParams({ postal_code: pin, variant_id: job.key, quantity: "1" });
-        const response = await fetch(`/api/v1/products/${encodeURIComponent(job.slug)}/delivery?${query}`, {
-          cache: "no-store", signal: AbortSignal.timeout(6000),
-        });
-        if (response.status === 429) {
-          const seconds = Number(response.headers.get("Retry-After")) || 60;
-          pauseUntil = Date.now() + Math.max(1, seconds) * 1000;
-          queue.unshift(job);
-          retry = true;
-          return;
-        }
-        if (response.ok) {
-          const data = unwrap(await response.json());
-          const expires = Date.parse(data?.rate_expires_at);
-          if (data?.state === "available" && Number.isSafeInteger(data.rate_cents) &&
-              data.rate_cents > 0 && expires > Date.now()) {
-            result = { included: includedDeliveryCents(data.rate_cents), expires };
-          }
-        }
-      } catch (_) {
-        // The product price stays visible when an estimate cannot be obtained.
-      } finally {
-        active--;
-        if (!retry) {
-          job.finished = true;
-          job.result = result;
-          job.prices.forEach(price => showPrice(price, result));
-          if (result) {
-            global.setTimeout(() => {
-              jobs.delete(job.key);
-              for (const price of job.prices) {
-                if (!price.isConnected) continue;
-                observed.delete(price);
-                showPrice(price);
-              }
-              observeCards();
-            }, result.expires - Date.now());
-          }
-        }
-        if (queue.length) runQueue();
-        else if (!active) {
-          const hasEstimate = Array.from(jobs.values()).some(job => job.result);
-          status.textContent = hasEstimate
-            ? "Estimates appear on eligible items."
-            : "Delivery could not be estimated for these items. Check availability at checkout.";
-        }
-      }
-    }
-
-    document.addEventListener("htmx:afterSettle", observeCards);
-    observeCards();
-  }
-
-  let quotedShippingPIN = "";
-
-  function showCheckoutDeliverySplit(quote) {
-    const included = quote?.delivery_state === "confirmed" && !quote.shipping_pending &&
-      document.querySelector("[data-checkout-live-rates]") ? includedDeliveryCents(quote.shipping_cents) : 0;
-    const subtotal = document.querySelector("[data-quote-subtotal]");
-    const subtotalLabel = document.querySelector("[data-quote-subtotal-label]");
-    const shipping = document.querySelector("[data-quote-shipping]");
-    const shippingLabel = document.querySelector("[data-quote-shipping-label]");
-    const detail = document.querySelector("[data-quote-delivery-split]");
-    if (!subtotal || !subtotalLabel || !shipping || !shippingLabel || !detail) return;
-    subtotalLabel.textContent = included ? "Items + half of delivery" : "Subtotal";
-    shippingLabel.textContent = included ? "Remaining delivery" : "Shipping";
-    detail.hidden = !included;
-    detail.textContent = included
-      ? `Total delivery is ${checkoutMoney(quote.shipping_cents)}. ${checkoutMoney(included)} is included in the items line above.`
-      : "";
-    if (subtotal.dataset.cents !== undefined) {
-      subtotal.textContent = checkoutMoney(Number(subtotal.dataset.cents) + included);
-    }
-    if (included) shipping.textContent = checkoutMoney(quote.shipping_cents - included);
-  }
+  });
 
   function resetCheckoutShipping() {
     quotedShippingPIN = "";
+    checkoutDeliverySpeed = "standard";
+    checkoutDeliveryPlan = "";
+    updateCheckoutDeliveryOptions([]);
     updateMakerDelivery();
-    showCheckoutDeliverySplit();
     document.querySelectorAll("[data-quote-shipping], [data-quote-total], [data-quote-cash]").forEach(element => {
       element.textContent = element.hasAttribute("data-quote-shipping") ? "Calculated with your PIN" : "—";
       delete element.dataset.cents;
@@ -927,7 +807,7 @@
       label.textContent = '';
       if (!shipment) return;
       const days = shipment.transit_days;
-      label.textContent = `Shipping ${checkoutMoney(shipment.shipping_cents)}${days > 0 ? ` · about ${days} ${days === 1 ? 'day' : 'days'} in transit` : ''}`;
+      label.textContent = `Shipping ${checkoutMoney(shipment.shipping_cents)}${shipment.parcel_count > 1 ? ` · ${shipment.parcel_count} parcels` : ''}${days > 0 ? ` · about ${days} ${days === 1 ? 'day' : 'days'} in transit` : ''}`;
     });
   }
 
@@ -950,17 +830,31 @@
     }
   }
 
+  function updateCheckoutDeliveryOptions(options) {
+    const select = document.querySelector("[data-checkout-delivery-speed]");
+    if (!select) return;
+    select.closest("label").hidden = options.length < 2;
+    select.replaceChildren(...options.map(option => {
+      const name = option.speed === "faster" ? "Faster delivery" : "Cheapest standard";
+      const days = option.transit_days;
+      return new Option(name + " · " + checkoutMoney(option.shipping_cents) + (days ? " · " + days + (days === 1 ? " day" : " days") : ""), option.speed);
+    }));
+    if (options.length) select.value = checkoutDeliverySpeed;
+  }
+
   async function previewCheckoutQuote() {
     clearCheckoutErrors();
     const code = document.getElementById("checkout-coupon-code")?.value.trim() || "";
     const pinField = document.querySelector('#checkout-address-form [name="postal_code"]');
     const pin = pinField?.value.trim() || '';
     const useCredit=!!document.querySelector('[name="use_store_credit"]')?.checked;
-    const response = await fetch("/api/v1/checkout/quote?coupon_code=" + encodeURIComponent(code) + '&use_store_credit='+String(useCredit) + (pin?'&postal_code='+encodeURIComponent(pin):'') + (checkoutIntent?"&intent="+encodeURIComponent(checkoutIntent):""), { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
+    const speed = pin ? checkoutDeliverySpeed : "standard";
+    const response = await fetch("/api/v1/checkout/quote?coupon_code=" + encodeURIComponent(code) + '&use_store_credit='+String(useCredit) + (pin?'&postal_code='+encodeURIComponent(pin):'') + (checkoutIntent?"&intent="+encodeURIComponent(checkoutIntent):"") + "&delivery_speed=" + speed, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
     const body = await response.json().catch(() => null);
     if (pin !== (pinField?.value.trim() || "") ||
         code !== (document.getElementById("checkout-coupon-code")?.value.trim() || "") ||
-        useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked) {
+        useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked ||
+        (pin && speed !== checkoutDeliverySpeed)) {
       throw new Error("Your checkout details changed. Check the current details and try again.");
     }
     if (!response.ok || !body) {
@@ -978,6 +872,9 @@
       throw error;
     }
     updateCheckoutDelivery(pin ? quote : null);
+    checkoutDeliveryPlan = quote.delivery_plan_key || "";
+    quote.delivery_speed = speed;
+    updateCheckoutDeliveryOptions(quote.delivery_options || []);
     quotedShippingPIN = quote.shipping_pending ? "" : pin;
     global.weevcraftsPolicyRevision=quote.policy_revision;
     global.weevcraftsCreditQuote=quote.credit_cents||0;
@@ -988,7 +885,6 @@
       const elements = document.querySelectorAll("[data-quote-" + field + "]");
       elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"]); element.dataset.cents = String(quote[field + "_cents"]); });
     }
-    showCheckoutDeliverySplit(quote);
     const payLabel = document.querySelector("[data-checkout-pay-label]");
     if (payLabel) payLabel.textContent = quote.cash_due_cents===0 ? "Confirm prepaid order" : "Pay " + checkoutMoney(quote.cash_due_cents);
     if (quote.shipping_pending) resetCheckoutShipping();
@@ -1086,16 +982,18 @@
     };
     const summary = document.querySelector("[data-checkout-address-summary]");
     if (summary) summary.textContent = [address.recipient_name, address.line1, address.city, address.state, address.postal_code].filter(Boolean).join(" · ");
-    const fingerprint = JSON.stringify({ address, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked });
+    const fingerprint = JSON.stringify({ address, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked, ...(checkoutDeliverySpeed === "faster" ? {deliverySpeed: "faster"} : {}) });
     let pending = null;
     try { pending = JSON.parse(global.sessionStorage.getItem(CHECKOUT_KEY)); } catch (_) { /* Invalid stored draft. */ }
     const retry = pending && pending.fingerprint === fingerprint && pending.key && pending.quote;
+    const previousDeliveryPlan = checkoutDeliveryPlan;
     const currentQuote = retry ? pending.quote : await previewCheckoutQuote();
     global.weevcraftsCreditQuote=currentQuote.credit_cents||0;
     if (currentQuote.shipping_pending) return;
     if (!retry && (previousTotal !== undefined && previousTotal !== String(currentQuote.total_cents) ||
-        previousShipping !== undefined && previousShipping !== String(currentQuote.shipping_cents))) {
-      notice("Your total has changed. Review the updated amount, then place your order again.", true);
+        previousShipping !== undefined && previousShipping !== String(currentQuote.shipping_cents) ||
+        previousDeliveryPlan && previousDeliveryPlan !== currentQuote.delivery_plan_key)) {
+      notice("Your delivery quote has changed. Review the updated delivery and total, then place your order again.", true);
       return;
     }
     if (!retry) {
@@ -1110,7 +1008,8 @@
       const key = pending.key;
       const backend = ensureBackend();
       const placeOrder = noPaymentDemo ? backend.checkoutNoPayment : backend.checkout;
-      const result = unwrap(await placeOrder.call(backend, address, key, couponCode.trim(), currentQuote.total_cents, pending.cartID, currentQuote.policy_revision, currentQuote.cart_items_key, currentQuote.shipping_cents)) || {};
+      const delivery = {speed: currentQuote.delivery_speed, key: currentQuote.delivery_plan_key};
+      const result = unwrap(await placeOrder.call(backend, address, key, couponCode.trim(), currentQuote.total_cents, pending.cartID, currentQuote.policy_revision, currentQuote.cart_items_key, currentQuote.shipping_cents, delivery)) || {};
       orderNumber = result.order_number || result.orderNumber || "";
       if (!orderNumber) throw new Error("The order was created, but the server did not return its number. Open your orders to check its status.");
       button.dataset.orderCreated='true';
@@ -1147,6 +1046,17 @@
   }
 
   function bindActions() {
+    document.querySelector("[data-checkout-delivery-speed]")?.addEventListener("change", async event => {
+      checkoutDeliverySpeed = event.target.value;
+      checkoutDeliveryPlan = "";
+      try {
+        await previewCheckoutQuote();
+      } catch (error) {
+        checkoutDeliverySpeed = "standard";
+        try { await previewCheckoutQuote(); } catch (_) { resetCheckoutShipping(); }
+        notice(error.message, true);
+      }
+    });
     const checkoutSummary = document.querySelector(".checkout-summary-disclosure");
     if (checkoutSummary) {
       const narrow = global.matchMedia("(max-width: 860px)");
@@ -1742,7 +1652,6 @@
       });
     }
     bindActions();
-    bindHomepageDelivery();
     reconcileWishlistHearts();
     document.addEventListener('htmx:afterSettle', reconcileWishlistHearts);
     document.addEventListener('htmx:historyRestore', reconcileWishlistHearts);

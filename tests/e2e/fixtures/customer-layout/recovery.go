@@ -10,6 +10,7 @@ import (
 
 	"github.com/a-h/templ"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
+	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
 	adminpages "github.com/wecratfs/commerce/web/admin"
@@ -22,6 +23,24 @@ const confirmationOrder = "QA-PAYMENT"
 
 func registerRecoveryRoutes(mux *http.ServeMux) {
 	registerFulfillmentUpdateRoutes(mux)
+	mux.HandleFunc("GET /qa/seller-packing", func(w http.ResponseWriter, r *http.Request) {
+		stage := viewmodels.MarketplacePage{ActionPath: "/seller-admin/fulfillment/action", CSRFToken: "fixture", Key: "fixture-packing-review", ShippingConfigured: true, BookingsEnabled: true}
+		stage.Number = "QA-PACKING"
+		stage.Lines = []ports.MarketplaceLine{{VariantID: 101, SellerID: 7, Name: "Ceramic mug", SKU: "MUG-B", Quantity: 2}}
+		piece := ports.CheckoutParcel{Plan: packaging.Parcel{CartonName: "Small carton", Items: map[int64]int{101: 1}},
+			Parcel: ports.Parcel{WeightGrams: 450, LengthCM: 12, WidthCM: 10, HeightCM: 9},
+			Pickup: "Verified studio", Courier: "Fixture courier", CourierID: 8, RateCents: 6500, Days: 3}
+		seller := ports.MarketplaceSellerOrder{SellerID: 7, Revision: 1, PackingPlan: []ports.CheckoutParcel{piece, piece}}
+		if r.URL.Query().Has("review") {
+			seller.PackingReviewKey = "reviewed-fixture"
+			seller.PackingReviews = map[int]ports.PackingMeasurementReview{1: {Parcel: ports.Parcel{WeightGrams: 470, LengthCM: 12, WidthCM: 10, HeightCM: 9}, RateCents: 6300, Days: 3}}
+		}
+		page := viewmodels.SellerAdminPage{Active: "orders", Title: "Seller packing", DisplayName: "Fixture seller", SellerName: "Fixture maker"}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := selleradmin.Document(page).Render(templ.WithChildren(r.Context(), components.MarketplaceCheckoutPacking(stage, seller)), w); err != nil {
+			log.Print(err)
+		}
+	})
 	for _, route := range []string{"/super-admin/navigation-reference", "/super-admin/fulfillment"} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			p := fixtureAdminOrderPage(r)

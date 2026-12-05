@@ -150,6 +150,7 @@ templ MarketplacePickupSetup(p viewmodels.MarketplacePage) {
 <option value={pickup.Name} selected?={p.FormValue("save_shipping_profile","pickup_location",p.Setup.PickupLocation)==pickup.Name}>{pickup.Name+" · PIN "+pickup.PIN}</option>
 }
     </select>@SetupFieldError(p,"save_shipping_profile","pickup_location")
+    <label><input type="checkbox" name="additional_pickup" value="yes"/> Add as a second pickup for automatic packing</label>
     @SetupReason(p,"save_shipping_profile") @GuidedActions(p,"invoice")
    </form>
  

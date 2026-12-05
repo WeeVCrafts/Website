@@ -137,6 +137,8 @@ templ StudioDashboard(p viewmodels.SellerAdminPage) {
 											<strong>{ order.Value }</strong>
 											if order.CanConfirm {
 												<button type="button" class="seller-button primary sr-btn-sm" data-order-accept={ order.Number } data-order-shiprocket-pickup={ order.ShiprocketPickup } data-order-revision={ order.Revision } data-dialog-open="order-pickup-dialog">Accept</button>
+										} else if order.CanPack && order.RawStatus == "packing" {
+												<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/orders/" + order.Number + "?tab=packages" }>Continue packing</a>
 											} else if order.CanPack {
 												<form method="post" action="/seller-admin/orders/decision" novalidate>
 													<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>

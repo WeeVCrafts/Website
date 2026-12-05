@@ -1045,6 +1045,9 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 	if domaincommerce.UsesStoreCredit(ctx) {
 		requestHash += ":credit"
 	}
+	if domaincommerce.DeliverySpeed(ctx) == "faster" {
+		requestHash += ":faster"
+	}
 	var deliveryLines []deliveryLine
 	var deliveryDecisions []deliveryDecision
 	var deliveryErr error
@@ -1213,6 +1216,10 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 				return err
 			}
 			if quoted, ok := domaincommerce.ExpectedShipping(transactionContext); ok && quoted != shipping {
+				return ports.ErrQuoteChanged
+			}
+			plan := domaincommerce.ExpectedDeliveryPlan(transactionContext)
+			if (plan != "" || domaincommerce.DeliverySpeed(transactionContext) == "faster") && plan != checkoutPlanFingerprint(deliveryDecisions) {
 				return ports.ErrQuoteChanged
 			}
 		}

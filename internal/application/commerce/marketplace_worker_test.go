@@ -126,7 +126,7 @@ func (g *marketplaceCourier) Status(_ context.Context, s ports.Shipment) (ports.
 	return s, nil
 }
 func (g *marketplaceCourier) CourierOptions(context.Context, ports.Shipment) ([]ports.CourierOption, error) {
-	return []ports.CourierOption{{ID: 10, Name: "Recommended", RateCents: 1000, Recommended: true}, {ID: 11, Name: "Alternative", RateCents: 500}}, nil
+	return []ports.CourierOption{{ID: 10, Name: "Recommended", RateCents: 1000, EstimatedDays: "3", Recommended: true}, {ID: 11, Name: "Alternative", RateCents: 500, EstimatedDays: "5"}}, nil
 }
 func (g *marketplaceCourier) Assign(_ context.Context, s ports.Shipment, id int64) (ports.Shipment, error) {
 	g.assigned = append(g.assigned, id)
@@ -172,6 +172,37 @@ func TestMarketplaceDoesNotSchedulePickupAfterCollection(t *testing.T) {
 	}
 	if gateway.pickups != 0 || gateway.creates != 0 || len(gateway.assigned) != 0 {
 		t.Fatalf("collected parcel was booked again %+v", gateway)
+	}
+}
+
+func TestPaidParcelRequiresTheQuotedCourierAtOrBelowQuotedRate(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		courier int64
+		budget  int64
+		days    int
+		allowed bool
+	}{
+		{"at quoted rate", 11, 500, 5, true},
+		{"rate increased", 10, 999, 3, false},
+		{"courier disappeared", 12, 1000, 5, false},
+		{"delivery takes longer", 11, 500, 4, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &marketplaceMemory{order: ports.ShippingOrder{Shipment: ports.Shipment{
+				Reference: "paid-parcel", CheckoutCourierID: tc.courier, CheckoutRateCents: tc.budget, CheckoutTransitDays: tc.days,
+			}}}
+			gateway := &marketplaceCourier{}
+			processor := &MarketplaceProcessor{Store: store, Shipping: gateway, BookingsEnabled: true}
+			err := processor.book(t.Context(), 1)
+			if tc.allowed {
+				if err != nil || len(gateway.assigned) != 1 || gateway.assigned[0] != tc.courier || gateway.pickups != 1 {
+					t.Fatalf("quoted courier was not booked: %v, %+v", err, gateway)
+				}
+			} else if !errors.Is(err, ports.ErrShippingUnavailable) || len(gateway.assigned) != 0 || gateway.pickups != 0 {
+				t.Fatalf("booking should stop before assignment and pickup: %v, %+v", err, gateway)
+			}
+		})
 	}
 }
 

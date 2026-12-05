@@ -64,7 +64,7 @@ test('changing PIN discards an earlier serviceability response', async ({ page }
 });
 
 
-test('homepage uses saved addresses and checkout recalculates the delivery split', async ({ page }) => {
+test('homepage keeps seller pricing and checkout shows the full delivery fee', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const productChecks = [];
   const checkoutChecks = [];
@@ -91,42 +91,23 @@ test('homepage uses saved addresses and checkout recalculates the delivery split
   });
 
   const card = page.locator('#page .product-card[data-product="layout-mug"]').first();
-  const status = page.locator('[data-home-delivery-status]');
-  await page.addInitScript(() => sessionStorage.setItem('weevcrafts_delivery_pin', '400001'));
-  await page.goto('/?fixture_delivery=live&fixture_address=guest');
-  await expect(page.getByRole('link', { name: 'Sign in to add a delivery address' })).toBeVisible();
-  await expect(page.getByLabel('Delivery PIN code')).toHaveCount(0);
-  await expect(card.locator('[data-card-provisional-price]')).toHaveText('₹750.00');
-  await expect(card.locator('[data-card-base-price]')).toBeHidden();
-  await expect(card.locator('[data-card-provisional-detail]')).toBeVisible();
-  await card.scrollIntoViewIfNeeded();
+  for (const address of ['guest', 'unavailable', 'available', '']) {
+    await page.goto('/?fixture_delivery=live&fixture_address=' + address);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.locator('[data-card-base-price]')).toHaveText('₹500');
+    await expect(card.locator('del')).toBeVisible();
+    await expect(card.getByText('Provisional price')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+  }
   expect(productChecks).toHaveLength(0);
 
-  await page.goto('/?fixture_delivery=live');
-  await expect(page.getByRole('link', { name: 'Add a delivery address', exact: true })).toBeVisible();
-  await expect(card.locator('[data-card-provisional-price]')).toHaveText('₹750.00');
-  await expect(page.locator('[data-home-delivery]')).toHaveCount(0);
-  await card.scrollIntoViewIfNeeded();
-  expect(productChecks).toHaveLength(0);
-
-  await page.goto('/?fixture_delivery=live&fixture_address=unavailable');
-  await expect(card.locator('[data-card-base-price]')).toHaveText('₹500');
-  await card.scrollIntoViewIfNeeded();
-  await expect(status).toContainText('Delivery could not be estimated');
-  await expect(card.locator('[data-card-delivery-price]')).toBeHidden();
-
-  await page.goto('/?fixture_delivery=live&fixture_address=available');
-  await expect(page.getByLabel('Delivery PIN code')).toHaveCount(0);
-  await card.scrollIntoViewIfNeeded();
-  await expect(card.locator('[data-card-delivery-price]')).toHaveText('₹540');
-  await expect(card.locator('[data-card-delivery-detail]')).toBeVisible();
-  await expect(card.locator('[data-card-delivery-detail]')).toHaveText('Includes ₹40 estimated delivery');
-  await expect(card.locator('del')).toBeHidden();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
-  expect(productChecks).toEqual([
-    { postal_code: '110030', variant_id: '101', quantity: '1' },
-    { postal_code: '500079', variant_id: '101', quantity: '1' },
-  ]);
+  await page.goto('/cart?fixture_delivery=live');
+  await page.getByLabel('Delivery PIN code').fill('500079');
+  await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');
+  await expect(page.locator('[data-cart-delivery-cost]')).toHaveText('₹99.01');
+  await expect(page.locator('[data-cart-delivery-total]')).toHaveText('₹599.01');
+  await page.getByLabel('Delivery PIN code').fill('400001');
+  await expect(page.locator('[data-cart-delivery-total]')).toHaveText('—');
 
   await page.goto('/checkout?fixture_delivery=live&fixture_address=available');
   const checkoutPIN = page.locator('#checkout-address-form [name="postal_code"]');
@@ -134,23 +115,21 @@ test('homepage uses saved addresses and checkout recalculates the delivery split
   await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');
   const summary = page.locator('.checkout-summary-disclosure');
   if (!(await summary.evaluate(element => element.open))) await summary.locator('summary').click();
-  await expect(summary.locator('[data-quote-subtotal-label]')).toHaveText('Items + half of delivery');
-  await expect(summary.locator('[data-quote-subtotal]')).toHaveText(/₹549\.5(?:0)?/);
-  await expect(summary.locator('[data-quote-shipping-label]')).toHaveText('Remaining delivery');
-  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹49.51');
+  await expect(summary.locator('[data-quote-subtotal-label]')).toHaveText('Subtotal');
+  await expect(summary.locator('[data-quote-subtotal]')).toHaveText('₹500');
+  await expect(summary.locator('[data-quote-shipping-label]')).toHaveText('Delivery');
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹99.01');
   await expect(summary.locator('[data-quote-shipping]')).toHaveAttribute('data-cents', '9901');
-  await expect(summary.locator('[data-quote-delivery-split]')).toContainText('Total delivery is ₹99.01');
   await expect(summary.locator('strong[data-quote-total]')).toHaveText('₹599.01');
   await checkoutPIN.fill('400001');
   await expect(summary.locator('[data-quote-subtotal]')).toHaveText('₹500');
-  await expect(summary.locator('[data-quote-delivery-split]')).toBeHidden();
   await expect(summary.locator('[data-quote-shipping]')).toHaveText('Calculated with your PIN');
   await page.getByRole('button', { name: 'Check delivery', exact: true }).press('Enter');
-  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹80.01');
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹160.02');
   await expect(summary.locator('strong[data-quote-total]')).toHaveText('₹660.02');
-  expect(checkoutChecks).toEqual(['500079', '400001']);
+  expect(checkoutChecks).toEqual(['500079', '500079', '400001']);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(summary.locator('[data-quote-delivery-split]')).toBeVisible();
+  await expect(summary.locator('[data-quote-shipping]')).toHaveText('₹160.02');
 });
 
 test('email delivery history keeps its records and keyboard access on a phone', async ({ page }) => {
@@ -164,5 +143,72 @@ test('email delivery history keeps its records and keyboard access on a phone', 
     await region.focus();
     await expect(region).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2)).toBe(false);
+  }
+});
+
+test('checkout supports keyboard delivery selection and keeps merchandise separate', async ({ page }) => {
+  const requests = [];
+  let placement;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/checkout') && route.request().method() === 'POST') {
+      placement = route.request().postDataJSON();
+      return route.fulfill({ json: { data: { status: 'paid', order_number: 'QA-PAYMENT' } } });
+    }
+    if (!url.pathname.endsWith('/checkout/quote')) return route.fulfill({ json: { data: [] } });
+    const faster = url.searchParams.get('delivery_speed') === 'faster';
+    requests.push(url.searchParams.get('delivery_speed'));
+    const fee = faster ? 15400 : 13000;
+    return route.fulfill({ json: { data: {
+      subtotal_cents: 13900, shipping_cents: fee, discount_cents: 0, total_cents: 13900 + fee,
+      cash_due_cents: 13900 + fee, item_count: 1, policy_revision: 1, delivery_state: 'confirmed',
+      delivery_plan_key: (faster ? 'b' : 'a').repeat(64), delivery_transit_days: faster ? 2 : 4,
+      delivery_options: [
+        { speed: 'standard', shipping_cents: 13000, transit_days: 4 },
+        { speed: 'faster', shipping_cents: 15400, transit_days: 2 },
+      ],
+      delivery_shipments: [{ variant_id: 101, shipping_cents: fee, transit_days: faster ? 2 : 4, parcel_count: 2 }],
+    } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/checkout?fixture_delivery=live&fixture_address=available');
+  const address = { recipient_name: 'Fixture buyer', phone: '9876543210', line1: '11 Fixture Street', city: 'Hyderabad', state: 'Telangana' };
+  for (const [name, value] of Object.entries(address)) await page.locator('#checkout-address-form [name="' + name + '"]').fill(value);
+  await page.getByRole('button', { name: 'Continue to review' }).press('Enter');
+  const speed = page.getByLabel('Delivery option');
+  await expect(speed).toBeVisible();
+  await expect(speed).toHaveValue('standard');
+  await speed.focus();
+  await speed.press('ArrowDown');
+  await speed.press('Enter');
+  await expect(speed).toHaveValue('faster');
+  await expect(page.locator('[data-checkout-pay-label]')).toHaveText('Pay ₹293');
+  await expect(page.locator('[data-quote-subtotal]').first()).toHaveText('₹139');
+  expect(requests).toContain('standard');
+  expect(requests).toContain('faster');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+  await page.locator('[data-backend-action="checkout"]').press('Enter');
+  await expect.poll(() => placement?.delivery_speed).toBe('faster');
+  expect(placement.expected_delivery_plan_key).toBe('b'.repeat(64));
+  expect(placement.expected_shipping_cents).toBe(15400);
+  expect(placement.expected_total_cents).toBe(29300);
+});
+
+test('seller reviews both parcels and reaches the confirmation by keyboard', async ({ page }) => {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/qa/seller-packing?review');
+    await expect(page.getByRole('heading', { name: 'Parcels for this order' })).toBeVisible();
+    await expect(page.getByText('Small carton', { exact: true })).toHaveCount(2);
+    await expect(page.getByText(/Reviewed parcel.*470 g.*₹63.00/)).toBeVisible();
+    const edit = page.getByText('Edit parcel 2 measurements');
+    await edit.press('Enter');
+    const parcel = page.locator('details').filter({ has: edit });
+    await expect(parcel.getByRole('spinbutton', {name:'Sealed weight (g)'})).toHaveValue('450');
+    const confirm = page.getByRole('button', { name: 'Confirm stock and parcels' });
+    await confirm.focus();
+    await expect(confirm).toBeFocused();
+    await expect(page.locator('input[name="packing_review_key"]')).toHaveValue('reviewed-fixture');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
   }
 });

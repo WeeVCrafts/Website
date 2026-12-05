@@ -120,7 +120,11 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 			if cartKey.String() != quote.CartItemsKey {
 				return ports.ErrQuoteChanged
 			}
-			decisions, err := r.checkCheckoutDelivery(ctx, lines, pin)
+			standard, faster, err := r.delivery.checkOptions(ctx, lines, pin, r.deliveryProfiles(lines))
+			if err != nil {
+				return err
+			}
+			decisions, err := selectDeliverySpeed(ctx, standard, faster)
 			if err != nil {
 				return err
 			}
@@ -129,6 +133,19 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 				quote.ShippingCents, err = checkoutDeliveryCharge(decisions)
 				if err != nil {
 					return err
+				}
+				quote.PlanKey = checkoutPlanFingerprint(decisions)
+				for _, choice := range []struct {
+					speed     string
+					decisions []deliveryDecision
+				}{{"standard", standard}, {"faster", faster}} {
+					if len(choice.decisions) == 0 {
+						continue
+					}
+					cost, _ := checkoutDeliveryCharge(choice.decisions)
+					quote.Options = append(quote.Options, domaincommerce.CheckoutDeliveryOption{
+						Speed: choice.speed, ShippingCents: cost, TransitDays: summarizeCheckoutDelivery(choice.decisions).TransitDays,
+					})
 				}
 			}
 		}

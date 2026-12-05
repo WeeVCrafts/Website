@@ -1,7 +1,8 @@
+const { randomUUID } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
 
 // Use customer-layout.config.js to render the real templates with loopback fixtures.
-test.use({ baseURL: 'http://127.0.0.1:18086' });
+test.use({ baseURL: process.env.WEEVCRAFTS_DELIVERY_FIXTURE_URL || 'http://127.0.0.1:18086' });
 
 function deferred() {
   let resolve;
@@ -134,7 +135,7 @@ async function completeOrderInAnotherTab(context, path) {
 }
 
 test('seller refresh preserves edited input when another tab completes fulfillment', async ({ page, context }, testInfo) => {
-  const order = `QA-SELLER-${testInfo.testId}-${testInfo.retry}`;
+  const order = `QA-SELLER-${testInfo.testId}-${testInfo.retry}-${randomUUID()}`;
   const path = `/seller-admin/orders/${order}`;
   const filters = '?q=mugs&tab=progress&page=2';
   await page.setViewportSize({ width: 390, height: 844 });
@@ -159,7 +160,7 @@ test('seller refresh preserves edited input when another tab completes fulfillme
 });
 
 test('seller refresh updates a pristine view and print data together', async ({ page, context }, testInfo) => {
-  const path = `/seller-admin/orders/QA-SELLER-${testInfo.testId}-${testInfo.retry}`;
+  const path = `/seller-admin/orders/QA-SELLER-${testInfo.testId}-${testInfo.retry}-${randomUUID()}`;
   await page.addInitScript(() => { window.print = () => { window.fixturePrinted = document.body.dataset.printKind; }; });
   await page.goto(path);
   const detail = page.locator('[data-seller-order-detail]');
@@ -204,6 +205,7 @@ test('seller creates a parcel by keyboard and a declined waybill leaves it at pa
   await parcel.getByRole('link', { name: 'Check available couriers' }).press('Enter');
   const courier = parcel.getByRole('combobox', { name: 'Courier' });
   await expect(courier.locator('option[value="51"]')).toHaveText('Xpressbees Surface · ₹54.00 · 4 days');
+  await expect(courier.locator('xpath=ancestor::form')).toHaveAttribute('data-ui-bound', 'true');
   await courier.selectOption('51');
   await parcel.getByRole('button', { name: 'Assign courier and waybill' }).press('Enter');
   await expect(parcel.getByRole('alert')).toContainText('Shiprocket declined this action.');
@@ -275,6 +277,7 @@ test('operator can reach the delivery queue and approve manual dispatch by keybo
   await page.getByRole('link', { name: 'Delivery exceptions' }).press('Enter');
   const shipment = page.getByRole('row').filter({ hasText: 'QA-SHIPPING' });
   await expect(shipment).toContainText('CANCELLED');
+  await expect(shipment.getByLabel('Resolution').locator('xpath=ancestor::form')).toHaveAttribute('data-ui-bound', 'true');
   await shipment.getByLabel('Resolution').fill('Verified cancellation and booked the manual courier.');
   await shipment.getByRole('button', { name: 'Allow manual dispatch' }).press('Enter');
   await expect(page).toHaveURL(/delivery-exceptions\?notice=saved$/);

@@ -51,20 +51,20 @@ templ MarketplacePackForm(p viewmodels.MarketplacePage, seller ports.Marketplace
 				</label>
 			}
 		</fieldset>
-		@MarketplaceParcelMeasurements()
+		@MarketplaceParcelMeasurements(ports.Parcel{})
 		<button type="submit">Save package</button>
 	</form>
 }
 
-templ MarketplaceParcelMeasurements() {
+templ MarketplaceParcelMeasurements(parcel ports.Parcel) {
 	<fieldset class="commerce-pack-group">
 		<legend>Parcel details</legend>
 		<p class="commerce-muted">Weigh and measure the sealed parcel, including all packaging.</p>
 		<div class="commerce-pack-measurements">
-			<label>Weight (grams)<input name="weight_grams" type="number" inputmode="numeric" min="100" max="50000" required/></label>
-			<label>Length (cm)<input name="length_cm" type="number" inputmode="numeric" min="1" max="200" required/></label>
-			<label>Width (cm)<input name="width_cm" type="number" inputmode="numeric" min="1" max="200" required/></label>
-			<label>Height (cm)<input name="height_cm" type="number" inputmode="numeric" min="1" max="200" required/></label>
+			<label>Weight (grams)<input name="weight_grams" type="number" inputmode="numeric" min="100" max="50000" value={ packingMeasurementValue(parcel.WeightGrams) } required/></label>
+			<label>Length (cm)<input name="length_cm" type="number" inputmode="numeric" min="1" max="200" value={ packingMeasurementValue(parcel.LengthCM) } required/></label>
+			<label>Width (cm)<input name="width_cm" type="number" inputmode="numeric" min="1" max="200" value={ packingMeasurementValue(parcel.WidthCM) } required/></label>
+			<label>Height (cm)<input name="height_cm" type="number" inputmode="numeric" min="1" max="200" value={ packingMeasurementValue(parcel.HeightCM) } required/></label>
 		</div>
 	</fieldset>
 }
@@ -81,6 +81,7 @@ templ MarketplacePackingConfirmation(p viewmodels.MarketplacePage, seller ports.
 }
 
 templ MarketplaceQuickPackForm(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder, lines []commercePackingLine) {
+	{{ parcel := quotedSingleItemParcel(p, seller, lines) }}
 	<details class="commerce-panel">
 		<summary>Pack remaining items in one parcel</summary>
 		<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
@@ -97,7 +98,11 @@ templ MarketplaceQuickPackForm(p viewmodels.MarketplacePage, seller ports.Market
 			} else {
 				<p>Saving marks this order ready to ship and opens the courier handover form.</p>
 			}
-			@MarketplaceParcelMeasurements()
+			if parcel.Valid() {
+				<p>The checkout estimate is filled in for this item. Check that it matches your sealed parcel, or enter the measured values.</p>
+				<p>Shipping quoted at checkout { commerceMoney(seller.QuotedShippingCents) }</p>
+			}
+			@MarketplaceParcelMeasurements(parcel)
 			@MarketplacePackingConfirmation(p, seller)
 			<button type="submit">Save package and mark ready to ship</button>
 		</form>
@@ -283,7 +288,10 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 						if p.Role=="seller" && p.WorkflowVersion==2 {
 							{{ lines := commercePackingLines(p, s.SellerID) }}
 							@MarketplaceShippingProgress(commerceShippingStep(p, s, len(lines) > 0), s.DeliveryMethod)
-							if s.Status=="new" || s.Status=="accepted" {
+							if len(s.PackingPlan)>0 && (s.Status=="new" || s.Status=="accepted" || s.Status=="packing") {
+								@MarketplaceCheckoutPacking(p,s)
+							}
+							if len(s.PackingPlan)==0 && (s.Status=="new" || s.Status=="accepted") {
 								<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
 									@MarketplaceFields(p, "")
 									<input type="hidden" name="seller_id" value={ fmt.Sprint(s.SellerID) }/><input type="hidden" name="revision" value={ fmt.Sprint(s.Revision) }/>
@@ -294,10 +302,10 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 									}
 								</form>
 							}
-							if (s.Status=="accepted" || s.Status=="packing") && len(lines)>0 && len(lines)<=100 && (s.DeliveryMethod!="shiprocket" || (p.ShippingConfigured && p.BookingsEnabled)) {
+							if len(s.PackingPlan)==0 && (s.Status=="accepted" || s.Status=="packing") && len(lines)>0 && len(lines)<=100 && (s.DeliveryMethod!="shiprocket" || (p.ShippingConfigured && p.BookingsEnabled)) {
 								@MarketplaceQuickPackForm(p, s, lines)
 							}
-							if s.Status=="packing" {
+							if len(s.PackingPlan)==0 && s.Status=="packing" {
 								if p.ShippingConfigured || s.DeliveryMethod!="shiprocket" {
 									if len(lines)>0 {
 										@MarketplacePackForm(p, s, lines)
@@ -431,6 +439,9 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 							<p class="commerce-muted">{ fmt.Sprintf("%d g · %d × %d × %d cm (L × W × H)", pkg.WeightGrams, pkg.LengthCM, pkg.WidthCM, pkg.HeightCM) }</p>
 						}
 						if p.Role!="customer" {
+							if (p.Role=="admin" || p.Role=="super_admin") && pkg.CheckoutRateCents>0 && pkg.RevalidatedFreightCents>0 {
+								<p>{ fmt.Sprintf("Checkout freight ₹%.2f · Revalidated freight ₹%.2f · Difference ₹%.2f",float64(pkg.CheckoutRateCents)/100,float64(pkg.RevalidatedFreightCents)/100,float64(pkg.RevalidatedFreightCents-pkg.CheckoutRateCents)/100) }</p>
+							}
 							<a href={ templ.SafeURL(p.Root + "?order=" + url.QueryEscape(p.Number) + "&packing_slip=" + fmt.Sprint(pkg.ID)) }>Download package packing slip</a>
 						}
 						if p.Role=="seller" && pkg.DeliveryMethod=="shiprocket" {

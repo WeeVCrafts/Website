@@ -35,6 +35,7 @@ type MarketplaceHandler struct {
 	Sessions                            *applicationauth.SessionService
 	ShippingConfigured, BookingsEnabled bool
 	CheckoutEnabled                     bool
+	DeliveryRates                       ports.DeliveryRatesGateway
 	RequestCheckoutCheck                func(context.Context) error
 	PickupChecker                       interface {
 		PickupPostcodes(context.Context) (map[string]string, error)
@@ -185,6 +186,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			num := func(k string) int64 { n, _ := strconv.ParseInt(f.Get(k), 10, 64); return n }
 			c := ports.MarketplaceCommand{Action: f.Get("action"), Number: f.Get("order_number"), Reason: strings.TrimSpace(f.Get("reason")), Key: f.Get("request_key"), SellerID: num("seller_id"), ItemID: num("item_id"), PackageID: num("package_id"), RefundID: num("refund_id"), CaseID: num("case_id"), Revision: num("revision"), Quantity: int(num("quantity")), Parcel: ports.Parcel{WeightGrams: int(num("weight_grams")), LengthCM: int(num("length_cm")), WidthCM: int(num("width_cm")), HeightCM: int(num("height_cm"))}, Items: map[int64]int{}}
 			c.Kind, c.Resolution, c.EvidenceException, c.QCEvidence = f.Get("claim_kind"), f.Get("resolution"), strings.TrimSpace(f.Get("evidence_exception")), strings.TrimSpace(f.Get("qc_evidence"))
+			c.PackingReviewKey = f.Get("packing_review_key")
 			for k := range f {
 				if strings.HasPrefix(k, "item_") {
 					id, _ := strconv.ParseInt(strings.TrimPrefix(k, "item_"), 10, 64)
@@ -194,11 +196,15 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 					}
 				}
 			}
-			for _, action := range []string{"cancel", "reject", "ready", "quick_pack", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement"} {
+			for _, action := range []string{"cancel", "reject", "ready", "quick_pack", "confirm_packing_plan", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement"} {
 				if c.Action == action && f.Get("confirmed") != "yes" {
 					http.Error(w, "Confirm the action before submitting", 422)
 					return
 				}
+			}
+			if c.Action == "confirm_packing_plan" && (!h.ShippingConfigured || !h.BookingsEnabled) {
+				http.Error(w, "Courier booking is paused. Try again when shipping resumes.", http.StatusUnprocessableEntity)
+				return
 			}
 			c.Status = f.Get("status")
 			c.Restock = f.Get("restock") == "yes"
@@ -278,7 +284,11 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 						e = ports.ErrShippingInput
 						break
 					}
-					e = h.Repository.SaveShippingProfile(r.Context(), session.UserID, c.SellerID, f.Get("pickup_location"), pin, c.Reason)
+					if f.Get("additional_pickup") == "yes" {
+						e = h.Repository.SaveAdditionalPackingPickup(r.Context(), session.UserID, c.SellerID, f.Get("pickup_location"), pin, c.Reason)
+					} else {
+						e = h.Repository.SaveShippingProfile(r.Context(), session.UserID, c.SellerID, f.Get("pickup_location"), pin, c.Reason)
+					}
 				case "save_invoice_profile":
 					if view.Role != "super_admin" {
 						http.Error(w, "Forbidden", 403)
@@ -301,6 +311,12 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 					}
 					rate, _ := parseTaxPercent(f)
 					e = h.Repository.SaveTaxProfile(r.Context(), session.UserID, num("variant_id"), strings.TrimSpace(f.Get("hsn")), rate, c.Reason)
+				case "preview_packing_measurement":
+					e = h.Repository.PreviewPackingMeasurement(r.Context(), session.UserID, c, h.DeliveryRates)
+					if errors.Is(e, ports.ErrCheckoutCourierChanged) {
+						http.Redirect(w, r, canonicalCommerceURL("seller", c.Number, "packages")+"&packing_review_error=rate", http.StatusSeeOther)
+						return
+					}
 				default:
 					e = h.Repository.Act(r.Context(), session.UserID, c)
 				}
@@ -446,6 +462,9 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 		}
 		p := viewmodels.MarketplacePage{MarketplaceView: view, Root: root, Back: back, ActionPath: root + "/action", CSRFToken: session.CSRFToken, Key: hex.EncodeToString(keyBytes), ShippingConfigured: h.ShippingConfigured, BookingsEnabled: h.BookingsEnabled}
 		p.CheckoutEnabled = h.CheckoutEnabled
+		if view.Role == "seller" && r.URL.Query().Get("packing_review_error") == "rate" {
+			p.PackingReviewProblem = "The selected courier cannot carry these measurements at the paid rate and delivery estimate. Report the changed parcel to fulfillment support."
+		}
 		_, p.PackingVideoUploads = h.Storage.(ports.ObjectStorageWriter)
 		p.Tab = "operations"
 		if view.Role == "super_admin" && number == "" && r.URL.Query().Get("tab") == "analytics" {
@@ -1297,6 +1316,14 @@ func marketplacePackingSlipPDF(number string, p ports.MarketplacePackage) ([]byt
 
 func fulfillmentActionNotice(action, fallback string) string {
 	switch action {
+	case "preview_packing_measurement":
+		return "Updated measurements are ready for review. Confirm stock and parcels when the sealed boxes match."
+	case "clear_packing_measurement":
+		return "The original checkout measurements will be used."
+	case "confirm_packing_plan":
+		return "Parcels confirmed. Courier bookings have been queued."
+	case "packing_plan_issue":
+		return "Issue sent to fulfillment support for review."
 	case "quick_pack":
 		return "Package saved. The order is ready to ship."
 	case "customer_ndr_reattempt":

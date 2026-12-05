@@ -6,12 +6,21 @@ type CheckoutShipmentEstimate struct {
 	VariantID     int64 `json:"variant_id"`
 	ShippingCents int64 `json:"shipping_cents"`
 	TransitDays   int   `json:"transit_days,omitempty"`
+	Parcels       int   `json:"parcel_count,omitempty"`
+}
+
+type CheckoutDeliveryOption struct {
+	Speed         string `json:"speed"`
+	ShippingCents int64  `json:"shipping_cents"`
+	TransitDays   int    `json:"transit_days,omitempty"`
 }
 
 type CheckoutDelivery struct {
 	State       string                     `json:"delivery_state,omitempty"`
 	TransitDays int                        `json:"delivery_transit_days,omitempty"`
 	Shipments   []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
+	Options     []CheckoutDeliveryOption   `json:"delivery_options,omitempty"`
+	PlanKey     string                     `json:"delivery_plan_key,omitempty"`
 }
 
 type CheckoutQuote struct {
@@ -58,4 +67,23 @@ func WithExpectedShipping(ctx context.Context, cents int64) context.Context {
 func ExpectedShipping(ctx context.Context) (int64, bool) {
 	cents, ok := ctx.Value(expectedShippingKey{}).(int64)
 	return cents, ok
+}
+
+type deliverySelectionKey struct{}
+
+func WithDeliverySelection(ctx context.Context, speed, plan string) context.Context {
+	return context.WithValue(ctx, deliverySelectionKey{}, [2]string{speed, plan})
+}
+
+func DeliverySpeed(ctx context.Context) string {
+	selection, _ := ctx.Value(deliverySelectionKey{}).([2]string)
+	if selection[0] == "faster" {
+		return "faster"
+	}
+	return "standard"
+}
+
+func ExpectedDeliveryPlan(ctx context.Context) string {
+	selection, _ := ctx.Value(deliverySelectionKey{}).([2]string)
+	return selection[1]
 }

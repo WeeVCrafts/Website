@@ -77,10 +77,14 @@ func (r *MarketplaceRepository) SellerParcelSetup(ctx context.Context, actor, be
 		return data, err
 	}
 	data.Options, err = readSellerParcelOptions(ctx, r.pool, " AND ($2=0 OR v.id<$2) ORDER BY v.id DESC LIMIT 26", seller, before)
+	if err != nil {
+		return data, err
+	}
 	if len(data.Options) > 25 {
 		data.Next = data.Options[24].ID
 		data.Options = data.Options[:25]
 	}
+	data.Cartons, data.PackingPickups, err = r.readSellerCartons(ctx, seller)
 	return data, err
 }
 

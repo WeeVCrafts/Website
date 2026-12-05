@@ -378,6 +378,9 @@ func (h *LivePortalHandler) handleSellerStudioPost(w http.ResponseWriter, r *htt
 			redirectWithError(w, r, returnTo, sellerOrderActionErrorText(err, decision))
 			return true
 		}
+		if decision == "pack" {
+			returnTo = canonicalCommerceURL("seller", number, "packages")
+		}
 		sep := "?"
 		if strings.Contains(returnTo, "?") {
 			sep = "&"

@@ -1,5 +1,7 @@
 package ports
 
+import "github.com/wecratfs/commerce/internal/domain/packaging"
+
 type SellerParcelProfile struct {
 	ID   int64
 	Name string
@@ -17,6 +19,8 @@ type SellerParcelSetup struct {
 	Profiles        []SellerParcelProfile
 	Options         []SellerParcelOption
 	DefaultID, Next int64
+	Cartons         []packaging.Carton
+	PackingPickups  []string
 }
 
 type SellerParcelChange struct {

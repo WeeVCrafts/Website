@@ -41,7 +41,7 @@ func TestPrepaidDeliveryEstimateRequiresNoShipment(t *testing.T) {
 		t.Fatalf("got available=%t days=%d err=%v", available, days, err)
 	}
 	rate, err := gateway.DeliveryRate(t.Context(), "500079", "110030", ports.Parcel{WeightGrams: 500, LengthCM: 10, WidthCM: 10, HeightCM: 10})
-	if err != nil || rate.ID != 51 || rate.RateCents != 6342 || rate.EstimatedDays != "4" {
+	if err != nil || rate.ID != 53 || rate.RateCents != 4000 || rate.EstimatedDays != "6" {
 		t.Fatalf("got rate=%+v err=%v", rate, err)
 	}
 }

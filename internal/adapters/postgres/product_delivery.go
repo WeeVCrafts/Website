@@ -25,6 +25,7 @@ type ProductDeliveryRepository struct {
 	cache       map[deliveryRoute]productDeliveryCacheEntry
 	requests    singleflight.Group
 	slots       chan struct{}
+	packing     *checkoutDelivery
 }
 
 type productDeliveryCacheEntry struct {
@@ -33,30 +34,41 @@ type productDeliveryCacheEntry struct {
 }
 
 type cachedProductDeliveryMeta struct {
-	Seller         int64        `json:"seller"`
-	Pickup         string       `json:"pickup"`
-	AvailableStock int          `json:"available_stock"`
-	Parcel         ports.Parcel `json:"parcel"`
+	Seller                                     int64        `json:"seller"`
+	Pickup                                     string       `json:"pickup"`
+	AvailableStock                             int          `json:"available_stock"`
+	Parcel                                     ports.Parcel `json:"parcel"`
+	Location, Wrapped, Cartons, ExplicitPickup string
 }
 
 func NewProductDeliveryRepository(pool *pgxpool.Pool, gateway ports.DeliveryEstimateGateway, profiles map[int64]DeliveryProfile) *ProductDeliveryRepository {
-	return &ProductDeliveryRepository{pool: pool, gateway: gateway, profiles: maps.Clone(profiles),
+	r := &ProductDeliveryRepository{pool: pool, gateway: gateway, profiles: maps.Clone(profiles),
 		cache: make(map[deliveryRoute]productDeliveryCacheEntry), slots: make(chan struct{}, 4)}
+	if carrier, ok := gateway.(interface {
+		ports.CheckoutDeliveryChecker
+		ports.PricedDeliveryGateway
+	}); ok {
+		r.packing = &checkoutDelivery{checker: carrier, environment: "live", cache: make(map[deliveryRoute]deliveryCacheEntry)}
+	}
+	return r
 }
 
 // WithCache attaches a shared cache (e.g. Redis) for PDP product delivery
 // metadata and Shiprocket PIN serviceability quotes.
 func (r *ProductDeliveryRepository) WithCache(cache ports.Cache) *ProductDeliveryRepository {
 	r.sharedCache = cache
+	if r.packing != nil {
+		r.packing.sharedCache = cache
+	}
 	return r
 }
 
 func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug string, variant int64, quantity int, pin string) (ports.ProductDeliveryResult, error) {
-	var line deliveryLine
+	line := deliveryLine{variant: variant, quantity: quantity}
 	var pickup string
 	var availableStock int
 	metaLoaded := false
-	metaKey := fmt.Sprintf("product:delivery:meta:%s:%d", slug, variant)
+	metaKey := fmt.Sprintf("product:delivery:meta:v2:%s:%d", slug, variant)
 	if r.sharedCache != nil {
 		if raw, err := r.sharedCache.Get(ctx, metaKey); err == nil {
 			var meta cachedProductDeliveryMeta
@@ -65,21 +77,23 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 				pickup = meta.Pickup
 				availableStock = meta.AvailableStock
 				line.parcel = meta.Parcel
+				line.pickupLocation, line.wrapped, line.cartons, line.explicitPickup = meta.Location, meta.Wrapped, meta.Cartons, meta.ExplicitPickup
 				metaLoaded = true
 			}
 		}
 	}
 	if !metaLoaded {
 		err := r.pool.QueryRow(ctx, `
-			SELECT p.seller_id,COALESCE(sp.postal_code,''),COALESCE(i.available_quantity,0),
-				parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm
+			SELECT p.seller_id,COALESCE(i.available_quantity,0),
+				parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,`+cartPackingFields+`
 			FROM products p JOIN sellers s ON s.id=p.seller_id AND s.status='active'
 			JOIN product_variants v ON v.product_id=p.id AND v.status='active'
 			JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id
-			LEFT JOIN marketplace_shipping_profiles sp ON sp.seller_id=p.seller_id AND sp.verified
+			`+cartPackingJoins+`
 			LEFT JOIN inventory_stock i ON i.variant_id=v.id
 			WHERE p.slug=$1 AND p.status='approved' AND v.id=$2
-		`, slug, variant).Scan(&line.seller, &pickup, &availableStock, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM)
+		`, slug, variant).Scan(&line.seller, &availableStock, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM,
+			&pickup, &line.pickupLocation, &line.wrapped, &line.cartons, &line.explicitPickup)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ProductDeliveryResult{}, ports.ErrNotFound
 		}
@@ -87,7 +101,8 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 			return ports.ProductDeliveryResult{}, err
 		}
 		if r.sharedCache != nil {
-			if raw, marshalErr := json.Marshal(cachedProductDeliveryMeta{Seller: line.seller, Pickup: pickup, AvailableStock: availableStock, Parcel: line.parcel}); marshalErr == nil {
+			if raw, marshalErr := json.Marshal(cachedProductDeliveryMeta{Seller: line.seller, Pickup: pickup, AvailableStock: availableStock, Parcel: line.parcel,
+				Location: line.pickupLocation, Wrapped: line.wrapped, Cartons: line.cartons, ExplicitPickup: line.explicitPickup}); marshalErr == nil {
 				_ = r.sharedCache.Set(ctx, metaKey, raw, 60)
 			}
 		}
@@ -98,7 +113,24 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 	}
 	profile := r.profiles[line.seller]
 	profile.PostalCode = pickup
-	line.quantity = quantity
+	if r.packing != nil && line.wrapped != "" {
+		line.verifiedPickup = pickup
+		select {
+		case r.slots <- struct{}{}:
+			defer func() { <-r.slots }()
+		default:
+			return ports.ProductDeliveryResult{}, ports.ErrShippingUnavailable
+		}
+		selected, err := r.packing.check(ctx, []deliveryLine{line}, pin, map[int64]DeliveryProfile{line.seller: profile})
+		if errors.Is(err, ports.ErrDeliveryUnavailable) || errors.Is(err, ports.ErrShippingParcelMissing) {
+			return unavailable, nil
+		}
+		if err != nil {
+			return ports.ProductDeliveryResult{}, err
+		}
+		expires := time.Now().Add(time.Minute)
+		return ports.ProductDeliveryResult{State: "available", RateCents: selected[0].rate.RateCents, TransitDays: selected[0].days, RateExpiresAt: &expires}, nil
+	}
 	decisions, err := estimateCheckoutParcels([]deliveryLine{line}, map[int64]DeliveryProfile{line.seller: profile})
 	if err != nil {
 		return unavailable, nil

@@ -1,0 +1,118 @@
+package components
+
+import (
+	"fmt"
+
+	"github.com/wecratfs/commerce/internal/ports"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+)
+
+templ MarketplaceCheckoutPacking(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder) {
+	<section>
+		<h4>Parcels for this order</h4>
+		if p.PackingReviewProblem != "" {
+			<p role="alert">{ p.PackingReviewProblem }</p>
+		}
+		<ol>
+			for i, parcel := range seller.PackingPlan {
+				<li>
+					<strong>{ parcel.Plan.CartonName }</strong>
+					<p>{ fmt.Sprintf("%d g · %d × %d × %d cm · %s · ₹%.2f freight",parcel.Parcel.WeightGrams,parcel.Parcel.LengthCM,parcel.Parcel.WidthCM,parcel.Parcel.HeightCM,parcel.Courier,float64(parcel.RateCents)/100) }</p>
+					if parcel.Pickup != "" {
+						<p>Pickup: { parcel.Pickup }</p>
+					} else {
+						<p>Pickup: { seller.PackingPickup }</p>
+					}
+					<ul>
+						for _, line := range p.Lines {
+							if parcel.Plan.Items[line.VariantID] > 0 && line.SellerID == seller.SellerID {
+								<li>{ fmt.Sprintf("%d × %s (%s)",parcel.Plan.Items[line.VariantID],line.Name,line.SKU) }</li>
+							}
+						}
+					</ul>
+					if len(parcel.Plan.Placements) > 1 {
+						<details>
+							<summary>Packing positions</summary>
+							<p>Measure from a bottom corner inside the box. Place the units in this order.</p>
+							<ol>
+								for _, piece := range parcel.Plan.Placements {
+									for _, line := range p.Lines {
+										if line.VariantID == piece.Variant && line.SellerID == seller.SellerID {
+											<li>{ fmt.Sprintf("%s · start %d / %d / %d mm from the corner · orient %d × %d × %d mm",line.SKU,piece.Offset.L,piece.Offset.W,piece.Offset.H,piece.Size.L,piece.Size.W,piece.Size.H) }</li>
+										}
+									}
+								}
+							</ol>
+						</details>
+					}
+					if p.ShippingConfigured && p.BookingsEnabled {
+						@MarketplacePackingMeasurements(p,seller,parcel,i+1)
+					}
+				</li>
+			}
+		</ol>
+		if p.ShippingConfigured && p.BookingsEnabled {
+			<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
+				@MarketplaceFields(p, "confirm_packing_plan")
+				<input type="hidden" name="seller_id" value={ fmt.Sprint(seller.SellerID) }/>
+				<input type="hidden" name="revision" value={ fmt.Sprint(seller.Revision) }/>
+				<input type="hidden" name="confirmed" value="yes"/>
+				<input type="hidden" name="packing_review_key" value={ seller.PackingReviewKey }/>
+				<label>Packing and quality check<textarea name="qc_evidence" minlength="10" required placeholder="Example: Checked pieces, added filler, and weighed the sealed boxes."></textarea></label>
+				<p>Confirm once the items are in stock and each sealed parcel matches these measurements.</p>
+				<button type="submit">Confirm stock and parcels</button>
+			</form>
+		} else {
+			<p>Courier booking is paused. Your packing plan is saved.</p>
+		}
+		<details>
+			<summary>Report a stock or parcel mismatch</summary>
+			<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
+				@MarketplaceFields(p, "packing_plan_issue")
+				<input type="hidden" name="seller_id" value={ fmt.Sprint(seller.SellerID) }/>
+				<input type="hidden" name="revision" value={ fmt.Sprint(seller.Revision) }/>
+				<label>What changed?<textarea name="reason" minlength="10" maxlength="1000" required placeholder="Include the available box, measured weight and outer dimensions."></textarea></label>
+				<button type="submit">Send to fulfillment review</button>
+			</form>
+		</details>
+	</section>
+}
+
+templ MarketplacePackingMeasurements(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder, parcel ports.CheckoutParcel, index int) {
+	{{ review := seller.PackingReviews[index] }}
+	if review.RateCents > 0 {
+		if review.Expired {
+			<p role="status">The revised parcel quote expired. Check its rate again or restore the original measurements.</p>
+		} else {
+			<p role="status">{ fmt.Sprintf("Reviewed parcel · %d g · %d × %d × %d cm · ₹%.2f freight",review.Parcel.WeightGrams,review.Parcel.LengthCM,review.Parcel.WidthCM,review.Parcel.HeightCM,float64(review.RateCents)/100) }</p>
+			if review.Days > 0 {
+				<p>{ fmt.Sprintf("Estimated transit: %d day(s)",review.Days) }</p>
+			}
+		}
+		<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
+			@MarketplacePackingMeasurementFields(p,seller,index,"clear_packing_measurement")
+			<button type="submit">Restore quoted measurements</button>
+		</form>
+	}
+	<details>
+		<summary>Edit parcel { fmt.Sprint(index) } measurements</summary>
+		<p>Enter the weight and outer measurements of the sealed parcel with the listed contents.</p>
+		<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) }>
+			@MarketplacePackingMeasurementFields(p,seller,index,"preview_packing_measurement")
+			<div class="guided-field-grid">
+				<label>Sealed weight (g)<input name="weight_grams" type="number" min="100" max="50000" required value={ fmt.Sprint(parcel.Parcel.WeightGrams) }/></label>
+				<label>Outer length (cm)<input name="length_cm" type="number" min="1" max="200" required value={ fmt.Sprint(parcel.Parcel.LengthCM) }/></label>
+				<label>Outer width (cm)<input name="width_cm" type="number" min="1" max="200" required value={ fmt.Sprint(parcel.Parcel.WidthCM) }/></label>
+				<label>Outer height (cm)<input name="height_cm" type="number" min="1" max="200" required value={ fmt.Sprint(parcel.Parcel.HeightCM) }/></label>
+			</div>
+			<button type="submit">Check updated rate</button>
+		</form>
+	</details>
+}
+
+templ MarketplacePackingMeasurementFields(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder, index int, action string) {
+	@MarketplaceFields(p,action)
+	<input type="hidden" name="seller_id" value={ fmt.Sprint(seller.SellerID) }/>
+	<input type="hidden" name="revision" value={ fmt.Sprint(seller.Revision) }/>
+	<input type="hidden" name="quantity" value={ fmt.Sprint(index) }/>
+}

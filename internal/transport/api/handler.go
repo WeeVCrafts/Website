@@ -19,9 +19,9 @@ import (
 	applicationpayment "github.com/wecratfs/commerce/internal/application/payment"
 	applicationprivacy "github.com/wecratfs/commerce/internal/application/privacy"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
+	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
 	"github.com/wecratfs/commerce/internal/ports"
-	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 )
 
 type Handler struct {
@@ -402,11 +402,19 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		ExpectedPolicy   *int64                      `json:"expected_policy_revision"`
 		ExpectedTotal    *int64                      `json:"expected_total_cents"`
 		ExpectedShipping *int64                      `json:"expected_shipping_cents"`
+		DeliverySpeed    string                      `json:"delivery_speed"`
+		DeliveryPlan     string                      `json:"expected_delivery_plan_key"`
 		Address          domaincommerce.AddressInput `json:"address"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
 	}
+	if (input.DeliverySpeed != "" && input.DeliverySpeed != "standard" && input.DeliverySpeed != "faster") ||
+		(input.DeliveryPlan != "" && len(input.DeliveryPlan) != 64) {
+		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_OPTION_INVALID", "Choose an available delivery option.")
+		return
+	}
+	r = r.WithContext(domaincommerce.WithDeliverySelection(r.Context(), input.DeliverySpeed, input.DeliveryPlan))
 	if headerKey := strings.TrimSpace(r.Header.Get("Idempotency-Key")); headerKey != "" {
 		input.IdempotencyKey = headerKey
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -209,6 +210,18 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 				return ports.ErrShippingInput
 			}
 		}
+		if g, ok := p.Shipping.(ports.DeliveryRatesGateway); ok && s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 && s.PickupPostalCode != "" {
+			options, err := g.DeliveryRates(ctx, s.PickupPostalCode, s.DeliveryPostalCode, s.Parcel)
+			if errors.Is(err, ports.ErrDeliveryUnavailable) {
+				return errors.Join(ports.ErrShippingUnavailable, ports.ErrCheckoutCourierChanged)
+			}
+			if err != nil {
+				return err
+			}
+			if approvedCheckoutCourier(s, options).ID == 0 {
+				return errors.Join(ports.ErrShippingUnavailable, ports.ErrCheckoutCourierChanged)
+			}
+		}
 		if err = p.Store.StartPackageAction(ctx, id, "create"); err != nil {
 			return err
 		}
@@ -224,12 +237,16 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 	}
 	if s.AWB == "" {
 		courier := int64(0)
+		var freight int64
 		if g, ok := p.Shipping.(ports.CourierAvailabilityGateway); ok {
 			options, e := g.CourierOptions(ctx, s)
 			if e != nil {
 				return e
 			}
 			if len(options) == 0 {
+				if s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 {
+					return errors.Join(ports.ErrShippingUnavailable, ports.ErrCheckoutCourierChanged)
+				}
 				return ports.ErrShippingUnavailable
 			}
 			allowed := options[:0]
@@ -247,31 +264,42 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 			}
 			options = allowed
 			if len(options) == 0 {
+				if s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 {
+					return errors.Join(ports.ErrShippingUnavailable, ports.ErrCheckoutCourierChanged)
+				}
 				return ports.ErrShippingUnavailable
 			}
-			sort.SliceStable(options, func(i, j int) bool {
-				if s.CheckoutCourierID > 0 {
-					iCheckout := options[i].ID == s.CheckoutCourierID
-					jCheckout := options[j].ID == s.CheckoutCourierID
-					if iCheckout != jCheckout {
-						return iCheckout
-					}
+			if s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 {
+				chosen := approvedCheckoutCourier(s, options)
+				if chosen.ID == 0 {
+					return errors.Join(ports.ErrShippingUnavailable, ports.ErrCheckoutCourierChanged)
 				}
-				if options[i].Recommended != options[j].Recommended {
-					return options[i].Recommended
-				}
-				if options[i].RateCents != options[j].RateCents {
-					if options[i].RateCents <= 0 {
-						return false
+				courier, freight = chosen.ID, chosen.RateCents
+			} else {
+				sort.SliceStable(options, func(i, j int) bool {
+					iQuoted := options[i].ID == s.CheckoutCourierID
+					jQuoted := options[j].ID == s.CheckoutCourierID
+					if iQuoted != jQuoted {
+						return iQuoted
 					}
-					if options[j].RateCents <= 0 {
-						return true
+					if options[i].Recommended != options[j].Recommended {
+						return options[i].Recommended
 					}
-					return options[i].RateCents < options[j].RateCents
-				}
-				return options[i].ID < options[j].ID
-			})
-			courier = options[0].ID
+					if options[i].RateCents != options[j].RateCents {
+						if options[i].RateCents <= 0 {
+							return false
+						}
+						if options[j].RateCents <= 0 {
+							return true
+						}
+						return options[i].RateCents < options[j].RateCents
+					}
+					return options[i].ID < options[j].ID
+				})
+				courier = options[0].ID
+			}
+		} else if s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 {
+			return ports.ErrShippingUnavailable
 		}
 		if err = p.Store.StartPackageAction(ctx, id, "assign"); err != nil {
 			return err
@@ -281,6 +309,7 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 			p.reject(ctx, id, "assign", courier, e)
 			return e
 		}
+		fresh.RevalidatedFreightCents = freight
 		if err = p.Store.SavePackage(ctx, id, fresh, ""); err != nil {
 			return err
 		}
@@ -318,6 +347,23 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 		p.syncTracking(ctx, id, s.AWB)
 	}
 	return nil
+}
+
+func approvedCheckoutCourier(s ports.Shipment, options []ports.CourierOption) ports.CourierOption {
+	for _, option := range options {
+		if option.ID == s.CheckoutCourierID && option.RateCents > 0 && option.RateCents <= s.CheckoutRateCents && optionMeetsCheckoutTransit(option, s.CheckoutTransitDays) {
+			return option
+		}
+	}
+	return ports.CourierOption{}
+}
+
+func optionMeetsCheckoutTransit(option ports.CourierOption, promised int) bool {
+	if promised <= 0 {
+		return true
+	}
+	days, err := strconv.Atoi(option.EstimatedDays)
+	return err == nil && days > 0 && days <= promised
 }
 
 func (p *MarketplaceProcessor) syncTracking(ctx context.Context, id int64, awb string) {

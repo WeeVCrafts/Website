@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wecratfs/commerce/internal/domain/commerce"
+	"github.com/wecratfs/commerce/internal/domain/packaging"
 )
 
 var (
@@ -15,6 +16,7 @@ var (
 	ErrCancellationAfterHandover = errors.New("courier handover was confirmed before cancellation")
 	ErrShippingUnavailable       = errors.New("shipping provider unavailable")
 	ErrShippingParcelMissing     = errors.New("shipping parcel data is missing or exceeds limits")
+	ErrCheckoutCourierChanged    = errors.New("checkout courier no longer meets the paid rate or transit promise")
 )
 
 type Parcel = commerce.ParcelDimensions
@@ -23,6 +25,8 @@ type Shipment struct {
 	RejectedCourierIDs                                                     []int64
 	OrderID, SellerID, RequestedBy, ProviderOrderID, ProviderShipmentID    int64
 	CheckoutCourierID, CheckoutRateCents                                   int64
+	CheckoutTransitDays                                                    int
+	RevalidatedFreightCents                                                int64
 	OrderNumber, Reference, PickupLocation                                 string
 	PendingAction, ProviderStatus, AWB, Courier, PickupReference, LabelURL string
 	ManifestURL, PreviousProviderStatus                                    string
@@ -86,6 +90,28 @@ type DeliveryEstimateGateway interface {
 
 type PricedDeliveryGateway interface {
 	DeliveryRate(context.Context, string, string, Parcel) (CourierOption, error)
+}
+
+type DeliveryRatesGateway interface {
+	DeliveryRates(context.Context, string, string, Parcel) ([]CourierOption, error)
+}
+
+type CheckoutParcel struct {
+	Plan      packaging.Parcel `json:"plan"`
+	Parcel    Parcel           `json:"parcel"`
+	Pickup    string           `json:"pickup_location,omitempty"`
+	PickupPIN string           `json:"pickup_postal_code,omitempty"`
+	CourierID int64            `json:"courier_id"`
+	Courier   string           `json:"courier"`
+	RateCents int64            `json:"rate_cents"`
+	Days      int              `json:"transit_days,omitempty"`
+}
+
+type PackingMeasurementReview struct {
+	Parcel    Parcel `json:"parcel"`
+	RateCents int64  `json:"rate_cents"`
+	Days      int    `json:"transit_days"`
+	Expired   bool   `json:"-"`
 }
 
 type ProductDeliveryResult struct {

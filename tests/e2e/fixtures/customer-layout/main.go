@@ -16,6 +16,7 @@ import (
 
 func main() {
 	port := flag.Int("port", 18086, "loopback fixture port")
+	host := flag.String("host", "127.0.0.1", "fixture bind address")
 	flag.Parse()
 	mux := http.NewServeMux()
 	mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServer(http.Dir("web/assets"))))
@@ -79,5 +80,5 @@ func main() {
 			_ = pages.Checkout(p).Render(r.Context(), w)
 		}
 	})
-	log.Fatal(http.ListenAndServe(fmt.Sprintf("127.0.0.1:%d", *port), mux))
+	log.Fatal(http.ListenAndServe(fmt.Sprintf("%s:%d", *host, *port), mux))
 }

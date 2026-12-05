@@ -707,6 +707,7 @@ func main() {
 		}
 	}
 	marketplaceHandler.Storage = mediaStorage
+	marketplaceHandler.DeliveryRates, _ = marketplaceGateway.(ports.DeliveryRatesGateway)
 	if checker, ok := marketplaceGateway.(interface {
 		PickupPostcodes(context.Context) (map[string]string, error)
 	}); ok {
