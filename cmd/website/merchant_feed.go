@@ -25,22 +25,15 @@ type rssChannel struct {
 }
 
 type rssItem struct {
-	ID           string       `xml:"g:id"`
-	Title        string       `xml:"g:title"`
-	Description  string       `xml:"g:description"`
-	Link         string       `xml:"g:link"`
-	ImageLink    string       `xml:"g:image_link"`
-	Availability string       `xml:"g:availability"`
-	Price        string       `xml:"g:price"`
-	Brand        string       `xml:"g:brand,omitempty"`
-	Condition    string       `xml:"g:condition"`
-	Shipping     *rssShipping `xml:"g:shipping,omitempty"`
-}
-
-type rssShipping struct {
-	Country string `xml:"g:country"`
-	Service string `xml:"g:service"`
-	Price   string `xml:"g:price"`
+	ID           string `xml:"g:id"`
+	Title        string `xml:"g:title"`
+	Description  string `xml:"g:description"`
+	Link         string `xml:"g:link"`
+	ImageLink    string `xml:"g:image_link"`
+	Availability string `xml:"g:availability"`
+	Price        string `xml:"g:price"`
+	Brand        string `xml:"g:brand,omitempty"`
+	Condition    string `xml:"g:condition"`
 }
 
 func merchantFeedHandler(pool *pgxpool.Pool, publicURL string) http.HandlerFunc {
@@ -131,11 +124,6 @@ func merchantFeedHandler(pool *pgxpool.Pool, publicURL string) http.HandlerFunc 
 					Price:        fmt.Sprintf("%.2f INR", float64(priceCents)/100),
 					Brand:        brand,
 					Condition:    "new",
-					Shipping: &rssShipping{
-						Country: "IN",
-						Service: "Standard Domestic Shipping",
-						Price:   "0.00 INR",
-					},
 				})
 			}
 		}

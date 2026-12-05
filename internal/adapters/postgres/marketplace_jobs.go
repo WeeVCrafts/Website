@@ -63,10 +63,13 @@ func (r *MarketplaceRepository) FinishJob(ctx context.Context, j ports.Marketpla
 		return r.recordCancellationJobFailure(ctx, j, status, delay, workErr)
 	}
 	if j.Kind == "book_package" && errors.Is(workErr, ports.ErrCheckoutCourierChanged) {
-		const reason = "The selected courier no longer meets the checkout rate or transit promise. Review the shipment before retrying."
+		status = "failed"
+		message = "The selected courier no longer meets the checkout rate or transit promise. Review the shipment before retrying."
+	}
+	if j.Kind == "book_package" && status == "failed" {
 		return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 			tag, err := tx.Exec(ctx, `UPDATE marketplace_jobs SET status='failed',last_error=$2,claimed_at=NULL
-				WHERE id=$1 AND status='running' AND attempts=$3`, j.ID, reason, j.Attempts)
+				WHERE id=$1 AND status='running' AND attempts=$3`, j.ID, message, j.Attempts)
 			if err != nil || tag.RowsAffected() == 0 {
 				return err
 			}
@@ -74,16 +77,10 @@ func (r *MarketplaceRepository) FinishJob(ctx context.Context, j ports.Marketpla
 			if err := tx.QueryRow(ctx, `SELECT order_id,seller_id FROM marketplace_packages WHERE id=$1`, j.ResourceID).Scan(&order, &seller); err != nil {
 				return err
 			}
-			return marketplaceCase(ctx, tx, order, seller, j.ResourceID, "provider_error", reason)
+			return marketplaceCase(ctx, tx, order, seller, j.ResourceID, "provider_error", message)
 		})
 	}
 	_, err := r.pool.Exec(ctx, `UPDATE marketplace_jobs SET status=$2,last_error=$3,available_at=now()+$4::interval,claimed_at=NULL WHERE id=$1 AND status='running' AND attempts=$5`, j.ID, status, message, delay.String(), j.Attempts)
-	if err != nil {
-		return err
-	}
-	if status == "failed" && j.Kind == "book_package" {
-		_, err = r.pool.Exec(ctx, `INSERT INTO marketplace_cases(order_id,seller_id,package_id,kind,reason) SELECT order_id,seller_id,id,'provider_error',$2 FROM marketplace_packages WHERE id=$1 ON CONFLICT DO NOTHING`, j.ResourceID, message)
-	}
 	return err
 }
 

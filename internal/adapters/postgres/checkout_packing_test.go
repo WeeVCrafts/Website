@@ -234,6 +234,17 @@ func TestAutomaticPackingReservesAndConfirmsOnce(t *testing.T) {
 	if err != nil || !claimed {
 		t.Fatalf("claim=%t err=%v", claimed, err)
 	}
+	stale := job
+	stale.Attempts = 8
+	if err := x.repo.FinishJob(ctx, stale, errors.New("stale booking failure")); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var staleCases int
+	if err := x.pool.QueryRow(ctx, `SELECT status, (SELECT count(*) FROM marketplace_cases WHERE package_id=$2)
+		FROM marketplace_jobs WHERE id=$1`, job.ID, parcelID).Scan(&status, &staleCases); err != nil || status != "running" || staleCases != 0 {
+		t.Fatalf("stale failure changed status=%q or created %d cases: %v", status, staleCases, err)
+	}
 	if err := x.repo.FinishJob(ctx, job, ports.ErrCheckoutCourierChanged); err != nil {
 		t.Fatal(err)
 	}

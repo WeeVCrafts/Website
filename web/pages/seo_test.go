@@ -180,6 +180,11 @@ func TestProductStructuredDataIsValidAndComplete(t *testing.T) {
 	if !ok || offers["price"] != "12.50" || offers["availability"] != "https://schema.org/InStock" {
 		t.Fatalf("product JSON-LD offers = %#v", data["offers"])
 	}
+	for _, key := range []string{"shippingDetails", "priceValidUntil", "hasMerchantReturnPolicy"} {
+		if _, exists := offers[key]; exists {
+			t.Errorf("offer published unsupported %s", key)
+		}
+	}
 	if !strings.Contains(pageOGImage(page), "https://weevcrafts.example/assets/bowl.webp") {
 		t.Fatalf("product OG image = %q", pageOGImage(page))
 	}

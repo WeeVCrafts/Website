@@ -275,50 +275,12 @@ func productStructuredData(p viewmodels.CustomerPage) string {
 		"image":       images,
 		"sku":         p.Product.SKU,
 		"offers": map[string]any{
-			"@type":           "Offer",
-			"url":             pageCanonicalURL(p),
-			"priceCurrency":   "INR",
-			"price":           fmt.Sprintf("%.2f", float64(p.Product.PriceCents)/100),
-			"availability":    availability,
-			"itemCondition":   "https://schema.org/NewCondition",
-			"priceValidUntil": "2027-12-31",
-			"hasMerchantReturnPolicy": map[string]any{
-				"@type":                "MerchantReturnPolicy",
-				"applicableCountry":    "IN",
-				"returnPolicyCategory": "https://schema.org/MerchantReturnFiniteReturnWindow",
-				"merchantReturnDays":   2,
-				"returnMethod":         "https://schema.org/ReturnByMail",
-				"returnFees":           "https://schema.org/FreeReturn",
-				"refundType":           "https://schema.org/FullRefund",
-				"returnPolicyLink":     absolutePageURL(p, "/returns-replacements-authenticity"),
-			},
-			"shippingDetails": map[string]any{
-				"@type": "OfferShippingDetails",
-				"shippingRate": map[string]any{
-					"@type":    "MonetaryAmount",
-					"value":    "0.00",
-					"currency": "INR",
-				},
-				"shippingDestination": map[string]any{
-					"@type":          "DefinedRegion",
-					"addressCountry": "IN",
-				},
-				"deliveryTime": map[string]any{
-					"@type": "ShippingDeliveryTime",
-					"handlingTime": map[string]any{
-						"@type":    "QuantitativeValue",
-						"minValue": 1,
-						"maxValue": 2,
-						"unitCode": "d",
-					},
-					"transitTime": map[string]any{
-						"@type":    "QuantitativeValue",
-						"minValue": 3,
-						"maxValue": 5,
-						"unitCode": "d",
-					},
-				},
-			},
+			"@type":         "Offer",
+			"url":           pageCanonicalURL(p),
+			"priceCurrency": "INR",
+			"price":         fmt.Sprintf("%.2f", float64(p.Product.PriceCents)/100),
+			"availability":  availability,
+			"itemCondition": "https://schema.org/NewCondition",
 		},
 	}
 	if strings.TrimSpace(p.Product.Seller) != "" {
