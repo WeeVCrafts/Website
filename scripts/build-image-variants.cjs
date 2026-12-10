@@ -2,6 +2,10 @@
 // invented merchandise. The maintained photographs and originals stay intact.
 const fs=require('node:fs/promises');const path=require('node:path');
 const sharp=require('sharp');
+const heroWidths = {
+  'craft-mobile-banner.webp': 1200,
+  'craft-banner.webp': 1440,
+};
 async function main(){
   const root=path.resolve(__dirname,'..');
   const directory=path.join(root,'web/assets/images/customer');
@@ -9,10 +13,13 @@ async function main(){
   const variants={};
   for(const name of (await fs.readdir(directory)).filter(name=>name.endsWith('.webp')&&!name.endsWith('-480.webp')).sort()){
     const source=path.join(directory,name);const metadata=await sharp(source).metadata();const candidates=[];
-    for(const width of [320,640,960]){
+    const widths = [320, 640, 960];
+    if (heroWidths[name]) widths.push(heroWidths[name]);
+    for(const width of widths){
       if(width>=metadata.width)continue;
       const target=name.replace('.webp','-'+width+'.webp');
-      await sharp(source).resize({width,withoutEnlargement:true}).webp({quality:82,effort:6}).toFile(path.join(output,target));
+      const quality = width === heroWidths[name] ? 78 : 82;
+      await sharp(source).resize({width,withoutEnlargement:true}).webp({quality,effort:6}).toFile(path.join(output,target));
       candidates.push('/assets/images/customer/responsive/'+target+' '+width+'w');
     }
     const existing480=name.replace('.webp','-480.webp');

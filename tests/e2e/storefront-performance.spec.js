@@ -56,6 +56,32 @@ test('mobile homepage loads its own banner without also loading the desktop phot
   expect([...banners][0]).toContain('craft-mobile-banner');
 });
 
+for (const profile of [
+  { name: 'high-density mobile', width: 390, height: 844, scale: 3, image: 'craft-mobile-banner-1200.webp' },
+  { name: 'desktop', width: 1440, height: 900, scale: 1, image: 'craft-banner-1440.webp' },
+]) {
+  test.describe(profile.name, () => {
+    test.use({ viewport: { width: profile.width, height: profile.height }, deviceScaleFactor: profile.scale });
+
+    test('responsive storefront loads one budgeted first hero image', async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const firstImage = page.locator('[data-hero-slide] img').first();
+      const response = page.waitForResponse(response =>
+        new URL(response.url()).pathname.endsWith('/responsive/' + profile.image));
+      await page.goto('/');
+      const delivered = await response;
+      expect(delivered.ok()).toBe(true);
+      expect((await delivered.body()).length).toBeLessThan(75 * 1024);
+      await expect(firstImage).toHaveAttribute('fetchpriority', 'high');
+      await expect.poll(() => firstImage.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+      const requestedBanners = await page.evaluate(() => performance.getEntriesByType('resource')
+        .map(resource => new URL(resource.name).pathname)
+        .filter(path => /craft-(?:mobile-)?banner/.test(path)));
+      expect(requestedBanners).toEqual(['/assets/images/customer/responsive/' + profile.image]);
+    });
+  });
+}
+
 test('delayed product media keeps its frame at supported viewport widths',async({page})=>{
   for(const width of [320,390,768,1024,1440]) {
     await page.setViewportSize({width,height:900});

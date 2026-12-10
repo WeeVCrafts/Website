@@ -67,7 +67,7 @@ func TestPublicPhotographCacheReauthorizesWithoutOpeningOriginal(t *testing.T) {
 	request := func(method string, etags ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		response := httptest.NewRecorder()
-		r := httptest.NewRequest(method, "/media/products/991881?w=320", nil)
+		r := httptest.NewRequest(method, "/media/products/991881?v=2&w=320", nil)
 		if len(etags) > 0 {
 			r.Header.Set("If-None-Match", etags[0])
 		}
@@ -77,6 +77,10 @@ func TestPublicPhotographCacheReauthorizesWithoutOpeningOriginal(t *testing.T) {
 	first := request(http.MethodGet)
 	if first.Code != http.StatusOK || storage.opens != 1 || first.Body.Len() >= len(data) {
 		t.Fatalf("first derivative: status=%d opens=%d bytes=%d", first.Code, storage.opens, first.Body.Len())
+	}
+	if first.Header().Get("Cache-Control") != "public, max-age=300, s-maxage=300" ||
+		first.Header().Get("Cloudflare-CDN-Cache-Control") != "max-age=300" {
+		t.Fatalf("public derivative has an unexpected shared cache lifetime: %v", first.Header())
 	}
 	repeat := request(http.MethodGet)
 	head := request(http.MethodHead)
@@ -96,7 +100,9 @@ func TestPublicPhotographCacheReauthorizesWithoutOpeningOriginal(t *testing.T) {
 	}
 	repo.public = false
 	denied := request(http.MethodGet, etag)
-	if denied.Code != http.StatusNotFound || storage.opens != 1 || bytes.Equal(denied.Body.Bytes(), first.Body.Bytes()) {
+	if denied.Code != http.StatusNotFound || denied.Header().Get("Cache-Control") != "no-store" ||
+		denied.Header().Get("Cloudflare-CDN-Cache-Control") != "" ||
+		storage.opens != 1 || bytes.Equal(denied.Body.Bytes(), first.Body.Bytes()) {
 		t.Fatalf("hidden media used a public derivative: status=%d opens=%d", denied.Code, storage.opens)
 	}
 	// A replaced immutable object identity cannot reuse the prior derivative.
@@ -123,6 +129,12 @@ func TestPublicPhotographCacheReauthorizesWithoutOpeningOriginal(t *testing.T) {
 	handler.serveMedia(private, httptest.NewRequest(http.MethodGet, "/media/products/991881/preview?w=320", nil), id, io.NopCloser(bytes.NewReader(storage.data)), storage.info, false)
 	if private.Code != http.StatusOK || !bytes.Equal(private.Body.Bytes(), storage.data) || private.Header().Get("Cache-Control") != "private, no-store" || private.Header().Get("ETag") != "" {
 		t.Fatal("private preview used a public derivative")
+	}
+	original := httptest.NewRecorder()
+	handler.serveMedia(original, httptest.NewRequest(http.MethodGet, "/media/products/991881?v=2&w=320", nil), id, io.NopCloser(bytes.NewReader(storage.data)), storage.info, true)
+	if original.Code != http.StatusOK || original.Header().Get("Cache-Control") != "no-store" ||
+		original.Header().Get("Cloudflare-CDN-Cache-Control") != "" {
+		t.Fatal("thumbnail URL made an original response eligible for the shared cache")
 	}
 	t.Logf("cold derivative opens=1; repeat GET + HEAD additional opens=0; authorization checks=%d; replacement additional opens=1; changed metadata reverified and denied", repo.checks)
 }

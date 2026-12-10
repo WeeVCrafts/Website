@@ -261,6 +261,9 @@ func serveStorefrontPhotograph(w http.ResponseWriter, r *http.Request, reader po
 	defer body.Close()
 	if published {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		if width := r.URL.Query().Get("w"); r.URL.Query().Get("v") == "2" && (width == "480" || width == "960") {
+			w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
+		}
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

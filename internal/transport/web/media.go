@@ -35,14 +35,13 @@ func (h *Handler) publicMedia(w http.ResponseWriter, r *http.Request, mediaID st
 		return
 	}
 	info := media.Info()
-	versioned := r.URL.Query().Get("v") != ""
 	if width := photographWidth(r, info, true); width != 0 {
 		photo, err := responsivePhotograph(r.Context(), media, width)
 		if err != nil {
 			h.renderError(w, http.StatusServiceUnavailable, "Media unavailable", "This product image is temporarily unavailable.")
 			return
 		}
-		mediaHeaders(w, photo.contentType, true, versioned)
+		mediaHeaders(w, r, photo.contentType, true, true)
 		w.Header().Set("Cache-Tag", fmt.Sprintf("product-media,product-media-%d", id))
 		photographETag(w, photo.data)
 		http.ServeContent(w, r, "product-photograph", time.Time{}, bytes.NewReader(photo.data))
@@ -91,12 +90,11 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request, mediaID int
 		h.notFound(w, r)
 		return
 	}
-	versioned := r.URL.Query().Get("v") != ""
 	// S3 objects implement ReadSeeker. ServeContent requests only the byte range
 	// needed by the browser, so a video preview never buffers a whole 25 MiB file.
 	if strings.HasPrefix(info.ContentType, "video/") {
 		if seeker, ok := body.(io.ReadSeeker); ok {
-			mediaHeaders(w, info.ContentType, public, versioned)
+			mediaHeaders(w, r, info.ContentType, public, false)
 			if public {
 				w.Header().Set("Cache-Tag", fmt.Sprintf("product-media,product-media-%d", mediaID))
 			}
@@ -109,7 +107,7 @@ func (h *Handler) serveMedia(w http.ResponseWriter, r *http.Request, mediaID int
 		h.renderError(w, http.StatusServiceUnavailable, "Media unavailable", "This product media is temporarily unavailable.")
 		return
 	}
-	mediaHeaders(w, info.ContentType, public, versioned)
+	mediaHeaders(w, r, info.ContentType, public, false)
 	if public {
 		w.Header().Set("Cache-Tag", fmt.Sprintf("product-media,product-media-%d", mediaID))
 		if strings.HasPrefix(info.ContentType, "image/") {
@@ -134,19 +132,29 @@ func photographWidth(r *http.Request, info ports.ObjectInfo, public bool) int {
 	return 0
 }
 
-func mediaHeaders(w http.ResponseWriter, contentType string, public bool, versioned bool) {
-	if public {
-		if versioned {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			w.Header().Set("CDN-Cache-Control", "max-age=31536000")
-			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=31536000")
-		} else {
-			w.Header().Set("Cache-Control", "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400")
-			w.Header().Set("CDN-Cache-Control", "max-age=604800")
-			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=604800")
-		}
-	} else {
+func mediaHeaders(w http.ResponseWriter, r *http.Request, contentType string, public bool, resized bool) {
+	query := r.URL.Query()
+	switch {
+	case !public:
 		w.Header().Set("Cache-Control", "private, no-store")
+	case query.Get("v") == "2" && query.Get("w") != "":
+		if resized {
+			// Catalog visibility can change even though the image bytes are versioned.
+			w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
+			w.Header().Set("CDN-Cache-Control", "max-age=300")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=300")
+		} else {
+			// A thumbnail URL can also be requested for an original-only media type.
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	case query.Get("v") != "":
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("CDN-Cache-Control", "max-age=31536000")
+		w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=31536000")
+	default:
+		w.Header().Set("Cache-Control", "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400")
+		w.Header().Set("CDN-Cache-Control", "max-age=604800")
+		w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=604800")
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
