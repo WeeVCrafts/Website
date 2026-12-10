@@ -56,7 +56,7 @@ templ Document(p viewmodels.SellerAdminPage) {
             if p.CanOrders && (p.Active == "dashboard" || p.Active == "orders") {
               @StudioOrderDialogs(p)
             }
-            if p.Active != "orders" && p.Active != "dashboard" && p.Active != "storefront" && p.Active != "settings" && p.Active != "analytics" {
+            if p.Active != "orders" && p.Active != "dashboard" && p.Active != "storefront" && p.Active != "settings" && p.Active != "analytics" && p.Active != "inventory" {
               @components.PortalPagination(p.Pagination)
             }
           </main>

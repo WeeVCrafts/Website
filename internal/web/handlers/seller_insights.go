@@ -48,10 +48,17 @@ func (h *LivePortalHandler) sellerWorkspaceStatsInto(r *http.Request, sellerID i
 		icons = [4]string{"inventory_2", "sell", "category", "shopping_cart"}
 		tones = [4]string{"green", "orange", "gold", "green"}
 	case "inventory":
-		var prodCount int
-		err = h.queryRow(r, `SELECT COUNT(*),COALESCE(SUM(i.available_quantity),0),COALESCE(SUM(i.reserved_quantity),0),COUNT(*) FILTER(WHERE COALESCE(i.available_quantity,0)<$2),COUNT(DISTINCT p.id) FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_stock i ON i.variant_id=v.id WHERE p.seller_id=$1 AND v.status='active'`, sellerID, page.LowStockThreshold).Scan(&values[0], &values[1], &values[2], &values[3], &prodCount)
+		var prodCount, outCount int
+		err = h.queryRow(r, `SELECT COUNT(*),COALESCE(SUM(i.available_quantity),0),COALESCE(SUM(i.reserved_quantity),0),
+			COUNT(*) FILTER(WHERE COALESCE(i.available_quantity,0)<$2),COUNT(DISTINCT p.id),
+			COUNT(*) FILTER(WHERE COALESCE(i.available_quantity,0)=0)
+			FROM product_variants v JOIN products p ON p.id=v.product_id LEFT JOIN inventory_stock i ON i.variant_id=v.id
+			WHERE p.seller_id=$1 AND v.status='active' AND p.status<>'archived' AND p.listing_removed_at IS NULL`, sellerID, page.LowStockThreshold).Scan(&values[0], &values[1], &values[2], &values[3], &prodCount, &outCount)
 		if err == nil {
 			page.ProductsAllCount = prodCount
+			page.InventoryVariantCount = int(values[0])
+			page.ProductsLowStockCount = int(values[3])
+			page.ProductsOutCount = outCount
 		}
 		labels = [4]string{"Total variants", "Available stock", "Reserved stock", "Low stock (< " + strconv.Itoa(page.LowStockThreshold) + ")"}
 		icons = [4]string{"inventory_2", "category", "bookmark", "bar_chart"}

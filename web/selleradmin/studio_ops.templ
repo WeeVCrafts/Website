@@ -147,25 +147,33 @@ templ StudioOrders(p viewmodels.SellerAdminPage) {
 
 templ StudioInventory(p viewmodels.SellerAdminPage) {
 	@Document(p) {
-		<div class="sr-page-stack">
+		<p class="seller-form-note" data-inventory-refresh-warning role="status" hidden>Stock could not refresh. Reload the page to check the latest counts.</p>
+		@StudioInventoryContent(p)
+	}
+}
+
+templ StudioInventoryContent(p viewmodels.SellerAdminPage) {
+	<div class="sr-page-stack" data-inventory-view>
+		if len(p.Stats) == 4 {
 			<section class="sr-kpi-grid" aria-label="Inventory overview">
 				<div class="sr-kpi-card">
 					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span></span>
-					<div><strong>{ fmt.Sprintf("%d", p.ProductsAllCount) }</strong><span>Total Products</span><small>Active &amp; draft listings</small></div>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsAllCount) }</strong><span>Total Products</span><small>Listings in inventory</small></div>
 				</div>
 				<div class="sr-kpi-card">
 					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">warehouse</span></span>
-					<div><strong>{ fmt.Sprintf("%d", len(p.Inventory)) }</strong><span>Tracked Variants</span><small>Live SKUs on view</small></div>
+					<div><strong>{ fmt.Sprintf("%d", p.InventoryVariantCount) }</strong><span>Tracked Variants</span></div>
 				</div>
 				<a class="sr-kpi-card tone-warn" href="/seller-admin/inventory?stock=low">
 					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">warning</span></span>
-					<div><strong>{ fmt.Sprintf("%d", p.ProductsLowStockCount) }</strong><span>Low Stock (≤ { fmt.Sprintf("%d", p.LowStockThreshold) })</span><small>Filter low-stock variants</small></div>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsLowStockCount) }</strong><span>Low Stock (below { fmt.Sprintf("%d", p.LowStockThreshold) })</span></div>
 				</a>
 				<a class="sr-kpi-card tone-danger" href="/seller-admin/inventory?stock=out">
 					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">error</span></span>
-					<div><strong>{ fmt.Sprintf("%d", p.ProductsOutCount) }</strong><span>Out of Stock</span><small>Restock immediately</small></div>
+					<div><strong>{ fmt.Sprintf("%d", p.ProductsOutCount) }</strong><span>Out of Stock</span></div>
 				</a>
 			</section>
+		}
 
 			<section class="seller-panel">
 				<div class="sr-toolbar-wrap">
@@ -185,16 +193,22 @@ templ StudioInventory(p viewmodels.SellerAdminPage) {
 						</label>
 						<button type="submit" class="seller-button outline">Filter</button>
 					</form>
-					<form class="seller-toolbar low-stock-setting" method="post" action="/seller-admin/inventory/threshold" novalidate>
-						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-						<label>Alert Threshold ≤<input type="number" name="threshold" min="1" max="500" value={ fmt.Sprintf("%d", p.LowStockThreshold) } style="width:72px;"/></label>
-						<button type="submit" class="seller-button outline sr-btn-sm">Save Alert</button>
-					</form>
+					if p.CanInventoryWrite {
+						<form class="seller-toolbar low-stock-setting" method="post" action="/seller-admin/inventory/threshold" novalidate>
+							<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+							@InventoryReturnFilters(p)
+							<label>Low stock threshold<input type="number" name="low_stock_threshold" min="1" max="100000" step="1" inputmode="numeric" required value={ fmt.Sprintf("%d", p.LowStockThreshold) } style="width:92px;"/></label>
+							<button type="submit" class="seller-button outline sr-btn-sm">Save threshold</button>
+						</form>
+					}
 				</div>
 
-				if len(p.Inventory) == 0 {
+				if p.Inventory == nil {
+					@SellerTableEmpty("Inventory unavailable", "Refresh the page to try loading stock again.")
+				} else if len(p.Inventory) == 0 {
 					@SellerTableEmpty("No variants match this inventory filter.", "Adjust search text or switch stock filter.")
 				} else {
+					<p class="sr-help">Available units can be sold. To go from 3 available to 5, choose Add units and enter 2. Reserved units stay protected.</p>
 					<div class="seller-table-scroll">
 						<table class="ui-table ui-table--records">
 							<thead>
@@ -204,7 +218,7 @@ templ StudioInventory(p viewmodels.SellerAdminPage) {
 									<th scope="col">Available</th>
 									<th scope="col">Reserved</th>
 									<th scope="col">Status</th>
-									<th scope="col">Quick Restock / Adjust</th>
+									<th scope="col">Adjust available stock</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -223,18 +237,18 @@ templ StudioInventory(p viewmodels.SellerAdminPage) {
 												<form class="sr-inline-adjust" method="post" action="/seller-admin/inventory/adjust" data-stock-adjustment data-available={ item.Available } data-reserved={ item.Reserved } novalidate>
 													<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 													<input type="hidden" name="variant_id" value={ item.VariantID }/>
+													@InventoryReturnFilters(p)
 													<select name="adjustment_type" aria-label="Adjustment mode">
-														<option value="add">Add (+)</option>
-														<option value="remove">Reduce (-)</option>
+														<option value="add">Add units</option>
+														<option value="remove">Remove units</option>
 													</select>
-													<input type="number" name="quantity" min="1" max="100000" step="1" inputmode="numeric" required placeholder="Qty" style="width:76px;"/>
-													<input name="reason" required minlength="3" maxlength="500" placeholder="Reason" value="Studio restock" style="width:130px;"/>
-													<span class="sr-help" data-stock-preview>Reserved units stay protected.</span>
+													<input type="number" name="quantity" min="1" max="100000" step="1" inputmode="numeric" required aria-label="Units to add or remove" placeholder="Units" style="width:80px;"/>
+													<input name="reason" required minlength="3" maxlength="500" aria-label="Reason for stock change" placeholder="Reason" style="width:130px;"/>
+													<span class="sr-help" data-stock-preview role="status"></span>
 													<button class="seller-button primary sr-btn-sm" type="submit">Save stock change</button>
 												</form>
-											} else {
-												<a href={ "/seller-admin/inventory?variant=" + item.VariantID }>View history</a>
 											}
+											<a href={ sellerInventoryHistoryURL(p, item.VariantID) } aria-label={ "Stock history for " + item.SKU }>Stock history</a>
 										</td>
 									</tr>
 								}
@@ -242,6 +256,7 @@ templ StudioInventory(p viewmodels.SellerAdminPage) {
 						</table>
 					</div>
 				}
+				@components.PortalPagination(p.Pagination)
 			</section>
 
 			<section id="inventory-history" class="seller-panel">
@@ -261,8 +276,13 @@ templ StudioInventory(p viewmodels.SellerAdminPage) {
 					</div>
 				}
 			</section>
-		</div>
-	}
+	</div>
+}
+
+templ InventoryReturnFilters(p viewmodels.SellerAdminPage) {
+	<input type="hidden" name="return_query" value={ p.Query }/>
+	<input type="hidden" name="return_stock" value={ p.InventoryFilter }/>
+	<input type="hidden" name="return_page" value={ sellerInt(p.Pagination.Page) }/>
 }
 
 templ StudioEarnings(p viewmodels.SellerAdminPage) {

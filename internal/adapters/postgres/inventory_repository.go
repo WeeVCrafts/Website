@@ -21,7 +21,7 @@ func (r *CommerceRepository) ListSellerInventory(ctx context.Context, userID int
 		JOIN products p ON p.id = pv.product_id
 		JOIN sellers s ON s.id = p.seller_id AND s.status = 'active'
 		LEFT JOIN inventory_stock i ON i.variant_id = pv.id
-		WHERE (s.owner_user_id = $1 ) AND pv.status = 'active'
+		WHERE s.owner_user_id = $1 AND pv.status = 'active' AND p.status <> 'archived' AND p.listing_removed_at IS NULL
 		ORDER BY p.updated_at DESC, p.id DESC, pv.id
 		LIMIT 200`, userID)
 	if err != nil {
@@ -58,7 +58,8 @@ func (r *CommerceRepository) adjustInventory(ctx context.Context, userID int64, 
 			JOIN products p ON p.id = pv.product_id
 			JOIN sellers s ON s.id = p.seller_id AND s.status = 'active'
 			WHERE i.variant_id = $1 AND ((NOT $3::boolean AND s.owner_user_id=$2) OR ($3::boolean AND EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=$2 AND u.status='active' AND ur.role_slug='super_admin')))
-			FOR UPDATE OF i`, adjustment.VariantID, userID, admin).Scan(&sellerID, &before, &reserved)
+			  AND ($3::boolean OR (p.status <> 'archived' AND p.listing_removed_at IS NULL))
+			FOR SHARE OF p FOR UPDATE OF i`, adjustment.VariantID, userID, admin).Scan(&sellerID, &before, &reserved)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrForbidden
 		}

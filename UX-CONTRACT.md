@@ -62,8 +62,10 @@ exclude standard returns; company staff review exceptions. See
 
 Seller summaries use complete seller-owned datasets independently of search and
 pagination. Database failures remain unavailable states rather than zero counts.
-Product summaries exclude archived products; inventory summaries include active
-variants and preserve the configured strict-below low-stock threshold. Orders
+Product and inventory summaries exclude archived listings. Inventory counts
+active variants and preserves the configured strict-below low-stock threshold.
+Stock adjustments add or remove available units and preserve reservations. The
+inventory view refreshes across tabs and preserves in-progress inputs. Orders
 summarize paid order states. Returns count each request once despite multiple
 seller items; closed means rejected or received.
 

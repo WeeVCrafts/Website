@@ -320,7 +320,7 @@ func Document(p viewmodels.SellerAdminPage) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if p.Active != "orders" && p.Active != "dashboard" && p.Active != "storefront" && p.Active != "settings" && p.Active != "analytics" {
+		if p.Active != "orders" && p.Active != "dashboard" && p.Active != "storefront" && p.Active != "settings" && p.Active != "analytics" && p.Active != "inventory" {
 			templ_7745c5c3_Err = components.PortalPagination(p.Pagination).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

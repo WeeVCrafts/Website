@@ -240,6 +240,7 @@ type SellerAdminPage struct {
 	TodayOrders                                                                                                         []SellerAdminOrder
 	ProductsAllCount, ProductsActiveCount, ProductsDraftCount, ProductsReviewCount, ProductsLowStockCount               int
 	ProductsOutCount, ProductsArchivedCount                                                                             int
+	InventoryVariantCount                                                                                               int
 	ViewMode, Period, EarningsTab, SettingsTab                                                                          string
 	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees                    string
 	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel                                     string

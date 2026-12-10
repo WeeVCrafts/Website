@@ -146,18 +146,76 @@
         if (window.WVUI.validate(form)) form.querySelector('.seller-form-error').focus();
       }
     }
-    document.querySelectorAll('[data-stock-adjustment]').forEach(adjustment => {
+    function previewStockChange(event) {
+      const adjustment = event.target.closest('[data-stock-adjustment]');
+      if (!adjustment) return;
       const quantity = adjustment.elements.namedItem('quantity'), direction = adjustment.elements.namedItem('adjustment_type');
       const preview = adjustment.querySelector('[data-stock-preview]'), available = Number(adjustment.dataset.available);
-      function update() {
-        const count = Number(quantity.value), removing = direction.value === 'remove';
-        quantity.setCustomValidity(removing && count > available ? 'Remove no more than the available quantity. Reserved units cannot be changed here.' : '');
-        preview.textContent = quantity.value && Number.isInteger(count) && count > 0 ? 'Available after this change: ' + (available + (removing ? -count : count)) + ' (estimate until saved).' : 'Reserved units are unchanged. Enter a quantity to preview available stock.';
-      }
-      adjustment.addEventListener('input', update); adjustment.addEventListener('change', update); update();
-    });
+      const count = Number(quantity.value), removing = direction.value === 'remove';
+      const tooMany = removing && count > available;
+      const message = tooMany ? 'You can remove up to ' + available + ' available units.' : '';
+      quantity.setCustomValidity(message);
+      preview.textContent = message || (Number.isInteger(count) && count > 0 && count <= Number(quantity.max)
+        ? 'Estimated available after save: ' + (available + (removing ? -count : count))
+        : '');
+    }
+    document.addEventListener('input', previewStockChange);
+    document.addEventListener('change', previewStockChange);
+    refreshInventoryView();
     enhanceFulfillment(document);
   });
+
+  function refreshInventoryView() {
+    const view = document.querySelector('[data-inventory-view]');
+    if (!view) return;
+    const warning = document.querySelector('[data-inventory-refresh-warning]');
+    const key = 'weevcrafts.seller.inventory-change';
+    const url = new URL(window.location.href);
+    if (['Stock adjustment saved.', 'Low stock threshold saved.'].includes(url.searchParams.get('notice'))) {
+      try { localStorage.setItem(key, String(Date.now())); } catch (_) { /* Periodic refresh remains available. */ }
+    }
+    url.searchParams.delete('notice');
+    url.searchParams.set('stock_fragment', '1');
+    let refreshing = false;
+    let latestMarkup = view.innerHTML;
+    function hasEdits() {
+      if (view.contains(document.activeElement)) return true;
+      return Array.from(view.querySelectorAll('input:not([type=hidden]), select')).some(field => {
+        if (field instanceof HTMLSelectElement) {
+          const initial = Array.from(field.options).find(option => option.defaultSelected) || field.options[0];
+          return field.value !== initial?.value;
+        }
+        return field.value !== field.defaultValue;
+      });
+    }
+    async function refresh() {
+      if (refreshing || hasEdits()) return;
+      refreshing = true;
+      try {
+        const response = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(8000)});
+        if (!response.ok || response.redirected) throw new Error('Stock refresh unavailable');
+        const next = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('[data-inventory-view]');
+        if (!next) throw new Error('Stock view unavailable');
+        if (!hasEdits() && latestMarkup !== next.innerHTML) {
+          latestMarkup = next.innerHTML;
+          view.replaceChildren(...next.childNodes);
+          window.WVUI?.enhance(view);
+        }
+        warning.hidden = true;
+      } catch (_) {
+        warning.hidden = false;
+      } finally {
+        refreshing = false;
+      }
+    }
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') void refresh();
+    }
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    window.addEventListener('focus', refreshWhenVisible);
+    window.addEventListener('storage', event => { if (event.key === key) void refresh(); });
+    window.setInterval(refreshWhenVisible, 30000);
+  }
 })();
 
 /* Presentation enhancement: all writes remain owned by existing form handlers. */

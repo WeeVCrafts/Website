@@ -761,12 +761,18 @@ func (h *LivePortalHandler) updateSellerLowStockThreshold(w http.ResponseWriter,
 		http.Error(w, "threshold must be between 1 and 100000", http.StatusUnprocessableEntity)
 		return
 	}
-	result, err := h.pool.Exec(r.Context(), `UPDATE sellers SET low_stock_threshold=$1,updated_at=NOW() WHERE id=(SELECT s.id FROM sellers s  WHERE s.owner_user_id=$2 ORDER BY CASE WHEN s.owner_user_id=$2 THEN 0 ELSE 1 END,s.id LIMIT 1)`, threshold, session.UserID)
+	result, err := h.pool.Exec(r.Context(), `UPDATE sellers SET low_stock_threshold=$1,updated_at=NOW() WHERE id=(SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 ORDER BY s.id LIMIT 1) AND status='active'`, threshold, session.UserID)
 	if err != nil || result.RowsAffected() == 0 {
 		http.Error(w, "could not save threshold", http.StatusServiceUnavailable)
 		return
 	}
-	http.Redirect(w, r, "/seller-admin/inventory?notice=Low+stock+threshold+saved", http.StatusSeeOther)
+	q := url.Values{"notice": {"Low stock threshold saved."}}
+	q.Set("q", portalQuery(r.FormValue("return_query")))
+	q.Set("stock", sellerStockFilter(r.FormValue("return_stock")))
+	if page, err := strconv.Atoi(r.FormValue("return_page")); err == nil && page > 1 && page <= 1000000 {
+		q.Set("page", strconv.Itoa(page))
+	}
+	http.Redirect(w, r, "/seller-admin/inventory?"+q.Encode(), http.StatusSeeOther)
 }
 
 func (h *LivePortalHandler) session(r *http.Request) (struct {
@@ -1991,6 +1997,13 @@ func (h *LivePortalHandler) adminAudit(r *http.Request) []viewmodels.AdminAuditE
 }
 
 func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request, userID int64, displayName string, isOwner bool, permissions []string, csrfToken string) {
+	stockFragment := r.URL.Path == "/seller-admin/inventory" && r.URL.Query().Get("stock_fragment") == "1"
+	if stockFragment {
+		r = r.Clone(r.Context())
+		q := r.URL.Query()
+		q.Del("stock_fragment")
+		r.URL.RawQuery = q.Encode()
+	}
 	r = projectionRequest(r)
 	page := h.sellerPage(r, userID, isOwner, permissions)
 	page.DisplayName = displayName
@@ -2025,6 +2038,10 @@ func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request,
 		component = sellerpages.StudioProducts(page)
 	case "inventory":
 		component = sellerpages.StudioInventory(page)
+		if stockFragment {
+			w.Header().Set("Cache-Control", "private, no-store")
+			component = sellerpages.StudioInventoryContent(page)
+		}
 	case "orders":
 		component = sellerpages.StudioOrders(page)
 	case "returns":
@@ -2521,7 +2538,11 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 }
 
 func (h *LivePortalHandler) sellerInventory(r *http.Request, sellerID int64, query string, threshold int) []viewmodels.SellerAdminInventory {
-	rows, err := h.projectionRows(r, "seller-inventory", `SELECT v.id,p.name,v.sku,COALESCE(v.name,'Default variant'),COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0) FROM products p JOIN product_variants v ON v.product_id=p.id LEFT JOIN inventory_stock i ON i.variant_id=v.id WHERE p.seller_id=$1 AND v.status='active' AND ($3='' OR ($3='low' AND COALESCE(i.available_quantity,0)<$4) OR ($3='out' AND COALESCE(i.available_quantity,0)=0)) AND ($2='' OR p.name ILIKE '%'||$2||'%' OR v.sku ILIKE '%'||$2||'%' OR COALESCE(v.name,'') ILIKE '%'||$2||'%') ORDER BY p.id DESC,v.id DESC`, sellerID, query, sellerStockFilter(r.URL.Query().Get("stock")), threshold)
+	rows, err := h.projectionRows(r, "seller-inventory", `SELECT v.id,p.name,v.sku,COALESCE(v.name,'Default variant'),COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0)
+		FROM products p JOIN product_variants v ON v.product_id=p.id LEFT JOIN inventory_stock i ON i.variant_id=v.id
+		WHERE p.seller_id=$1 AND v.status='active' AND p.status<>'archived' AND p.listing_removed_at IS NULL
+		AND ($3='' OR ($3='low' AND COALESCE(i.available_quantity,0)<$4) OR ($3='out' AND COALESCE(i.available_quantity,0)=0))
+		AND ($2='' OR p.name ILIKE '%'||$2||'%' OR v.sku ILIKE '%'||$2||'%' OR COALESCE(v.name,'') ILIKE '%'||$2||'%') ORDER BY p.id DESC,v.id DESC`, sellerID, query, sellerStockFilter(r.URL.Query().Get("stock")), threshold)
 	if err != nil {
 		return nil
 	}
