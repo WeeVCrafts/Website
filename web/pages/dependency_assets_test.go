@@ -38,7 +38,7 @@ func TestDocumentsVersionDependencyURLsAndMatchFontPreloads(t *testing.T) {
 		scripts   []string
 		preloaded []string
 	}{
-		{"storefront", pages.Document(viewmodels.CustomerPage{Route: "/products"}), []string{"htmx", "alpine"}, []string{"dm-sans-400", "playfair-display-500", "cormorant-garamond-600"}},
+		{"storefront", pages.Document(viewmodels.CustomerPage{Route: "/products"}), []string{"htmx", "alpine"}, []string{"dm-sans-400", "playfair-display-500"}},
 		{"admin", admin.AdminDocument(viewmodels.AdminPage{}), []string{"htmx", "alpine"}, []string{"inter-latin", "roboto-latin"}},
 		{"seller", selleradmin.Document(viewmodels.SellerAdminPage{}), []string{"htmx", "alpine"}, []string{"inter-latin", "roboto-latin"}},
 		{"support", supportportal.SupportDocument(viewmodels.SupportPortalPage{}), []string{"alpine"}, []string{"inter-latin", "roboto-latin"}},
@@ -57,6 +57,9 @@ func TestDocumentsVersionDependencyURLsAndMatchFontPreloads(t *testing.T) {
 			}
 			if !strings.Contains(html, `href="`+versioned("css/fonts.min.css")+`"`) {
 				t.Error("font stylesheet must use its current content version")
+			}
+			if tc.name == "storefront" && strings.Contains(html, "cormorant-garamond-600.woff2") {
+				t.Error("storefront must not preload its unused Cormorant Garamond font")
 			}
 			for _, font := range tc.preloaded {
 				url := versioned("fonts/" + font + ".woff2")
