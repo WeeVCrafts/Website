@@ -2037,8 +2037,9 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 	variantQuery := `SELECT p.id,v.id FROM products p JOIN product_variants v ON v.product_id=p.id AND v.status='active' LEFT JOIN inventory_stock i ON i.variant_id=v.id WHERE p.slug=$1 AND p.status='approved' ORDER BY (COALESCE(i.available_quantity,0)>0) DESC,v.id LIMIT 1`
 	variantArgs := []any{slug}
 	if requestedVariantID > 0 {
-		variantQuery = `SELECT p.id,v.id FROM products p JOIN product_variants v ON v.product_id=p.id AND v.status='active' WHERE p.slug=$1 AND p.status='approved' AND v.id=$2`
-		variantArgs = append(variantArgs, requestedVariantID)
+		remove := strings.HasPrefix(r.URL.Path, "/ui/cart/") && r.FormValue("remove") == "true" && r.FormValue("intent") != "buy"
+		variantQuery = `SELECT p.id,v.id FROM products p JOIN product_variants v ON v.product_id=p.id WHERE p.slug=$1 AND v.id=$2 AND ($3 OR (p.status='approved' AND v.status='active'))`
+		variantArgs = append(variantArgs, requestedVariantID, remove)
 	}
 	if err := h.pool.QueryRow(r.Context(), variantQuery, variantArgs...).Scan(&productID, &variantID); err != nil {
 		if requestedVariantID > 0 {
@@ -2190,6 +2191,14 @@ func (h *LiveStorefrontHandler) liveCart(ctx context.Context, userID int64, gues
 func (h *LiveStorefrontHandler) liveCartViews(ctx context.Context, cart domaincommerce.Cart, csrf string) ([]viewmodels.CartItem, error) {
 	items := make([]viewmodels.CartItem, 0, len(cart.Items))
 	for _, item := range cart.Items {
+		if item.ListingUnavailable {
+			items = append(items, viewmodels.CartItem{
+				ListingUnavailable: true, CheckoutBlocked: true, VariantName: item.VariantName, Quantity: item.Quantity,
+				Product:  viewmodels.Product{Slug: item.ProductSlug, Name: item.ProductName, VariantID: item.VariantID, Badge: "Unavailable", ImageURL: "/assets/images/product-unavailable.svg"},
+				Delivery: "Remove unavailable items to check delivery.",
+			})
+			continue
+		}
 		product, err := h.catalog.Get(ctx, item.ProductSlug)
 		if err != nil {
 			return nil, err

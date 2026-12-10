@@ -150,16 +150,28 @@ func storefrontAudit(ctx context.Context, tx pgx.Tx, actor, id int64, action, no
 	return e
 }
 func (r *StorefrontRepository) NewDraft(ctx context.Context, actor, restore int64) (id int64, err error) {
+	return r.newDraft(ctx, actor, restore, false)
+}
+
+func (r *StorefrontRepository) NewHomepageDraft(ctx context.Context, actor, restore int64) (int64, error) {
+	return r.newDraft(ctx, actor, restore, true)
+}
+
+func (r *StorefrontRepository) newDraft(ctx context.Context, actor, restore int64, homepage bool) (id int64, err error) {
 	err = WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if e := storefrontAuthorize(ctx, tx, actor, false); e != nil {
+		if e := storefrontAuthorize(ctx, tx, actor, homepage); e != nil {
 			return e
 		}
 		var base int64
 		var data []byte
-		if e := tx.QueryRow(ctx, `SELECT h.release_id,r.config FROM storefront_head h JOIN storefront_releases r ON r.id=CASE WHEN $1::bigint>0 THEN $1 ELSE h.release_id END WHERE h.singleton`, restore).Scan(&base, &data); e != nil {
+		if e := tx.QueryRow(ctx, `SELECT h.release_id,CASE WHEN $2 AND $1::bigint>0 THEN
+			current.config || jsonb_build_object('homepage',r.config->'homepage','slides',r.config->'slides','hero_motion',r.config->'hero_motion')
+			ELSE r.config END
+			FROM storefront_head h JOIN storefront_releases current ON current.id=h.release_id
+			JOIN storefront_releases r ON r.id=CASE WHEN $1::bigint>0 THEN $1 ELSE h.release_id END WHERE h.singleton`, restore, homepage).Scan(&base, &data); e != nil {
 			return e
 		}
-		if e := tx.QueryRow(ctx, `INSERT INTO storefront_drafts(base_release,config,created_by,updated_by) VALUES($1,$2,$3,$3) RETURNING id`, base, data, actor).Scan(&id); e != nil {
+		if e := tx.QueryRow(ctx, `INSERT INTO storefront_drafts(base_release,config,created_by,updated_by,homepage_only) VALUES($1,$2,$3,$3,$4) RETURNING id`, base, data, actor, homepage).Scan(&id); e != nil {
 			return e
 		}
 		return storefrontAudit(ctx, tx, actor, id, "draft_created", fmt.Sprintf("Restore source release %d", restore))
@@ -168,7 +180,7 @@ func (r *StorefrontRepository) NewDraft(ctx context.Context, actor, restore int6
 }
 func scanStorefrontDraft(row pgx.Row) (d StorefrontDraft, e error) {
 	var data []byte
-	e = row.Scan(&d.ID, &d.Version, &d.BaseRelease, &d.CreatedBy, &d.State, &d.Note, &d.Updated, &data)
+	e = row.Scan(&d.ID, &d.Version, &d.BaseRelease, &d.CreatedBy, &d.State, &d.Note, &d.Updated, &data, &d.HomepageOnly)
 	if e == nil {
 		e = json.Unmarshal(data, &d.Config)
 		d.Config.ApplyCompatibleDefaults()
@@ -176,7 +188,7 @@ func scanStorefrontDraft(row pgx.Row) (d StorefrontDraft, e error) {
 	return
 }
 
-const draftColumns = `id,version,base_release,created_by,state,review_note,updated_at,config`
+const draftColumns = `id,version,base_release,created_by,state,review_note,updated_at,config,homepage_only`
 
 func (r *StorefrontRepository) Draft(ctx context.Context, actor, id int64) (d StorefrontDraft, err error) {
 	err = WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
@@ -185,6 +197,9 @@ func (r *StorefrontRepository) Draft(ctx context.Context, actor, id int64) (d St
 		}
 		var e error
 		d, e = scanStorefrontDraft(tx.QueryRow(ctx, `SELECT `+draftColumns+` FROM storefront_drafts WHERE id=$1`, id))
+		if e == nil && d.HomepageOnly {
+			return storefrontAuthorize(ctx, tx, actor, true)
+		}
 		return e
 	})
 	return
@@ -193,11 +208,19 @@ func (r *StorefrontRepository) List(ctx context.Context, actor int64) ([]Storefr
 	return r.ListAtPage(ctx, actor, 1)
 }
 func (r *StorefrontRepository) ListAtPage(ctx context.Context, actor int64, page int) (drafts []StorefrontDraft, releases []StorefrontRelease, err error) {
+	return r.listDrafts(ctx, actor, page, false)
+}
+
+func (r *StorefrontRepository) HomepageDrafts(ctx context.Context, actor int64) ([]StorefrontDraft, []StorefrontRelease, error) {
+	return r.listDrafts(ctx, actor, 1, true)
+}
+
+func (r *StorefrontRepository) listDrafts(ctx context.Context, actor int64, page int, homepage bool) (drafts []StorefrontDraft, releases []StorefrontRelease, err error) {
 	err = WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if e := storefrontAuthorize(ctx, tx, actor, false); e != nil {
+		if e := storefrontAuthorize(ctx, tx, actor, homepage); e != nil {
 			return e
 		}
-		rows, e := tx.Query(ctx, `SELECT `+draftColumns+` FROM storefront_drafts ORDER BY updated_at DESC,id DESC LIMIT 30 OFFSET $1`, max(0, min(page-1, 100000))*30)
+		rows, e := tx.Query(ctx, `SELECT `+draftColumns+` FROM storefront_drafts WHERE homepage_only=$2 ORDER BY updated_at DESC,id DESC LIMIT 30 OFFSET $1`, max(0, min(page-1, 100000))*30, homepage)
 		if e != nil {
 			return e
 		}
@@ -244,6 +267,11 @@ func (r *StorefrontRepository) Save(ctx context.Context, actor, id, expected int
 		d, e := scanStorefrontDraft(tx.QueryRow(ctx, `SELECT `+draftColumns+` FROM storefront_drafts WHERE id=$1 FOR UPDATE`, id))
 		if e != nil {
 			return e
+		}
+		if d.HomepageOnly {
+			if e = storefrontAuthorize(ctx, tx, actor, true); e != nil {
+				return e
+			}
 		}
 		if d.Version != expected {
 			return storefront.ErrConflict
@@ -296,6 +324,9 @@ func (r *StorefrontRepository) Transition(ctx context.Context, actor, id, expect
 		if e != nil {
 			return e
 		}
+		if d.HomepageOnly && action != "publish" {
+			return ports.ErrForbidden
+		}
 		if d.Version != expected {
 			return storefront.ErrConflict
 		}
@@ -333,14 +364,31 @@ func (r *StorefrontRepository) Transition(ctx context.Context, actor, id, expect
 			if head != d.BaseRelease {
 				return storefront.ErrConflict
 			}
+			if d.HomepageOnly {
+				var raw []byte
+				if e = tx.QueryRow(ctx, `SELECT config FROM storefront_releases WHERE id=$1`, head).Scan(&raw); e != nil {
+					return e
+				}
+				var current storefront.Config
+				if e = json.Unmarshal(raw, &current); e != nil {
+					return e
+				}
+				current.Homepage, current.Slides, current.HeroMotion = d.Config.Homepage, d.Config.Slides, d.Config.HeroMotion
+				d.Config = current
+				if e = d.Config.Validate(); e != nil {
+					return e
+				}
+			}
 			if e = validateStorefrontReferences(ctx, tx, d.Config); e != nil {
 				return e
 			}
-			if e = publishStorefrontCategories(ctx, tx, d.Config.Categories); e != nil {
-				return e
-			}
-			if e = publishStorefrontPromotions(ctx, tx, actor, d.Config.Promotions); e != nil {
-				return e
+			if !d.HomepageOnly {
+				if e = publishStorefrontCategories(ctx, tx, d.Config.Categories); e != nil {
+					return e
+				}
+				if e = publishStorefrontPromotions(ctx, tx, actor, d.Config.Promotions); e != nil {
+					return e
+				}
 			}
 			data, _ := json.Marshal(d.Config)
 			var release int64

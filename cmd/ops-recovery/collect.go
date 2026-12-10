@@ -48,9 +48,11 @@ type backedUpObject struct {
 }
 
 func requiredObjectQuery(ctx context.Context, tx pgx.Tx) (string, error) {
-	var derivatives, packingVideos bool
+	var derivatives, packingVideos, legacyStudioJobs, legacyStudioVariations bool
 	err := tx.QueryRow(ctx, `SELECT to_regclass('product_image_derivatives') IS NOT NULL,
-		to_regclass('marketplace_packing_videos') IS NOT NULL`).Scan(&derivatives, &packingVideos)
+		to_regclass('marketplace_packing_videos') IS NOT NULL,
+		to_regclass('ai_image_jobs') IS NOT NULL,
+		to_regclass('ai_image_variations') IS NOT NULL`).Scan(&derivatives, &packingVideos, &legacyStudioJobs, &legacyStudioVariations)
 	if err != nil {
 		return "", err
 	}
@@ -60,6 +62,13 @@ func requiredObjectQuery(ctx context.Context, tx pgx.Tx) (string, error) {
 	}
 	if packingVideos {
 		query += " UNION SELECT object_key FROM marketplace_packing_videos"
+	}
+	if legacyStudioJobs {
+		query += " UNION SELECT source_object_key FROM ai_image_jobs WHERE source_object_key<>''" +
+			" UNION SELECT cutout_object_key FROM ai_image_jobs WHERE cutout_object_key<>''"
+	}
+	if legacyStudioVariations {
+		query += " UNION SELECT object_key FROM ai_image_variations WHERE object_key<>''"
 	}
 	return query, nil
 }
@@ -76,7 +85,9 @@ func checkReferenceInventory(ctx context.Context, tx pgx.Tx) error {
 		"storefront_media.object_key": true, "marketplace_claim_evidence.object_key": true,
 		"support_attachments.object_key": true, "user_avatars.object_key": true,
 		"marketplace_packing_videos.object_key": true,
-		"avatar_cleanup.object_key":             true, "seller_documents.object_key": true,
+		"ai_image_jobs.source_object_key":       true, "ai_image_jobs.cutout_object_key": true,
+		"ai_image_variations.object_key": true,
+		"avatar_cleanup.object_key":      true, "seller_documents.object_key": true,
 		"data_export_requests.object_key": true, "seller_payout_payee_versions.evidence_key": true,
 		"seller_settlements.transfer_evidence_key": true,
 	}
@@ -186,9 +197,10 @@ func collect(ctx context.Context, dst io.Writer) error {
 		}
 		return fmt.Errorf("collect: pg_dump failed (exit %d)", cmd.ProcessState.ExitCode())
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return errors.New("collect: cannot complete database snapshot")
-	}
+	// pg_dump succeeded after importing the snapshot. The exporting transaction
+	// is read-only and may have timed out during the dump, so close it on a
+	// best-effort basis before collecting the referenced files.
+	_ = tx.Rollback(ctx)
 	client, err := storage.NewS3Client(cfg.S3Address, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Secure, cfg.S3CACert, cfg.S3Region)
 	if err != nil {
 		return errors.New("collect: invalid source storage configuration")

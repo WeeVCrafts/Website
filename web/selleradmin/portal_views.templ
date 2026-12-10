@@ -851,14 +851,22 @@ templ PortalUnavailable(p viewmodels.SellerAdminPage) {
 
 templ PortalOnboarding(p viewmodels.SellerAdminPage) {
 	@Document(p) {
-		<section class="seller-panel">
+		<section class="seller-panel" id="seller-help">
 			<div class="seller-panel-heading"><div><h2>Seller application</h2><p>Your seller profile and marketplace approval state.</p></div><span class="seller-status-pill">{ p.SellerStatus }</span></div>
 			if p.SellerStatus == "" {
 				<form class="seller-inline-form" method="post" action="/seller-admin/onboarding" novalidate><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><label>Maker or studio name<input name="display_name" minlength="2" maxlength="120" required/></label><button class="seller-button primary" type="submit">Submit application</button></form>
 			} else if p.SellerStatus == "pending" {
 				<p>Your seller application for <strong>{ p.SellerName }</strong> is awaiting marketplace review. Product creation and fulfilment tools unlock after approval.</p>
+				<nav class="ui-actions" aria-label="Application help">
+					<a class="seller-button outline" href="/seller-admin/onboarding">Check application status</a>
+					<a class="seller-button outline" href="/seller-admin/support">Contact seller support</a>
+				</nav>
 			} else if p.SellerStatus == "active" {
-				<p><strong>{ p.SellerName }</strong> is approved. Your seller workspace is ready.</p><a class="seller-button primary" href="/seller-admin/products">Manage products</a>
+				<p><strong>{ p.SellerName }</strong> is approved to create listings. Each new listing goes through product review. Invoice, pickup and parcel details determine whether customers can check out.</p>
+				<nav class="ui-actions" aria-label="Seller setup">
+					<a class="seller-button primary" href="/seller-admin/products">Manage products</a>
+					<a class="seller-button outline" href="/seller-admin/setup">Check checkout setup</a>
+				</nav>
 			} else if p.SellerStatus == "suspended" {
 				<p><strong>{ p.SellerName }</strong> is suspended. Contact support to review the decision.</p>
 			} else {

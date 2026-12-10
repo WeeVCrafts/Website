@@ -1,0 +1,149 @@
+package admin
+
+import (
+	"fmt"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+)
+
+templ HomepageEditor(m viewmodels.StorefrontEditor) {
+	@AdminDocument(m.Admin) {
+		if m.Error != "" {
+			<p class="admin-notice sf-error" role="alert">{ m.Error }</p>
+		}
+		<section class="admin-panel">
+			<h2>Homepage drafts</h2>
+			<form method="post" action="/super-admin/homepage">
+				<input type="hidden" name="csrf_token" value={ m.Admin.CSRFToken }/>
+				<button class="admin-button primary" name="action" value="new">New draft from published homepage</button>
+			</form>
+			for _, draft := range m.Drafts {
+				<p><a href={ templ.SafeURL(fmt.Sprintf("/super-admin/homepage?draft=%d", draft.ID)) }>{ fmt.Sprintf("Draft %d · %s", draft.ID, draft.State) }</a></p>
+			}
+			if m.Draft.ID > 0 {
+				<p><a class="admin-button secondary" href={ templ.SafeURL(fmt.Sprintf("/storefront/preview/%d", m.Draft.ID)) } target="_blank" rel="noopener">Preview homepage</a></p>
+			}
+		</section>
+		if m.Draft.State == "draft" {
+			<section class="admin-panel">
+				<h2>Hero animation</h2>
+				<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) } class="admin-form">
+					@HomepageDraftFields(m)
+					<label>Transition
+						<select name="transition">
+							<option value="fade" selected?={ m.Draft.Config.HeroMotion.Transition == "fade" || m.Draft.Config.HeroMotion.Transition == "" }>Crossfade</option>
+							<option value="slide" selected?={ m.Draft.Config.HeroMotion.Transition == "slide" }>Slide</option>
+							<option value="none" selected?={ m.Draft.Config.HeroMotion.Transition == "none" }>None</option>
+						</select>
+					</label>
+					<label>Seconds between slides<input type="number" name="interval" min="3" max="12" value={ fmt.Sprint(max(3,m.Draft.Config.HeroMotion.Interval)) } required/></label>
+					<label><input type="checkbox" name="manual" value="true" checked?={ m.Draft.Config.HeroMotion.Manual }/> Turn autoplay off</label>
+					<button class="admin-button primary" name="action" value="motion">Save animation</button>
+				</form>
+			</section>
+			<section id="hero-slides" class="admin-panel">
+				<h2>Hero slides</h2>
+				<p>Upload a 1920 × 800 px desktop image and a 960 × 1200 px phone image. Save the slide after each upload.</p>
+				for _, slide := range m.Draft.Config.Slides {
+					<details open?={ m.Selected == slide.ID }>
+						<summary>{ slide.Title }</summary>
+						<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) } class="admin-form">
+							@HomepageDraftFields(m)
+							<input type="hidden" name="section" value={ slide.ID }/>
+							<input type="hidden" name="image" value={ slide.Image }/>
+							<input type="hidden" name="mobile_image" value={ slide.MobileImage }/>
+							if slide.Image != "" {
+								<img src={ templ.SafeURL(slide.Image) } width="192" height="80" alt="Desktop image preview" style="object-fit:cover"/>
+							}
+							if slide.MobileImage != "" {
+								<img src={ templ.SafeURL(slide.MobileImage) } width="80" height="100" alt="Mobile image preview" style="object-fit:cover"/>
+							}
+							@EditorInput("Heading", "title", slide.Title)
+							@EditorInput("Eyebrow", "kicker", slide.Kicker)
+							<label>Supporting text<textarea name="text" rows="3">{ slide.Text }</textarea></label>
+							@EditorInput("Image description", "alt", slide.Alt)
+							@EditorNumber("Display order", "order", slide.Order, 0, 1000000)
+							@EditorCheck("Hide slide", "hidden", slide.Hidden)
+							@EditorInput("Primary button label", "button_label", slide.Button.Label)
+							@EditorInput("Primary button URL", "button_url", slide.Button.URL)
+							@EditorInput("Secondary button label", "secondary_label", slide.Secondary.Label)
+							@EditorInput("Secondary button URL", "secondary_url", slide.Secondary.URL)
+							<button class="admin-button primary" name="action" value="save-slide">Save slide</button>
+							<button class="admin-button secondary" name="action" value="remove-slide" data-confirm="Remove this slide from the draft?">Remove slide</button>
+						</form>
+						@HomepageImageUpload(m, slide.ID, "desktop", "Desktop image (1920 × 800 px)", slide.Alt)
+						@HomepageImageUpload(m, slide.ID, "mobile", "Phone image (960 × 1200 px)", slide.Alt)
+					</details>
+				}
+				<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) }>
+					@HomepageDraftFields(m)
+					<button class="admin-button secondary" name="action" value="add-slide">Add slide</button>
+				</form>
+			</section>
+			<section class="admin-panel">
+				<h2>Homepage sections</h2>
+				for _, section := range m.Draft.Config.Homepage {
+					<details>
+						<summary>{ section.Type } · { section.Title }</summary>
+						<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) } class="admin-form">
+							@HomepageDraftFields(m)
+							<input type="hidden" name="section" value={ section.ID }/>
+							@EditorInput("Heading", "title", section.Title)
+							<label>Text<textarea name="text" rows="3">{ section.Text }</textarea></label>
+							@EditorNumber("Display order", "order", section.Order, 0, 1000000)
+							@EditorCheck("Hide section", "hidden", section.Hidden)
+							<button class="admin-button primary" name="action" value="save-section">Save section</button>
+							<button class="admin-button secondary" name="action" value="remove-section" data-confirm="Remove this section from the draft?">Remove section</button>
+						</form>
+					</details>
+				}
+				<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) } class="admin-form">
+					@HomepageDraftFields(m)
+					<label>Section type<select name="kind"><option value="banner">Banner</option><option value="rich-text">Text</option><option value="products">Products</option><option value="categories">Categories</option><option value="makers">Makers</option><option value="hero">Hero</option></select></label>
+					<button class="admin-button secondary" name="action" value="add-section">Add section</button>
+				</form>
+			</section>
+			<section class="admin-panel">
+				<h2>Publish homepage</h2>
+				<form method="post" action={ templ.SafeURL(homepageDraftURL(m)) } class="admin-form" data-confirm="Publish this homepage draft for all customers?">
+					@HomepageDraftFields(m)
+					<label>Publication note<input name="note" required minlength="4" maxlength="2000"/></label>
+					<button class="admin-button primary" name="action" value="publish">Publish homepage</button>
+				</form>
+			</section>
+		}
+		<section class="admin-panel">
+			<h2>Restore an earlier homepage</h2>
+			<form method="post" action="/super-admin/homepage" class="admin-form">
+				<input type="hidden" name="csrf_token" value={ m.Admin.CSRFToken }/>
+				<label>Published release
+					<select name="restore">
+						for _, release := range m.Releases {
+							<option value={ fmt.Sprint(release.ID) }>{ fmt.Sprintf("%d · %s", release.ID, release.Note) }</option>
+						}
+					</select>
+				</label>
+				<button class="admin-button secondary" name="action" value="new">Restore as draft</button>
+			</form>
+		</section>
+	}
+}
+
+func homepageDraftURL(m viewmodels.StorefrontEditor) string {
+	return fmt.Sprintf("/super-admin/homepage?draft=%d", m.Draft.ID)
+}
+
+templ HomepageDraftFields(m viewmodels.StorefrontEditor) {
+	<input type="hidden" name="csrf_token" value={ m.Admin.CSRFToken }/>
+	<input type="hidden" name="version" value={ fmt.Sprint(m.Draft.Version) }/>
+}
+
+templ HomepageImageUpload(m viewmodels.StorefrontEditor, id, slot, label, alt string) {
+	<form method="post" enctype="multipart/form-data" action={ templ.SafeURL(homepageDraftURL(m)+"&upload="+slot+"&slide="+id) } class="admin-form">
+		<input type="hidden" name="csrf_token" value={ m.Admin.CSRFToken }/>
+		<label>{ label }<input type="file" name="image_file" accept="image/jpeg,image/png,image/webp" required/></label>
+		<label>Image description<input name="alt" value={ alt } required maxlength="300"/></label>
+		<input type="hidden" name="focal_x" value="50"/>
+		<input type="hidden" name="focal_y" value="50"/>
+		<button type="submit" class="admin-button secondary">{ "Upload " + slot + " image" }</button>
+	</form>
+}

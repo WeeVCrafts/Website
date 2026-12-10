@@ -35,6 +35,15 @@ func checkoutSellerCount(items []viewmodels.CartItem) int {
 	return len(checkoutMakerGroups(items))
 }
 
+func cartHasUnavailableListings(items []viewmodels.CartItem) bool {
+	for _, item := range items {
+		if item.ListingUnavailable {
+			return true
+		}
+	}
+	return false
+}
+
 func checkoutMakerGroups(items []viewmodels.CartItem) []checkoutMakerGroup {
 	var groups []checkoutMakerGroup
 	index := make(map[[2]string]int)

@@ -8,9 +8,18 @@ records the retained Admin draft workflow and the historical publishing model.
 
 ## Current operator instructions
 
-The general Super Admin Storefront editor is retired. Do not follow the historical publish/restore procedure below. Retained Admin drafts do not provide a current Super Admin publishing path. Leave published releases and drafts intact until the owner approves a replacement workflow.
+Super Admin can edit homepage content at **Homepage**. Create a homepage draft,
+edit sections and hero slides, use the private preview, then publish with a note.
+The editor supports 1920 × 800 px desktop images and 960 × 1200 px phone images
+for hero slides. Upload the image and save the slide before switching to another
+upload. Hero settings include crossfade, slide, no transition, and autoplay.
+Restore an earlier homepage as a draft to preview it before republishing.
+Homepage releases publish sections, slides and hero settings only.
 
-Super Admin manages categories through **Products > Add category / Manage categories**. **Save category publishes immediately.** Read [catalog management](catalog-management.md) and the [current handbook](operations-handbook.md). Owner approval is required for other homepage, policy and navigation changes; never reopen retired mutation routes to make a change.
+The general Super Admin Storefront editor is retired. The historical
+publish/restore procedure below applies to the former general editor.
+
+Super Admin manages categories through **Products > Add category / Manage categories**. **Save category publishes immediately.** Read [catalog management](catalog-management.md) and the [current handbook](operations-handbook.md). Policy and navigation changes still use the reviewed release process.
 
 ## Historical editor record
 

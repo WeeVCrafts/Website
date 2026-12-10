@@ -147,8 +147,8 @@ func (r *UserRepository) CreateRegisteredAccount(ctx context.Context, params por
 			if _, err := tx.Exec(txCtx, `
 				INSERT INTO notifications (user_id, kind, title, body, link_url, source_key)
 				VALUES ($1, 'account', 'Seller application received',
-				        'Your seller studio application is under review. Complete your storefront and bank details while verification is in progress.',
-				        '/seller-admin/settings', $2)`,
+				        'Your seller application is under review. Check its status or contact seller support from Seller Studio.',
+				        '/seller-admin/onboarding', $2)`,
 				created.ID, fmt.Sprintf("seller-welcome:%d", sellerID)); err != nil {
 				return err
 			}

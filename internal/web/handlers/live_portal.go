@@ -352,7 +352,7 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.serveSettlementEvidence(w, r) {
 		return
 	}
-	if h.serveDeliveryExceptions(w, r) || h.servePaymentReviews(w, r) || h.serveStorefrontEditor(w, r) || h.serveCompanySupport(w, r) || h.serveManagement(w, r) || h.serveSellerSupport(w, r) {
+	if h.serveDeliveryExceptions(w, r) || h.servePaymentReviews(w, r) || h.serveHomepageEditor(w, r) || h.serveStorefrontEditor(w, r) || h.serveCompanySupport(w, r) || h.serveManagement(w, r) || h.serveSellerSupport(w, r) {
 		return
 	}
 	session, ok := h.session(r)
@@ -1351,7 +1351,7 @@ func (h *LivePortalHandler) adminSellers(r *http.Request) []viewmodels.AdminSell
 }
 
 func (h *LivePortalHandler) adminProducts(r *http.Request, query string) []viewmodels.AdminProduct {
-	rows, err := h.projectionRows(r, "admin-products", `SELECT p.id,p.name,COALESCE(pv.sku,''),COALESCE(s.display_name,''),c.name,COALESCE(pv.price_cents,p.price_cents),p.status,COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),p.created_at,COALESCE((SELECT string_agg(sku,' ') FROM product_variants WHERE product_id=p.id AND status='active'),'') FROM products p JOIN categories c ON c.slug=p.category_slug LEFT JOIN sellers s ON s.id=p.seller_id LEFT JOIN LATERAL (SELECT sku,price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE WHERE ($1='' OR p.name ILIKE '%'||$1||'%' OR p.slug ILIKE '%'||$1||'%' OR EXISTS (SELECT 1 FROM product_variants pvx WHERE pvx.product_id=p.id AND pvx.status='active' AND pvx.sku ILIKE '%'||$1||'%') OR COALESCE(s.display_name,'') ILIKE '%'||$1||'%' OR c.name ILIKE '%'||$1||'%' OR p.status ILIKE '%'||$1||'%') ORDER BY p.created_at DESC,p.id DESC`, query)
+	rows, err := h.projectionRows(r, "admin-products", `SELECT p.id,p.name,COALESCE(pv.sku,''),COALESCE(s.display_name,''),c.name,COALESCE(pv.price_cents,p.price_cents),p.status,COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),p.created_at,COALESCE((SELECT string_agg(sku,' ') FROM product_variants WHERE product_id=p.id AND status='active'),'') FROM products p JOIN categories c ON c.slug=p.category_slug LEFT JOIN sellers s ON s.id=p.seller_id LEFT JOIN LATERAL (SELECT sku,price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE WHERE p.listing_removed_at IS NULL AND ($1='' OR p.name ILIKE '%'||$1||'%' OR p.slug ILIKE '%'||$1||'%' OR EXISTS (SELECT 1 FROM product_variants pvx WHERE pvx.product_id=p.id AND pvx.status='active' AND pvx.sku ILIKE '%'||$1||'%') OR COALESCE(s.display_name,'') ILIKE '%'||$1||'%' OR c.name ILIKE '%'||$1||'%' OR p.status ILIKE '%'||$1||'%') ORDER BY p.created_at DESC,p.id DESC`, query)
 	if err != nil {
 		return nil
 	}
@@ -2011,7 +2011,14 @@ func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request,
 	var component templ.Component
 	switch page.Active {
 	case "dashboard":
-		component = sellerpages.StudioDashboard(page)
+		if page.SellerStatus != "active" {
+			page.Title = "Seller application"
+			page.Subtitle = "See your application status and next step."
+			page.OwnContentHeading = false
+			component = sellerpages.PortalOnboarding(page)
+		} else {
+			component = sellerpages.StudioDashboard(page)
+		}
 	case "onboarding":
 		component = sellerpages.PortalOnboarding(page)
 	case "products":
@@ -2463,7 +2470,7 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 		LEFT JOIN LATERAL (SELECT SUM(st.available_quantity) AS available,COUNT(*) AS options,string_agg(av.sku,' ') AS skus
 			FROM product_variants av LEFT JOIN inventory_stock st ON st.variant_id=av.id
 			WHERE av.product_id=p.id AND av.status='active') stock ON TRUE
-		WHERE p.seller_id=$1 AND ($2='' OR p.name ILIKE '%'||$2||'%' OR p.slug ILIKE '%'||$2||'%'
+		WHERE p.seller_id=$1 AND p.listing_removed_at IS NULL AND ($2='' OR p.name ILIKE '%'||$2||'%' OR p.slug ILIKE '%'||$2||'%'
 			OR COALESCE(stock.skus,'') ILIKE '%'||$2||'%' OR c.name ILIKE '%'||$2||'%' OR p.status ILIKE '%'||$2||'%')
 		AND ($3='' OR ($3='ready' AND $4 AND COALESCE(cr.ready_count,0)>0)
 			OR ($3='needs-action' AND p.status='approved' AND (NOT $4 OR COALESCE(cr.ready_count,0)=0))

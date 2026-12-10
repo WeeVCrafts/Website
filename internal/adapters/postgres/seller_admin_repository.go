@@ -62,7 +62,17 @@ func (r *CommerceRepository) UpdateSellerStatus(ctx context.Context, actorID, se
 			return ports.ErrSellerState
 		}
 		metadata, _ := json.Marshal(map[string]string{"previous_status": previous, "status": status, "reason": reason})
-		_, err = tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'seller.status_updated', 'seller', $2, $3, $4)`, fmt.Sprint(actorID), fmt.Sprint(sellerID), ports.RequestID(transactionContext), metadata)
+		if _, err = tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'seller.status_updated', 'seller', $2, $3, $4)`, fmt.Sprint(actorID), fmt.Sprint(sellerID), ports.RequestID(transactionContext), metadata); err != nil || previous != "pending" || status != "active" {
+			return err
+		}
+		_, err = tx.Exec(transactionContext, `WITH notice AS (
+			INSERT INTO notifications(user_id,kind,event_type,title,body,link_url,source_key)
+			SELECT owner_user_id,'account','seller.application_approved','Seller application approved',
+			       'Your seller application is approved. Open Seller Studio to create your first product draft and review your checkout setup.',
+			       '/seller-admin','seller-application-approved:'||id
+			FROM sellers WHERE id=$1
+			ON CONFLICT(user_id,source_key) WHERE source_key IS NOT NULL DO NOTHING RETURNING id
+		) SELECT marketplace_enqueue('transactional_email',id,'notification-email:'||id) FROM notice`, sellerID)
 		return err
 	})
 }

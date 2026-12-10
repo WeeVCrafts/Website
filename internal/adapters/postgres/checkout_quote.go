@@ -71,11 +71,6 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 	var quote domaincommerce.CheckoutQuote
 	quote.CartID = cartID
 	err := WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
-		if r.policyCheckoutRequired {
-			if err := checkPolicyCheckout(ctx, tx, userID, cartID, false); err != nil {
-				return err
-			}
-		}
 		revision, e := readPlacementPolicy(ctx, tx)
 		if e != nil {
 			return e
@@ -95,6 +90,14 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 		}
 		if !quote.Available {
 			return ports.ErrInsufficientStock
+		}
+		if r.policyCheckoutRequired {
+			if err := checkPolicyCheckout(ctx, tx, userID, cartID, false); err != nil {
+				if errors.Is(err, ports.ErrDeliveryUnavailable) {
+					return errors.Join(ports.ErrCheckoutEligibility, err)
+				}
+				return err
+			}
 		}
 		if strings.TrimSpace(coupon) != "" && !revision.Config.Settings.Features.Coupons {
 			return ports.ErrCouponInvalid

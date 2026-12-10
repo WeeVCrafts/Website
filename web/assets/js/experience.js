@@ -49,6 +49,9 @@
       const controls = hero.querySelector("[data-hero-controls]");
       const selectors = Array.from(hero.querySelectorAll("[data-hero-select]"));
       const status = hero.querySelector("[data-hero-status]");
+      const transition = hero.dataset.heroTransition || "fade";
+      const interval = Number(hero.dataset.heroInterval);
+      const delay = interval >= 3 && interval <= 12 ? interval * 1000 : 3000;
       const listeners = new AbortController();
       let active = 0, requested = 0, timer = null, paused = reducedMotion.matches, hovered = false;
       let inView = false, keyboardFocused = false, request = 0, destroyed = false, touch = null;
@@ -61,11 +64,11 @@
         });
       };
       const clear = () => { clearTimeout(timer); timer = null; };
-      const canPlay = () => document.body.dataset.storefrontEditing !== "true" && !paused && !hovered && !keyboardFocused && inView && !document.hidden && !destroyed && hero.isConnected;
+      const canPlay = () => hero.dataset.heroManual !== "true" && document.body.dataset.storefrontEditing !== "true" && !paused && !hovered && !keyboardFocused && inView && !document.hidden && !destroyed && hero.isConnected;
       const sync = () => {
         clear();
         hero.dataset.playing = String(canPlay());
-        if (canPlay() && slides.length > 1) timer = setTimeout(() => show(active + 1, false), 3000);
+        if (canPlay() && slides.length > 1) timer = setTimeout(() => show(active + 1, false), delay);
       };
       const ready = img => new Promise(resolve => {
         if (!img) return resolve(true);
@@ -111,11 +114,19 @@
         selectors.forEach((button, i) => button.setAttribute("aria-pressed", String(i === active)));
         hero.querySelector("[data-hero-count]").textContent = (active + 1) + " / " + slides.length;
         if (manual) status.textContent = "Collection " + (active + 1) + " of " + slides.length + ": " + slides[active].querySelector("h1").textContent;
-        if (previous !== active && !reducedMotion.matches) {
+        if (previous !== active && transition !== "none" && !reducedMotion.matches) {
           slides[active].style.zIndex = '1';
+          const direction = index < previous ? -1 : 1;
+          const outgoing = transition === "slide"
+            ? [{transform:"translateX(0)"},{transform:"translateX(" + (-100 * direction) + "%)"}]
+            : [{opacity:1},{opacity:0}];
+          const incoming = transition === "slide"
+            ? [{transform:"translateX(" + (100 * direction) + "%)"},{transform:"translateX(0)"}]
+            : [{opacity:0},{opacity:1}];
+          const options = {duration:450,easing:'ease-out',fill:'forwards'};
           const animations = [
-            slides[previous].animate([{opacity:1},{opacity:0}],{duration:450,easing:'ease-out',fill:'forwards'}),
-            slides[active].animate([{opacity:0},{opacity:1}],{duration:450,easing:'ease-out',fill:'forwards'})
+            slides[previous].animate(outgoing,options),
+            slides[active].animate(incoming,options)
           ];
           fade = animations;
           Promise.all(animations.map(animation => animation.finished)).then(() => {

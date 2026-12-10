@@ -91,6 +91,10 @@ func (h *LivePortalHandler) StorefrontPreview(w http.ResponseWriter, r *http.Req
 	if target == "" {
 		target = "/"
 	}
+	if d.HomepageOnly && target != "/" {
+		http.NotFound(w, r)
+		return
+	}
 	parsed, e := h.validStorefrontPreviewPath(target)
 	if e != nil {
 		http.Error(w, e.Error(), 422)

@@ -558,7 +558,7 @@ func (r *CommerceRepository) ArchiveSellerProduct(ctx context.Context, ownerUser
 func (r *CommerceRepository) RestoreSellerProduct(ctx context.Context, ownerUserID, productID int64, reason string) error {
 	return WithinTransaction(ctx, r.pool, func(transactionContext context.Context, tx pgx.Tx) error {
 		var sellerID int64
-		err := tx.QueryRow(transactionContext, `SELECT s.id FROM products p JOIN sellers s ON s.id=p.seller_id WHERE p.id=$1 AND p.status='archived' AND s.status='active' AND ((s.owner_user_id=$2 AND EXISTS(SELECT 1 FROM users u WHERE u.id=$2 AND u.status='active')) ) FOR UPDATE OF p`, productID, ownerUserID).Scan(&sellerID)
+		err := tx.QueryRow(transactionContext, `SELECT s.id FROM products p JOIN sellers s ON s.id=p.seller_id WHERE p.id=$1 AND p.status='archived' AND p.listing_removed_at IS NULL AND s.status='active' AND ((s.owner_user_id=$2 AND EXISTS(SELECT 1 FROM users u WHERE u.id=$2 AND u.status='active')) ) FOR UPDATE OF p`, productID, ownerUserID).Scan(&sellerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrForbidden
 		}
@@ -674,7 +674,7 @@ func (r *CommerceRepository) RestoreAdminProduct(ctx context.Context, actorID, p
 		if err := requireCompanyCatalogActor(transactionContext, tx, actorID); err != nil {
 			return err
 		}
-		result, err := tx.Exec(transactionContext, `UPDATE products SET status='draft',updated_at=NOW() WHERE id=$1 AND status='archived'`, productID)
+		result, err := tx.Exec(transactionContext, `UPDATE products SET status='draft',seller_archived_live=false,updated_at=NOW() WHERE id=$1 AND status='archived' AND listing_removed_at IS NULL`, productID)
 		if err != nil {
 			return err
 		}
@@ -787,7 +787,7 @@ type catalogProductQuerier interface {
 func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catalogProductQuerier, ownerUserID, productID int64) (domaincommerce.ManagedProduct, error) {
 	var product domaincommerce.ManagedProduct
 	var craftRaw []byte
-	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw)
+	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 AND p.listing_removed_at IS NULL ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw)
 	if err == nil {
 		product.CraftAttributes = scanCraftAttributes(craftRaw)
 		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned)
@@ -797,7 +797,7 @@ func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catal
 
 func (r *CommerceRepository) getAdminProduct(ctx context.Context, querier catalogProductQuerier, productID int64) (domaincommerce.ManagedProduct, error) {
 	var product domaincommerce.ManagedProduct
-	err := querier.QueryRow(ctx, `SELECT p.id,s.id,s.display_name,p.slug,p.brand_slug,b.name,p.name,p.description,pv.sku,pv.price_cents,COALESCE(pv.compare_at_cents,0),pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),p.status,p.category_slug,c.name,p.delivery_label,pv.id FROM products p LEFT JOIN sellers s ON s.id=p.seller_id JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE LEFT JOIN inventory_stock i ON i.variant_id=pv.id WHERE p.id=$1`, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID)
+	err := querier.QueryRow(ctx, `SELECT p.id,s.id,s.display_name,p.slug,p.brand_slug,b.name,p.name,p.description,pv.sku,pv.price_cents,COALESCE(pv.compare_at_cents,0),pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),p.status,p.category_slug,c.name,p.delivery_label,pv.id FROM products p LEFT JOIN sellers s ON s.id=p.seller_id JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE LEFT JOIN inventory_stock i ON i.variant_id=pv.id WHERE p.id=$1 AND p.listing_removed_at IS NULL`, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID)
 	if err == nil {
 		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned)
 	}
@@ -938,12 +938,14 @@ func (r *CommerceRepository) GetCart(ctx context.Context, cartID int64) (domainc
 		}
 		return domaincommerce.Cart{}, err
 	}
-	rows, err := r.pool.Query(ctx, `SELECT ci.variant_id,p.id,p.slug,p.name,pv.name,pv.sku,ci.quantity,pv.price_cents,i.available_quantity,
-		$2 AND NOT marketplace_option_can_checkout(pv.id,c.user_id,ci.quantity)
+	rows, err := r.pool.Query(ctx, `SELECT ci.variant_id,p.id,p.slug,p.name,pv.name,pv.sku,ci.quantity,pv.price_cents,COALESCE(i.available_quantity,0),
+		$2 AND NOT marketplace_option_can_checkout(pv.id,c.user_id,ci.quantity),
+		NOT COALESCE(pv.status='active' AND p.status='approved' AND s.status='active' AND i.variant_id IS NOT NULL,false)
 		FROM cart_items ci JOIN carts c ON c.id=ci.cart_id
-		JOIN product_variants pv ON pv.id=ci.variant_id AND pv.status='active'
-		JOIN products p ON p.id=pv.product_id AND p.status='approved'
-		JOIN inventory_stock i ON i.variant_id=pv.id
+		JOIN product_variants pv ON pv.id=ci.variant_id
+		JOIN products p ON p.id=pv.product_id
+		LEFT JOIN sellers s ON s.id=p.seller_id
+		LEFT JOIN inventory_stock i ON i.variant_id=pv.id
 		WHERE ci.cart_id=$1 ORDER BY ci.created_at,ci.variant_id`, cartID, r.policyCheckoutRequired)
 	if err != nil {
 		return domaincommerce.Cart{}, err
@@ -952,11 +954,16 @@ func (r *CommerceRepository) GetCart(ctx context.Context, cartID int64) (domainc
 	cart.Items = make([]domaincommerce.CartItem, 0)
 	for rows.Next() {
 		var item domaincommerce.CartItem
-		if err := rows.Scan(&item.VariantID, &item.ProductID, &item.ProductSlug, &item.ProductName, &item.VariantName, &item.SKU, &item.Quantity, &item.UnitPriceCents, &item.Available, &item.CheckoutBlocked); err != nil {
+		if err := rows.Scan(&item.VariantID, &item.ProductID, &item.ProductSlug, &item.ProductName, &item.VariantName, &item.SKU, &item.Quantity, &item.UnitPriceCents, &item.Available, &item.CheckoutBlocked, &item.ListingUnavailable); err != nil {
 			return domaincommerce.Cart{}, err
 		}
-		item.LineTotalCents = item.UnitPriceCents * int64(item.Quantity)
-		cart.SubtotalCents += item.LineTotalCents
+		if item.ListingUnavailable {
+			item.Available = 0
+			item.CheckoutBlocked = true
+		} else {
+			item.LineTotalCents = item.UnitPriceCents * int64(item.Quantity)
+			cart.SubtotalCents += item.LineTotalCents
+		}
 		cart.ItemCount += item.Quantity
 		cart.Items = append(cart.Items, item)
 	}

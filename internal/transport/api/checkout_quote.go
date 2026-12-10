@@ -50,6 +50,8 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 	quote, err := h.orders.Quote(r.Context(), session.UserID, cart.ID, r.URL.Query().Get("coupon_code"), pin)
 	if err != nil {
 		switch {
+		case errors.Is(err, ports.ErrCheckoutEligibility):
+			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items in your cart cannot be checked out right now. Review your cart.")
 		case errors.Is(err, ports.ErrDeliveryUnavailable):
 			writeError(w, http.StatusUnprocessableEntity, "PIN_UNSERVICEABLE", "Delivery is not currently available to this PIN code. Your cart is saved.")
 		case errors.Is(err, ports.ErrShippingParcelMissing):
@@ -67,7 +69,7 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 			}
 			writeError(w, http.StatusConflict, "CART_CHANGED", "Your cart changed. Return to your cart to review the current items.")
 		case errors.Is(err, ports.ErrInsufficientStock), errors.Is(err, ports.ErrInvalidState):
-			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items are unavailable or exceed current stock. Update your cart.")
+			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Remove unavailable items or update quantities in your cart before checking delivery.")
 		default:
 			writeError(w, http.StatusServiceUnavailable, "QUOTE_UNAVAILABLE", "Checkout could not be loaded. Please try again.")
 		}

@@ -33,9 +33,16 @@ appears in the shop. Sellers can save drafts and resubmit products when changes
 are requested. After approval, sellers can save edits, photos and options
 directly. Checkout readiness still depends on verified fulfillment setup.
 
-Removing a product archives it, keeps past orders available, and hides it from
-customers. Restoring a previously live product removed by the seller returns it
-to the shop. Other archived products return as drafts.
+Archive listing hides the product from customers and keeps it in the seller's
+Archived tab. Restoring a previously live product archived by the seller returns
+it to the shop. Other archived products return as drafts. Bulk restore reports how
+many listings returned to each state.
+
+Delete listing permanently removes the listing from the shop and the seller's
+catalog, including Archived. The seller types DELETE to confirm. Existing orders,
+invoices, refunds and inventory records keep their product references. Unavailable
+products already in a customer's cart remain visible so the customer can remove
+them before checking delivery.
 
 The homepage shares one responsive hero across all widths. It advances every
 three seconds and has arrows, slide selectors and touch swipe, with no Pause/Play

@@ -217,6 +217,7 @@ func (h *LivePortalHandler) handleSellerStudioPost(w http.ResponseWriter, r *htt
 	switch path {
 	case "/seller-admin/products/duplicate",
 		"/seller-admin/products/bulk",
+		"/seller-admin/products/delete",
 		"/seller-admin/orders/decision",
 		"/seller-admin/settings/business",
 		"/seller-admin/settings/bank",
@@ -262,6 +263,18 @@ func (h *LivePortalHandler) handleSellerStudioPost(w http.ResponseWriter, r *htt
 	studio := postgres.NewSellerStudioRepository(h.pool)
 
 	switch path {
+	case "/seller-admin/products/delete":
+		productID, _ := strconv.ParseInt(r.PostForm.Get("product_id"), 10, 64)
+		if productID <= 0 || strings.TrimSpace(r.PostForm.Get("confirmation")) != "DELETE" {
+			redirectWithError(w, r, "/seller-admin/products", "Enter DELETE to permanently remove the listing.")
+			return true
+		}
+		if err := studio.DeleteListing(r.Context(), userID, productID); err != nil {
+			redirectWithError(w, r, "/seller-admin/products", "Could not delete that listing.")
+			return true
+		}
+		http.Redirect(w, r, "/seller-admin/products?notice="+url.QueryEscape("Listing permanently removed. Past orders remain available."), http.StatusSeeOther)
+		return true
 	case "/seller-admin/products/duplicate":
 		productID, _ := strconv.ParseInt(r.PostForm.Get("product_id"), 10, 64)
 		newID, err := studio.DuplicateSellerProduct(r.Context(), userID, productID)
@@ -281,18 +294,18 @@ func (h *LivePortalHandler) handleSellerStudioPost(w http.ResponseWriter, r *htt
 				}
 			}
 		}
-		count, err := studio.BulkUpdateProducts(r.Context(), userID, ids, action)
-		if err != nil || count == 0 {
+		outcomes, err := studio.BulkUpdateProducts(r.Context(), userID, ids, action)
+		if err != nil || len(outcomes) == 0 {
 			redirectWithError(w, r, "/seller-admin/products", "Select at least one eligible product for that bulk action.")
 			return true
 		}
-		msg := fmt.Sprintf("Updated %d selected listing(s).", count)
+		var msg string
 		if action == "archive" {
-			msg = fmt.Sprintf("Archived %d listing(s).", count)
+			msg = fmt.Sprintf("Archived %d listing(s).", outcomes["archived"])
 		} else if action == "submit" {
-			msg = fmt.Sprintf("Submitted %d listing(s) for review.", count)
+			msg = fmt.Sprintf("Submitted %d listing(s) for review.", outcomes["pending_review"])
 		} else if action == "restore" {
-			msg = fmt.Sprintf("Restored %d listing(s) to drafts.", count)
+			msg = fmt.Sprintf("Restored to shop: %d. Restored as drafts: %d.", outcomes["approved"], outcomes["draft"])
 		}
 		http.Redirect(w, r, "/seller-admin/products?notice="+url.QueryEscape(msg), http.StatusSeeOther)
 
@@ -602,7 +615,7 @@ func (h *LivePortalHandler) loadSellerProductCounts(r *http.Request, page *viewm
 			COUNT(*) FILTER (WHERE p.status = 'archived'),
 			COUNT(*) FILTER (WHERE p.status = 'approved' AND COALESCE((SELECT SUM(st.available_quantity) FROM product_variants pv JOIN inventory_stock st ON st.variant_id=pv.id WHERE pv.product_id=p.id AND pv.status='active'),0) <= 0),
 			COUNT(*) FILTER (WHERE p.status = 'approved' AND COALESCE((SELECT SUM(st.available_quantity) FROM product_variants pv JOIN inventory_stock st ON st.variant_id=pv.id WHERE pv.product_id=p.id AND pv.status='active'),0) BETWEEN 1 AND 5)
-		FROM products p WHERE p.seller_id = $1`, sellerID).Scan(
+		FROM products p WHERE p.seller_id = $1 AND p.listing_removed_at IS NULL`, sellerID).Scan(
 		&page.ProductsAllCount, &page.ProductsActiveCount, &page.ProductsDraftCount, &page.ProductsReviewCount,
 		&page.ProductsArchivedCount, &page.ProductsOutCount, &page.ProductsLowStockCount,
 	)

@@ -22,6 +22,7 @@ var (
 )
 
 type Config struct {
+	HeroMotion   HeroMotion  `json:"hero_motion,omitempty"`
 	Trust        []Tile      `json:"trust"`
 	PolicyLinks  []Link      `json:"policy_links"`
 	FooterGroups []LinkGroup `json:"footer_groups"`
@@ -36,6 +37,11 @@ type Config struct {
 	Templates    []Template  `json:"templates"`
 	Pages        []Page      `json:"pages"`
 	Settings     Settings    `json:"settings"`
+}
+type HeroMotion struct {
+	Transition string `json:"transition,omitempty"`
+	Interval   int    `json:"interval,omitempty"`
+	Manual     bool   `json:"manual,omitempty"`
 }
 type LinkGroup struct {
 	Title string `json:"title"`
@@ -215,6 +221,10 @@ func SafeURL(s string) bool {
 	return e == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 func (c Config) Validate() error {
+	if motion := c.HeroMotion; motion != (HeroMotion{}) &&
+		(motion.Interval < 3 || motion.Interval > 12 || !slices.Contains([]string{"fade", "slide", "none"}, motion.Transition)) {
+		return fmt.Errorf("%w: invalid hero animation", ErrValidation)
+	}
 	fail := func(s string) error { return fmt.Errorf("%w: %s", ErrValidation, s) }
 	if c.Schema != 1 {
 		return fail("unsupported version")
@@ -426,6 +436,7 @@ func (c Config) Template(kind, category, product string) Template {
 }
 
 type Draft struct {
+	HomepageOnly                        bool
 	ID, Version, BaseRelease, CreatedBy int64
 	State, Note                         string
 	Updated                             time.Time

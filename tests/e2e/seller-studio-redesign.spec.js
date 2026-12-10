@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const BASE = process.env.WEEVCRAFTS_BASE_URL || 'http://127.0.0.1:8080';
+const MAILPIT_BASE = process.env.WEEVCRAFTS_MAILPIT_BASE_URL || 'http://127.0.0.1:8025';
 const SCREENSHOT_DIR = process.env.WEEVCRAFTS_SCREENSHOT_DIR || path.join(__dirname, '..', '..', 'test-results', 'seller-studio-screenshots');
 test.use({ baseURL: BASE });
 test.describe.configure({ mode: 'serial' });
@@ -243,11 +244,11 @@ test('new listings need their own approval and live edits and removal take effec
     await expect(shopper.locator('main')).toContainText(/265\.50|265\.5/);
 
     const liveRow = seller.getByRole('row').filter({ hasText: name });
-    await liveRow.locator('summary').press('Enter');
-    await liveRow.getByRole('button', { name: 'Remove product' }).click();
+    await liveRow.getByLabel('More actions for ' + name, { exact: true }).press('Enter');
+    await liveRow.getByRole('button', { name: 'Archive listing' }).click();
     const dialog = seller.locator('dialog[open]');
     await expect(dialog).toContainText(name);
-    await dialog.getByRole('button', { name: 'Remove product' }).click();
+    await dialog.getByRole('button', { name: 'Archive listing' }).click();
     await expect(seller.getByRole('status').filter({ hasText: 'Product archived' })).toBeVisible();
     expect((await shopper.goto(publicPath)).status()).toBe(404);
     await seller.getByRole('link', { name: /^Archived/ }).click();
@@ -494,7 +495,7 @@ test('craft-aware product builder saves drafts, photo changes, prices and duplic
   // Test Duplicate on My Products page & verify price remained 1000.00 (no 100x inflation on edit)
   const updatedRow = page.locator('tr', { hasText: 'Studio Mug QA ' + suffix + ' Updated' }).first();
   await expect(updatedRow).toContainText('INR 1000.00');
-  await updatedRow.locator('summary').click();
+  await updatedRow.getByLabel('More actions for ' + 'Studio Mug QA ' + suffix + ' Updated', { exact: true }).click();
   const dupForm = updatedRow.locator('form[action="/seller-admin/products/duplicate"]');
   await expect(dupForm).toBeVisible();
   await dupForm.locator('button').click();
@@ -643,7 +644,7 @@ test('earnings 9% commission ledger, approved-for-payment vs paid payout statuse
   expect(csvBody).toContain(`WC-PAY-APPR-${ts}`);
   expect(csvBody).toContain('Approved for Payment');
 
-  const mailRes = await request.get('http://127.0.0.1:8025/api/v1/messages');
+  const mailRes = await request.get(new URL('/api/v1/messages', MAILPIT_BASE).href);
   expect(mailRes.status()).toBe(200);
   const mailJson = await mailRes.json();
   expect(mailJson.total).toBeGreaterThan(0);

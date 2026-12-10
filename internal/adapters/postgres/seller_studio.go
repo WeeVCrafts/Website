@@ -136,7 +136,7 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 			FROM products p
 			JOIN sellers s ON s.id = p.seller_id
 			JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active'
-			WHERE p.id = $1 AND s.owner_user_id = $2
+			WHERE p.id = $1 AND s.owner_user_id = $2 AND p.listing_removed_at IS NULL
 			ORDER BY pv.id ASC LIMIT 1
 			FOR UPDATE OF p`, productID, ownerUserID).Scan(
 			&sellerID, &slug, &brandSlug, &categorySlug, &name, &description,
@@ -189,11 +189,11 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 }
 
 // BulkUpdateProducts executes safe ownership-checked bulk actions ("submit", "archive", "restore") on owned products.
-func (r *SellerStudioRepository) BulkUpdateProducts(ctx context.Context, ownerUserID int64, productIDs []int64, action string) (int, error) {
+func (r *SellerStudioRepository) BulkUpdateProducts(ctx context.Context, ownerUserID int64, productIDs []int64, action string) (map[string]int, error) {
 	if len(productIDs) == 0 {
-		return 0, ports.ErrShippingInput
+		return nil, ports.ErrShippingInput
 	}
-	var count int
+	outcomes := make(map[string]int)
 	err := WithinTransaction(ctx, r.pool, func(txctx context.Context, tx pgx.Tx) error {
 		sellerID, err := r.resolveOwnedSellerID(txctx, ownerUserID)
 		if err != nil {
@@ -206,26 +206,69 @@ func (r *SellerStudioRepository) BulkUpdateProducts(ctx context.Context, ownerUs
 		case "archive":
 			tagSql = `UPDATE products SET seller_archived_live=(status='approved'),status='archived', updated_at=NOW() WHERE seller_id=$1 AND id = ANY($2) AND status <> 'archived'`
 		case "restore":
-			tagSql = `UPDATE products SET status=CASE WHEN seller_archived_live THEN 'approved' ELSE 'draft' END,seller_archived_live=false,updated_at=NOW() WHERE seller_id=$1 AND id = ANY($2) AND status = 'archived'`
+			tagSql = `UPDATE products SET status=CASE WHEN seller_archived_live THEN 'approved' ELSE 'draft' END,seller_archived_live=false,updated_at=NOW() WHERE seller_id=$1 AND id = ANY($2) AND status = 'archived' AND listing_removed_at IS NULL`
 		default:
 			return ports.ErrShippingInput
 		}
-		res, execErr := tx.Exec(txctx, tagSql, sellerID, productIDs)
+		rows, execErr := tx.Query(txctx, tagSql+" RETURNING id,status", sellerID, productIDs)
 		if execErr != nil {
 			return execErr
 		}
-		count = int(res.RowsAffected())
-		if count > 0 {
-			for _, pid := range productIDs {
-				payload, _ := json.Marshal(map[string]any{"product_id": pid, "bulk_action": action})
-				_, _ = tx.Exec(txctx, `INSERT INTO outbox_events (event_type,aggregate_type,aggregate_id,payload) VALUES ('ProductIndexRequested','Product',$1,$2)`, fmt.Sprint(pid), payload)
+		changed := make(map[int64]string)
+		for rows.Next() {
+			var id int64
+			var status string
+			if err := rows.Scan(&id, &status); err != nil {
+				rows.Close()
+				return err
 			}
-			meta, _ := json.Marshal(map[string]any{"action": action, "count": count, "product_ids": productIDs})
-			_, _ = tx.Exec(txctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'catalog.bulk_'||$2::text,'seller',$3,$4,$5)`, fmt.Sprint(ownerUserID), action, fmt.Sprint(sellerID), ports.RequestID(txctx), meta)
+			changed[id] = status
+			outcomes[status]++
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for id, status := range changed {
+			if err := requestProductReindex(txctx, tx, id, status); err != nil {
+				return err
+			}
+		}
+		if len(changed) > 0 {
+			meta, _ := json.Marshal(map[string]any{"action": action, "count": len(changed), "products": changed})
+			_, err := tx.Exec(txctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'catalog.bulk_'||$2::text,'seller',$3,$4,$5)`, fmt.Sprint(ownerUserID), action, fmt.Sprint(sellerID), ports.RequestID(txctx), meta)
+			return err
 		}
 		return nil
 	})
-	return count, err
+	return outcomes, err
+}
+
+// DeleteListing removes the seller's listing while retaining the product and
+// variant identities referenced by order, inventory and refund records.
+func (r *SellerStudioRepository) DeleteListing(ctx context.Context, ownerUserID, productID int64) error {
+	return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		result, err := tx.Exec(ctx, `UPDATE products p
+			SET status='archived', seller_archived_live=false, listing_removed_at=now(), updated_at=now()
+			FROM sellers s JOIN users u ON u.id=s.owner_user_id
+			JOIN user_roles ur ON ur.user_id=u.id AND ur.role_slug='seller'
+			WHERE p.id=$1 AND p.seller_id=s.id AND s.owner_user_id=$2
+			  AND s.status='active' AND u.status='active' AND p.listing_removed_at IS NULL`, productID, ownerUserID)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() != 1 {
+			return ports.ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM listing_change_reviews WHERE product_id=$1`, productID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata)
+			VALUES($1,'catalog.listing_deleted','product',$2,$3,'{}')`, fmt.Sprint(ownerUserID), fmt.Sprint(productID), ports.RequestID(ctx)); err != nil {
+			return err
+		}
+		return requestProductReindex(ctx, tx, productID, "archived")
+	})
 }
 
 // ListSellerAddresses returns all studio, warehouse, and pickup addresses for a seller.

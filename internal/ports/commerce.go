@@ -27,6 +27,7 @@ var (
 	ErrVariantReservedStock = errors.New("cannot archive a variant with reserved stock")
 	ErrCouponInvalid        = errors.New("coupon is invalid or unavailable")
 	ErrDeliveryUnavailable  = errors.New("delivery is unavailable for this PIN code")
+	ErrCheckoutEligibility  = errors.New("checkout is unavailable for the selected items")
 	ErrQuoteChanged         = errors.New("checkout total changed; review a fresh quote")
 	ErrFulfillmentConflict  = errors.New("fulfilment changed; reload the latest order")
 )

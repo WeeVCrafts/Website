@@ -75,6 +75,19 @@ func (h *LivePortalHandler) storefrontUpload(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Image could not be read. Select it again.", 422)
 		return
 	}
+	slot := ""
+	if root == homepageEditorPath {
+		slot = r.URL.Query().Get("upload")
+		dimensions, _, err := image.DecodeConfig(bytes.NewReader(input))
+		width, height := 1920, 800
+		if slot == "mobile" {
+			width, height = 960, 1200
+		}
+		if err != nil || dimensions.Width != width || dimensions.Height != height {
+			http.Error(w, fmt.Sprintf("Choose a %d × %d pixel image for this slot.", width, height), 422)
+			return
+		}
+	}
 	writer, ok := h.categoryStorage.(ports.ObjectStorageWriter)
 	if !ok {
 		http.Error(w, "Media storage is unavailable. Try again later.", 503)
@@ -110,13 +123,13 @@ func (h *LivePortalHandler) storefrontUpload(w http.ResponseWriter, r *http.Requ
 		if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, actor).Scan(&actor); err != nil {
 			return ports.ErrForbidden
 		}
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=$1 AND u.status='active' AND ur.role_slug IN ('admin','super_admin'))`, actor).Scan(&allowed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=$1 AND u.status='active' AND (ur.role_slug='super_admin' OR (NOT $2 AND ur.role_slug='admin')))`, actor, slot != "").Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
 			return ports.ErrForbidden
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO storefront_media(id,object_key,content_type,byte_size,alt,focal_x,focal_y,variants,created_by) VALUES($1,$2,'image/jpeg',$3,$4,$5,$6,$7,$8)`, id, key, storedBytes, alt, x, y, data, actor)
+		_, err := tx.Exec(ctx, `INSERT INTO storefront_media(id,object_key,content_type,byte_size,alt,focal_x,focal_y,variants,created_by,hero_slot) VALUES($1,$2,'image/jpeg',$3,$4,$5,$6,$7,$8,$9)`, id, key, storedBytes, alt, x, y, data, actor, slot)
 		if err != nil {
 			return err
 		}
@@ -131,6 +144,11 @@ func (h *LivePortalHandler) storefrontUpload(w http.ResponseWriter, r *http.Requ
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "private, no-store")
 		_ = json.NewEncoder(w).Encode(viewmodels.StorefrontMedia{ID: id, URL: "/media/storefront/" + id, Alt: alt, FocalX: x, FocalY: y})
+		return
+	}
+	if root == homepageEditorPath {
+		q := url.Values{"draft": {r.URL.Query().Get("draft")}, "slide": {r.URL.Query().Get("slide")}, "asset": {id}, "slot": {slot}}
+		http.Redirect(w, r, root+"?"+q.Encode()+"#hero-slides", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, root+"/storefront?"+url.Values{"draft": {r.FormValue("draft")}, "tab": {"media"}, "notice": {"Image uploaded. Select its URL in a draft; publishing controls when it appears."}}.Encode(), 303)

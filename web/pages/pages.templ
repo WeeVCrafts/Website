@@ -397,11 +397,26 @@ templ CartRows(items []viewmodels.CartItem) {
     for _, group := range checkoutMakerGroups(items) {
       <article class="cart-seller"><div class="cart-seller-head"><div><span class="material-symbols-outlined" aria-hidden="true">storefront</span><b>{ group.Name }</b><small>{ group.Location }</small></div><span class="delivery"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> { group.Delivery }</span></div>
       for _, item := range group.Items {
-        <div class="cart-line"><img src={ item.Product.ImageURL } alt={ item.Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(item.Product.ImageURL, item.Product.ImageSrcSet) } sizes="160px"/><div class="cart-line-copy"><span class="badge">{ item.Product.Badge }</span><h2>{ item.Product.Name }</h2><p>Handmade in { item.Product.Location }</p>
+        <div class="cart-line"><img src={ item.Product.ImageURL } alt={ item.Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(item.Product.ImageURL, item.Product.ImageSrcSet) } sizes="160px"/><div class="cart-line-copy"><span class="badge">{ item.Product.Badge }</span><h2>{ item.Product.Name }</h2>if item.ListingUnavailable {
+          <p>This item is no longer available. Remove it to continue.</p>
+        } else {
+          <p>Handmade in { item.Product.Location }</p>
+        }
         if item.VariantName != "" && item.VariantName != "Default variant" {
           <p class="cart-variant">Option: <b>{ item.VariantName }</b></p>
         }
-        <div class="price"><strong>{ item.Product.Price }</strong><del>{ item.Product.CompareAt }</del></div></div><div class="cart-line-actions"><span class="quantity-control"><button type="button" aria-label={ "Decrease " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, -1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">-</button><output aria-live="polite">{ item.Quantity }</output><button type="button" aria-label={ "Increase " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, 1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">+</button></span><button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">delete</span> Remove</button><button class="text-button" type="button" hx-post={ "/ui/wishlist/" + item.Product.Slug } hx-vals={ cartWishlistValues(item.Product.VariantID) } hx-target="#cart-layout" hx-select="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">favorite</span> Move to wishlist</button></div></div>
+        if !item.ListingUnavailable {
+          <div class="price"><strong>{ item.Product.Price }</strong><del>{ item.Product.CompareAt }</del></div>
+        }
+        </div><div class="cart-line-actions">
+        if !item.ListingUnavailable {
+          <span class="quantity-control"><button type="button" aria-label={ "Decrease " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, -1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">-</button><output aria-live="polite">{ item.Quantity }</output><button type="button" aria-label={ "Increase " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, 1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">+</button></span>
+        }
+        <button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">delete</span> Remove</button>
+        if !item.ListingUnavailable {
+          <button class="text-button" type="button" hx-post={ "/ui/wishlist/" + item.Product.Slug } hx-vals={ cartWishlistValues(item.Product.VariantID) } hx-target="#cart-layout" hx-select="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">favorite</span> Move to wishlist</button>
+        }
+        </div></div>
       }
       </article>
     }
@@ -1194,6 +1209,9 @@ templ CartContent(p viewmodels.CustomerPage) {
     if len(p.Cart)>0 {
       <aside class="summary cart-summary">
         <h2>Order summary</h2><p>Items ({ p.CartCount }) <b>{ p.ItemsTotal }</b></p>
+        if cartHasUnavailableListings(p.Cart) {
+          <p role="status">Remove unavailable items to check delivery and continue to checkout.</p>
+        } else {
         if p.LiveDeliveryRates {
           <p>Estimated delivery <b data-cart-delivery-cost>Check your PIN</b></p>
           if p.IsCustomer {
@@ -1216,6 +1234,7 @@ templ CartContent(p viewmodels.CustomerPage) {
           <h3>Total amount <strong>{ p.Total }</strong></h3>
         }
         <p>Coupons can be entered and checked at checkout.</p><a class="primary-button full" href="/checkout">Proceed to checkout <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><small class="secure-note"><span class="material-symbols-outlined" aria-hidden="true">lock</span> Safe and secure checkout</small>
+              }
       </aside>
     }
   </section>

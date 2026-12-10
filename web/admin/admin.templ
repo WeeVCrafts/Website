@@ -204,6 +204,8 @@ templ Sidebar(p viewmodels.AdminPage) {
 
       if !p.CanSecurity {
         @AdminNav("storefront", "Storefront", "web", p.NavActive, p.PortalRoot + "/storefront")
+      } else {
+        @AdminNav("homepage", "Homepage", "web", p.NavActive, p.PortalRoot + "/homepage")
       }
 
       @AdminNav("marketing", "Marketing", "campaign", p.NavActive, p.PortalRoot + "/marketing")

@@ -48,10 +48,12 @@ public reports and ordinary support messages.
 Prerequisites: an individual Seller login, an owned business, approved merchant
 facts, confirmed stock and permission to use photographs of the exact goods.
 
-1. Open **Onboarding** (`/seller-admin/onboarding`) and inspect application status.
-   A pending or suspended business does not become active merely by logging in.
-   An active profile is required for listing changes.
-2. Open **Products** (`/seller-admin/products`) and choose **Create product draft**.
+1. Sign in to see the application status. Pending sellers can contact Seller
+   Support while the company reviews the application. Listing changes require
+   an active profile.
+2. The seller receives an inbox update and approval email when their application
+   is approved. Choose **Create your first draft** from the Control Center,
+   or open **Products** (`/seller-admin/products`) and choose **Add Product**.
    Enter Title, an existing Category, Description, Price (INR) and initial Stock
    quantity. INR prices accept two decimal places. Use Advanced specifications
    for materials, dimensions, care and technique only when verified.
@@ -87,9 +89,10 @@ must follow the recorded order lifecycle. A captured sale commits its reservatio
 sold totals remain in order history and are not available units. Do not add stock
 to bypass a hold.
 
-Archive a listing with a reason to remove customer visibility while retaining
-history. Restore returns an archived listing to a private draft that needs review.
-Do not delete records needed by orders, returns or earnings.
+Archive a listing to hide it from customers. Seller-archived live listings
+return to the shop on restore. Other listings return as drafts. Use **Delete
+listing** to remove it permanently from the catalog. Existing orders, returns
+and earnings retain their recorded product references.
 
 For dispatch:
 
@@ -261,10 +264,10 @@ primary/additional categories through the product editor or category product
 management. Removing referenced categories is blocked. A primary membership needs
 a replacement before removal.
 
-The general Super Admin Storefront editor is retired. Retained Admin drafts do
-not provide a current publishing path. Preserve drafts/releases. Obtain owner
-authorization for other homepage, policy or navigation changes and use a reviewed
-code/content change until a replacement publication workflow is approved.
+The general Super Admin Storefront editor is retired. Use **Homepage** to draft,
+preview and publish homepage sections and hero slides. Restore a past homepage
+as a draft to preview it before publication. Policy and navigation changes
+still use the reviewed release process. See [storefront editing](storefront-editor.md).
 
 ## Company payment, refund and payout procedures
 

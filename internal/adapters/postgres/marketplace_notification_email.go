@@ -31,7 +31,7 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 				'package.ndr','package.rto','seller.acceptance_overdue','case.opened',
 				'cancellation.requested','cancellation.completed','cancellation.rejected',
 				'refund.pending','refund.processed',
-				'seller.setup_submitted','seller.setup_approved','seller.setup_changes_requested',
+				'seller.setup_submitted','seller.setup_approved','seller.setup_changes_requested','seller.application_approved',
 				'package.booked_seller','order.delivered','fulfillment.daily_digest'
 			)
 			OR (n.kind='order' AND n.title IN (
@@ -51,7 +51,8 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 	if err != nil {
 		return err
 	}
-	if eventType == "fulfillment.daily_digest" && path == "/super-admin/fulfillment" {
+	if (eventType == "fulfillment.daily_digest" && path == "/super-admin/fulfillment") ||
+		(eventType == "seller.application_approved" && path == "/seller-admin") {
 		message.DeliveryKind = message.Subject
 		message.ActionURL = strings.TrimRight(publicURL, "/") + path
 		message.IdempotencyKey = fmt.Sprintf("marketplace-notification-%d", id)

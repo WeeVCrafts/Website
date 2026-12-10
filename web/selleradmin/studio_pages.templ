@@ -11,6 +11,16 @@ import (
 templ StudioDashboard(p viewmodels.SellerAdminPage) {
 	@Document(p) {
 		<div class="sr-page-stack" data-seller-control-center>
+			if p.CanProductWrite && p.Checklist.TotalSteps > 0 && !p.Checklist.FirstProductDone {
+				<section class="seller-panel">
+					<h2>Your first listing</h2>
+					<p>Save a draft with a title, photos, price and stock, then send it for review. Use Checkout setup to check which invoice, pickup and parcel details are needed before customers can order.</p>
+					<nav class="ui-actions" aria-label="First listing">
+						<a class="seller-button primary" href="/seller-admin/products/new">Create your first draft</a>
+						<a class="seller-button outline" href="/seller-admin/setup">Check checkout setup</a>
+					</nav>
+				</section>
+			}
 			<section class="sr-hero-banner seller-panel">
 				<div class="sr-hero-copy">
 					<div class="sr-title-row">
@@ -198,14 +208,24 @@ templ StudioProductActions(p viewmodels.SellerAdminPage, product viewmodels.Sell
 						<input type="hidden" name="product_id" value={ product.ID }/>
 						<button type="submit" class="seller-button outline sr-btn-sm">Duplicate as draft</button>
 					</form>
-					<form method="post" action="/seller-admin/products/archive" data-confirm={ "Remove " + product.Name + "? It will be hidden from customers. Past orders stay available, and you can restore it from Archived." } novalidate>
+					<form method="post" action="/seller-admin/products/archive" data-confirm={ "Archive " + product.Name + "? Customers will no longer see it. You can restore it later." } novalidate>
 						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 						<input type="hidden" name="product_id" value={ product.ID }/>
 						<input type="hidden" name="reason" value="Seller archived listing"/>
-						<button type="submit" class="seller-button danger outline sr-btn-sm">Remove product</button>
+						<button type="submit" class="seller-button danger outline sr-btn-sm">Archive listing</button>
 					</form>
 				</details>
 			}
+			<details class="sr-product-more">
+				<summary aria-label={ "Delete listing for " + product.Name }>Delete listing</summary>
+				<form method="post" action="/seller-admin/products/delete" novalidate>
+					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+					<input type="hidden" name="product_id" value={ product.ID }/>
+					<p>This permanently removes the listing. Past orders remain available.</p>
+					<label>Type DELETE to confirm<input name="confirmation" required pattern="DELETE" autocomplete="off"/></label>
+					<button type="submit" class="seller-button danger outline sr-btn-sm">Delete listing permanently</button>
+				</form>
+			</details>
 		</div>
 	}
 }

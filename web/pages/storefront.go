@@ -110,6 +110,13 @@ func storefrontFeatureValue(p viewmodels.CustomerPage, name string) string {
 	return fmt.Sprint(enabled)
 }
 
+func storefrontHeroMotion(p viewmodels.CustomerPage) storefront.HeroMotion {
+	if p.Storefront != nil && p.Route == "/" {
+		return p.Storefront.HeroMotion
+	}
+	return storefront.HeroMotion{}
+}
+
 func storefrontImagePosition(p viewmodels.CustomerPage, src string) string {
 	if value := p.MediaPositions[src]; value != "" {
 		return "object-position:" + value
