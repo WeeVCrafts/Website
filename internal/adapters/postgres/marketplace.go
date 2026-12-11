@@ -209,14 +209,14 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 	if err != nil {
 		return v, err
 	}
-	rows, err = r.readSource().Query(ctx, `SELECT sf.seller_id,sf.revision,s.display_name,sf.lifecycle_status,COALESCE(d.decision,'manual'),COALESCE(d.estimate,'{}'::jsonb) FROM seller_fulfillments sf JOIN sellers s ON s.id=sf.seller_id LEFT JOIN order_delivery_decisions d ON d.order_id=sf.order_id AND d.seller_id=sf.seller_id WHERE sf.order_id=$1 AND ($2=0 OR sf.seller_id=$2) ORDER BY sf.seller_id`, v.OrderID, seller)
+	rows, err = r.readSource().Query(ctx, `SELECT sf.seller_id,sf.revision,s.display_name,sf.lifecycle_status,COALESCE(d.decision,'manual'),COALESCE(d.estimate,'{}'::jsonb),COALESCE(d.estimate->>'ready_to_ship_by','') FROM seller_fulfillments sf JOIN sellers s ON s.id=sf.seller_id LEFT JOIN order_delivery_decisions d ON d.order_id=sf.order_id AND d.seller_id=sf.seller_id WHERE sf.order_id=$1 AND ($2=0 OR sf.seller_id=$2) ORDER BY sf.seller_id`, v.OrderID, seller)
 	if err != nil {
 		return v, err
 	}
 	for rows.Next() {
 		var x ports.MarketplaceSellerOrder
 		var raw []byte
-		if err = rows.Scan(&x.SellerID, &x.Revision, &x.Name, &x.Status, &x.DeliveryMethod, &raw); err != nil {
+		if err = rows.Scan(&x.SellerID, &x.Revision, &x.Name, &x.Status, &x.DeliveryMethod, &raw, &x.ReadyToShipBy); err != nil {
 			break
 		}
 		if v.Role == "seller" && x.DeliveryMethod == "shiprocket" {

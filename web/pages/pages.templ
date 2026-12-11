@@ -742,10 +742,37 @@ templ ProductDetail(p viewmodels.CustomerPage) {
           } else if len(p.Product.Variants) == 1 {
             <input id="detail-variant" type="hidden" name="variant_id" value={ p.Product.Variants[0].ID }/>
           }
-          <div class="quantity-row"><label id="detail-quantity-label">Quantity <span class="quantity-control" role="group" aria-labelledby="detail-quantity-label" data-detail-quantity-controls data-stock-limit={ fmt.Sprint(productQuantityLimit(p.Product)) }><button type="button" aria-label={ "Decrease " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) <= 1) } data-detail-quantity-decrease>-</button><output aria-live="polite">{ productInitialQuantity(p) }</output><button type="button" aria-label={ "Increase " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) >= productQuantityLimit(p.Product)) } data-detail-quantity-increase>+</button></span></label><span class="stock"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span data-selected-variant-stock>{ productStockMessage(p.Product) }</span></span></div>
-          <p class="sr-only" data-detail-quantity-status role="status"></p>
-          <input id="detail-quantity" type="hidden" name="quantity" value={fmt.Sprint(productInitialQuantity(p))}/>
-          <div class="detail-actions"><button type="button" class="outline-button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span> Add to cart</button><button type="button" class="primary-button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }><span class="material-symbols-outlined" aria-hidden="true">bolt</span> Buy now</button></div>
+          <section class="product-quick-facts" aria-labelledby="product-quick-facts-heading">
+            <h2 id="product-quick-facts-heading">At a glance</h2>
+            <dl>
+              <div><dt>Craft category</dt><dd>{ p.Product.Category }</dd></div>
+              if materials := components.SpecificationValue(p.Product.Description, "Materials"); materials != "" {
+                <div><dt>Materials</dt><dd>{ materials }</dd></div>
+              }
+              if technique := components.SpecificationValue(p.Product.Description, "Technique"); technique != "" {
+                <div><dt>Technique</dt><dd>{ technique }</dd></div>
+              }
+            </dl>
+            <details class="product-detail-disclosure">
+              <summary><span>Size and product details</span></summary>
+              {{ dimensions := components.SpecificationValue(p.Product.Description, "Dimensions") }}
+              {{ care := components.SpecificationValue(p.Product.Description, "Care") }}
+              if dimensions != "" || care != "" {
+                <dl>
+                  if dimensions != "" {
+                    <div><dt>Dimensions</dt><dd>{ dimensions }</dd></div>
+                  }
+                  if care != "" {
+                    <div><dt>Care</dt><dd>{ care }</dd></div>
+                  }
+                </dl>
+              }
+              if story := components.ProductStory(p.Product.Description); story != "" {
+                <p>{ productStoryPreview(story) }</p>
+              }
+              <a class="text-link" href="#product-tab-description">Read the full description</a>
+            </details>
+          </section>
           if len(p.Product.Variants) > 0 {
             <form class="product-delivery-check" data-product-delivery action={ "/api/v1/products/" + p.Product.Slug + "/delivery" } method="get" novalidate hidden>
               <label for="product-delivery-pin">Check delivery</label>
@@ -757,13 +784,10 @@ templ ProductDetail(p viewmodels.CustomerPage) {
             </form>
             <noscript><p><a href="/shipping">Read shipping information</a></p></noscript>
           }
-          <dl class="purchase-facts" aria-label="About this piece"><div><dt>Craft category</dt><dd>{p.Product.Category}</dd></div>
-            for i,spec:=range components.ProductSpecifications(p.Product.Description) {
-              if i<2 {
-<div><dt>{spec.Name}</dt><dd>{spec.Value}</dd></div>
-}
-            }
-          </dl>
+          <div class="quantity-row"><label id="detail-quantity-label">Quantity <span class="quantity-control" role="group" aria-labelledby="detail-quantity-label" data-detail-quantity-controls data-stock-limit={ fmt.Sprint(productQuantityLimit(p.Product)) }><button type="button" aria-label={ "Decrease " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) <= 1) } data-detail-quantity-decrease>-</button><output aria-live="polite">{ productInitialQuantity(p) }</output><button type="button" aria-label={ "Increase " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) >= productQuantityLimit(p.Product)) } data-detail-quantity-increase>+</button></span></label><span class="stock"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span data-selected-variant-stock>{ productStockMessage(p.Product) }</span></span></div>
+          <p class="sr-only" data-detail-quantity-status role="status"></p>
+          <input id="detail-quantity" type="hidden" name="quantity" value={fmt.Sprint(productInitialQuantity(p))}/>
+          <div class="detail-actions"><button type="button" class="outline-button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span> Add to cart</button><button type="button" class="primary-button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }><span class="material-symbols-outlined" aria-hidden="true">bolt</span> Buy now</button></div>
           <details class="purchase-policy-summary"><summary>Shipping and returns</summary><p>{p.ShippingInformation}</p>
            <p>Handmade crafts and handlooms are unique and generally not eligible for change-of-mind returns. Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video for an eligible replacement or refund.</p>
            <p><a href="/shipping">Read shipping information</a> · <a href="/returns-replacements-authenticity">Read returns &amp; refunds policy</a></p>
@@ -1300,6 +1324,7 @@ templ Checkout(p viewmodels.CustomerPage) {
           <header><h2 tabindex="-1">Review and pay</h2><span class="muted">{ checkoutItemsLabel(p.CartCount) } from { checkoutMakersLabel(p.Cart) }</span></header>
           <div class="checkout-review">
             <p><strong>Delivery address</strong><span data-checkout-address-summary>Enter your address in the first step</span><button class="text-button checkout-back" type="button" data-checkout-step="1">Edit address</button></p>
+            <p data-checkout-readiness hidden><strong>Ready to ship</strong><span></span></p>
             <p data-checkout-delivery-detail hidden><strong>Delivery estimate</strong><span data-checkout-delivery-summary></span></p>
             <label data-checkout-delivery-options hidden>Delivery option<select data-checkout-delivery-speed></select></label>
             <p><strong>Payment method</strong><span>Prepaid online payment</span></p>
@@ -1334,7 +1359,7 @@ templ Checkout(p viewmodels.CustomerPage) {
         if checkoutSellerCount(p.Cart) > 1 {
           <small>Items from different makers ship separately and may arrive on different days.</small>
         }
-      </div><p><span data-quote-subtotal-label>Subtotal</span> <b data-quote-subtotal>{ checkoutMoney(p.ItemsTotal) }</b></p><p><span data-quote-shipping-label>Delivery</span> <b data-quote-shipping>{ checkoutMoney(p.ShippingTotal) }</b></p><p class="discount">Coupon discount <b data-quote-discount>{ checkoutMoney(p.DiscountTotal) }</b></p><div class="checkout-coupon"><label for="checkout-coupon-code">Coupon code</label><input id="checkout-coupon-code" name="coupon_code" value={ p.CouponCode } autocomplete="off" maxlength="40" placeholder="Enter code" aria-describedby="checkout-coupon-error"/><span id="checkout-coupon-error" class="ui-field-error" data-checkout-coupon-error hidden></span><button type="button" class="outline-button" data-preview-quote>Apply coupon</button><button type="button" class="outline-button" data-remove-checkout-coupon hidden?={ p.CouponCode == "" }>Remove coupon</button><small>Review the updated total before placing your order.</small></div><label><input type="checkbox" name="use_store_credit" data-use-store-credit/>Use available store credit (<span data-quote-credit-available>check quote</span>)</label><p>Store credit applied <b data-quote-credit>INR 0.00</b></p><p>Due through Razorpay <b data-quote-cash>{ checkoutMoney(p.Total) }</b></p><hr/><h3>Total payable <strong data-quote-total>{ checkoutMoney(p.Total) }</strong></h3><p class="checkout-summary-policy">Prepaid orders only. Review our <a href="/returns-replacements-authenticity">returns &amp; refunds policy</a> before ordering. Handmade crafts are protected with video verification; report damage or incorrect items within 48 hours.</p><small>Items are held for up to 30 minutes while payment is completed.</small></div></details></aside>
+      </div><p><span data-quote-subtotal-label>Subtotal</span> <b data-quote-subtotal>{ checkoutMoney(p.ItemsTotal) }</b></p><p><span data-quote-shipping-label>Delivery</span> <b data-quote-shipping>{ checkoutMoney(p.ShippingTotal) }</b></p><p class="checkout-delivery-charge-note" x-show="checkoutStep === 2" x-cloak>Delivery charges depend on parcel weight, size, and distance from the seller.</p><p class="discount">Coupon discount <b data-quote-discount>{ checkoutMoney(p.DiscountTotal) }</b></p><div class="checkout-coupon"><label for="checkout-coupon-code">Coupon code</label><input id="checkout-coupon-code" name="coupon_code" value={ p.CouponCode } autocomplete="off" maxlength="40" placeholder="Enter code" aria-describedby="checkout-coupon-error"/><span id="checkout-coupon-error" class="ui-field-error" data-checkout-coupon-error hidden></span><button type="button" class="outline-button" data-preview-quote>Apply coupon</button><button type="button" class="outline-button" data-remove-checkout-coupon hidden?={ p.CouponCode == "" }>Remove coupon</button><small>Review the updated total before placing your order.</small></div><label><input type="checkbox" name="use_store_credit" data-use-store-credit/>Use available store credit (<span data-quote-credit-available>check quote</span>)</label><p>Store credit applied <b data-quote-credit>INR 0.00</b></p><p>Due through Razorpay <b data-quote-cash>{ checkoutMoney(p.Total) }</b></p><hr/><h3>Total payable <strong data-quote-total>{ checkoutMoney(p.Total) }</strong></h3><p class="checkout-summary-policy">Prepaid orders only. Review our <a href="/returns-replacements-authenticity">returns &amp; refunds policy</a> before ordering. Handmade crafts are protected with video verification; report damage or incorrect items within 48 hours.</p><small>Items are held for up to 30 minutes while payment is completed.</small></div></details></aside>
     </section>
     }
   }

@@ -9,6 +9,75 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
+func TestPhotoDraftInitialStockSurvivesSubmissionAndApproval(t *testing.T) {
+	pool := openIntegrationPool(t)
+	fixture := newCommerceFixture(t, pool, 1, 4)
+	ctx := t.Context()
+	adminID := fixture.userIDs[0]
+	if _, err := pool.Exec(ctx, `INSERT INTO user_roles(user_id,role_slug) VALUES($1,'super_admin')`, adminID); err != nil {
+		t.Fatal(err)
+	}
+	catalog := NewCommerceRepository(pool)
+	existing, err := catalog.GetSellerProduct(ctx, fixture.ownerID, fixture.productID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := commerce.ProductDraftInput{
+		Name: "Photo-first listing", Slug: existing.Slug + "-photo-first", SKU: existing.SKU + "-PHOTO",
+		BrandSlug: existing.BrandSlug, BrandName: existing.BrandName, CategorySlug: existing.CategorySlug,
+		CategoryName: existing.CategoryName, Description: "Seller uploaded a photo before choosing stock.", PriceCents: 149900,
+	}
+	draft, err := catalog.CreateDraft(ctx, fixture.ownerID, input)
+	if err != nil || draft.Stock != 0 {
+		t.Fatalf("photo draft stock = %d, error = %v", draft.Stock, err)
+	}
+	input.DraftStock = &commerce.DraftStockChange{VariantID: draft.VariantID, Before: 0, After: 2}
+	for range 2 {
+		saved, err := catalog.UpdateDraft(ctx, fixture.ownerID, draft.ID, input)
+		if err != nil || saved.Stock != 2 {
+			t.Fatalf("saved draft stock = %d, error = %v", saved.Stock, err)
+		}
+	}
+	input.DraftStock = &commerce.DraftStockChange{VariantID: draft.VariantID, Before: 0, After: 9}
+	if _, err := catalog.UpdateDraft(ctx, fixture.ownerID, draft.ID, input); !errors.Is(err, ports.ErrDraftStockConflict) {
+		t.Fatalf("stale draft stock edit was not rejected: %v", err)
+	}
+	input.DraftStock = &commerce.DraftStockChange{VariantID: fixture.variantID, Before: 2, After: 9}
+	if _, err := catalog.UpdateDraft(ctx, fixture.ownerID, draft.ID, input); !errors.Is(err, ports.ErrDraftStockConflict) {
+		t.Fatalf("wrong variant stock edit was not rejected: %v", err)
+	}
+	if err := catalog.SubmitProduct(ctx, fixture.ownerID, draft.ID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := catalog.ListPendingProducts(ctx, adminID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, product := range pending {
+		found = found || product.ID == draft.ID && product.Stock == 2
+	}
+	if !found {
+		t.Fatal("review queue did not contain the listing with 2 units")
+	}
+	if err := catalog.ApproveProduct(ctx, adminID, draft.ID, true, "Verified listing"); err != nil {
+		t.Fatal(err)
+	}
+	input.DraftStock = &commerce.DraftStockChange{VariantID: draft.VariantID, Before: 2, After: 9}
+	if _, err := catalog.UpdateDraft(ctx, fixture.ownerID, draft.ID, input); !errors.Is(err, ports.ErrDraftStockConflict) {
+		t.Fatalf("published stock write was not rejected: %v", err)
+	}
+	approved, err := catalog.GetSellerProduct(ctx, fixture.ownerID, draft.ID)
+	if err != nil || approved.Status != "approved" || approved.Stock != 2 {
+		t.Fatalf("approved listing status = %q, stock = %d, error = %v", approved.Status, approved.Stock, err)
+	}
+	var adjustments int
+	err = pool.QueryRow(ctx, `SELECT count(*) FROM inventory_transactions WHERE variant_id=$1`, draft.VariantID).Scan(&adjustments)
+	if err != nil || adjustments != 1 {
+		t.Fatalf("expected one audited stock change, got %d, error = %v", adjustments, err)
+	}
+}
+
 func TestPublishedSellerProductEditsApplyWithoutAnotherReview(t *testing.T) {
 	pool := openIntegrationPool(t)
 	f := newCommerceFixture(t, pool, 1, 4)

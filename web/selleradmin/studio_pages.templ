@@ -555,11 +555,13 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 					<!-- STEP 3: Variants & Identifiers -->
 					<div class="seller-form-wide sr-step-pane" data-product-step="3" role="tabpanel" id="sr-panel-3" aria-labelledby="sr-tab-3">
 						<div class="seller-form-grid">
-							if form.ID == "" {
+							if form.ID == "" || form.Status == "draft" || form.Status == "rejected" {
 								<label>
 									Initial Stock Quantity *
 									<input type="number" name="initial_stock" value={ form.InitialStock } min="0" max="100000" step="1" inputmode="numeric" required/>
 								</label>
+								<input type="hidden" name="initial_stock_before" value={ form.InitialStockBefore }/>
+								<input type="hidden" name="initial_stock_variant" value={ form.InitialStockVariant }/>
 							} else {
 								<div class="sr-info-box">
 									<strong>Stock Managed in Inventory</strong>
@@ -614,6 +616,18 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 
 					<!-- STEP 5: Shipping & Parcel Dimensions -->
 					<div class="seller-form-wide sr-step-pane" data-product-step="5" role="tabpanel" id="sr-panel-5" aria-labelledby="sr-tab-5">
+						<label for="seller-preparation-days">
+							Ready to ship in
+							<select id="seller-preparation-days" name="preparation_days" aria-describedby="seller-preparation-help">
+								<option value="" disabled selected?={ form.PreparationDays == "" || form.ErrorField == "preparation_days" }>Choose a preparation time</option>
+								<option value="0" selected?={ form.PreparationDays == "0" }>Same working day</option>
+								<option value="1" selected?={ form.PreparationDays == "1" }>1 working day</option>
+								for days := 2; days <= 14; days++ {
+									<option value={ fmt.Sprint(days) } selected?={ form.PreparationDays == fmt.Sprint(days) }>{ fmt.Sprint(days) } working days</option>
+								}
+							</select>
+						</label>
+						<p class="sr-help" id="seller-preparation-help">Allow for packing or personalisation before courier pickup. Working days are Monday to Friday.</p>
 						<h2>Packed Parcel Measurements</h2>
 						<p class="sr-help">Accurate packed dimensions ensure correct Shiprocket courier calculation and prevent weight disputes.</p>
 						<label>
@@ -656,6 +670,7 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 								<div><dt>Category / Type</dt><dd data-rev="category">{ form.CategoryName }</dd></div>
 								<div><dt>Selling Price</dt><dd data-rev="price">{ rupeesValue(form.PriceCents, "") }</dd></div>
 								<div><dt>Stock</dt><dd data-rev="stock">{ form.InitialStock }</dd></div>
+								<div><dt>Ready to ship in</dt><dd data-rev="preparation">—</dd></div>
 								<div><dt>Parcel Weight</dt><dd data-rev="parcel">{ form.Input["shipping_weight_g"] }</dd></div>
 							</dl>
 						</div>

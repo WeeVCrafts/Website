@@ -388,6 +388,8 @@ type WorkspacePage struct {
 }
 
 type SellerProductForm struct {
+	PreparationDays                                                                                          string
+	InitialStockBefore, InitialStockVariant                                                                  string
 	ParcelDefaultName, ParcelStep                                                                            string
 	ListingReviewState                                                                                       string
 	SearchTags                                                                                               string

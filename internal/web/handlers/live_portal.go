@@ -2142,12 +2142,12 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 		var hasCompareAt bool
 		err = h.queryRow(r, `
 			SELECT p.status,p.id::text,p.name,p.slug,p.brand_slug,b.name,p.category_slug,c.name,p.description,COALESCE(v.price_cents,p.price_cents),COALESCE(v.compare_at_cents,0),v.compare_at_cents IS NOT NULL,v.cost_price_cents,COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),
-			       COALESCE(v.sku,''),COALESCE(i.available_quantity,0),p.delivery_label
+			       COALESCE(v.sku,''),COALESCE(i.available_quantity,0),p.delivery_label,COALESCE(v.id::text,''),COALESCE(p.preparation_days::text,'')
 			FROM products p JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug
 			LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents,cost_price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) v ON TRUE
 			LEFT JOIN inventory_stock i ON i.variant_id=v.id
 			WHERE p.id=$1 AND p.status<>'archived' AND p.seller_id IN (
-				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel)
+				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel, &form.InitialStockVariant, &form.PreparationDays)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				http.NotFound(w, r)
@@ -2192,6 +2192,7 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 	} else {
 		page.Title = "Create product draft"
 	}
+	form.InitialStockBefore = form.InitialStock
 	applySellerProductInput(r, &form)
 	page.Pagination = viewmodels.PortalPagination{}
 	page.OwnContentHeading = true

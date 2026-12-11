@@ -16,11 +16,12 @@ type CheckoutDeliveryOption struct {
 }
 
 type CheckoutDelivery struct {
-	State       string                     `json:"delivery_state,omitempty"`
-	TransitDays int                        `json:"delivery_transit_days,omitempty"`
-	Shipments   []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
-	Options     []CheckoutDeliveryOption   `json:"delivery_options,omitempty"`
-	PlanKey     string                     `json:"delivery_plan_key,omitempty"`
+	ReadyToShipBy string                     `json:"ready_to_ship_by,omitempty"`
+	State         string                     `json:"delivery_state,omitempty"`
+	TransitDays   int                        `json:"delivery_transit_days,omitempty"`
+	Shipments     []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
+	Options       []CheckoutDeliveryOption   `json:"delivery_options,omitempty"`
+	PlanKey       string                     `json:"delivery_plan_key,omitempty"`
 }
 
 type CheckoutQuote struct {

@@ -101,10 +101,18 @@ type ProductDraftInput struct {
 	CompareAtCents         *int64
 	SKU                    string
 	InitialStock           int
+	PreparationDays        *int
+	DraftStock             *DraftStockChange
 	DeliveryLabel          string
 	ImageURL               string
 	ProductType            string
 	CraftAttributes        map[string]string
+}
+
+type DraftStockChange struct {
+	VariantID int64
+	Before    int
+	After     int
 }
 
 // ProductVariantInput contains catalogue fields managed by product writers.
@@ -145,22 +153,22 @@ func (p ParcelDimensions) Valid() bool {
 }
 
 type ManagedProduct struct {
-	SearchTags     []string `json:"search_tags"`
-	FeaturedPinned bool     `json:"featured_pinned"`
-	ID             int64    `json:"id"`
-	VariantID      int64    `json:"variant_id"`
-	SellerID       int64    `json:"seller_id"`
-	SellerName     string   `json:"seller_name"`
-	Slug           string   `json:"slug"`
-	BrandSlug      string   `json:"brand_slug"`
-	BrandName      string   `json:"brand_name"`
-	Name           string   `json:"name"`
-	Description    string   `json:"description"`
-	SKU            string   `json:"sku"`
-	PriceCents     int64    `json:"price_cents"`
-	CompareAtCents int64    `json:"compare_at_cents"`
-	HasCompareAt   bool     `json:"has_compare_at"`
-	Stock          int      `json:"stock"`
+	SearchTags      []string          `json:"search_tags"`
+	FeaturedPinned  bool              `json:"featured_pinned"`
+	ID              int64             `json:"id"`
+	VariantID       int64             `json:"variant_id"`
+	SellerID        int64             `json:"seller_id"`
+	SellerName      string            `json:"seller_name"`
+	Slug            string            `json:"slug"`
+	BrandSlug       string            `json:"brand_slug"`
+	BrandName       string            `json:"brand_name"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	SKU             string            `json:"sku"`
+	PriceCents      int64             `json:"price_cents"`
+	CompareAtCents  int64             `json:"compare_at_cents"`
+	HasCompareAt    bool              `json:"has_compare_at"`
+	Stock           int               `json:"stock"`
 	Status          string            `json:"status"`
 	CategorySlug    string            `json:"category_slug"`
 	CategoryName    string            `json:"category_name"`

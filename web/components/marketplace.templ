@@ -282,6 +282,9 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 							{ s.Name }
 						</h3>
 						<p>{ commerceLabel(s.Status) }</p>
+                        if s.ReadyToShipBy != "" && (s.Status == "new" || s.Status == "accepted" || s.Status == "packing") {
+                            <p>Estimated ready to ship by <time datetime={ s.ReadyToShipBy }>{ s.ReadyToShipBy }</time></p>
+                        }
 						if p.Role!="customer" && (p.Role!="seller" || p.WorkflowVersion!=2) {
 							<p>Settlement: { strings.ReplaceAll(s.SettlementStatus,"_"," ") }</p>
 						}

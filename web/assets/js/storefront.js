@@ -787,7 +787,7 @@
     checkoutDeliverySpeed = "standard";
     checkoutDeliveryPlan = "";
     updateCheckoutDeliveryOptions([]);
-    updateMakerDelivery();
+    updateCheckoutDelivery(null);
     document.querySelectorAll("[data-quote-shipping], [data-quote-total], [data-quote-cash]").forEach(element => {
       element.textContent = element.hasAttribute("data-quote-shipping") ? "Calculated with your PIN" : "—";
       delete element.dataset.cents;
@@ -813,6 +813,14 @@
 
   function updateCheckoutDelivery(quote) {
     updateMakerDelivery(quote?.delivery_shipments);
+    const readiness = document.querySelector("[data-checkout-readiness]");
+    if (readiness) {
+      const date = quote?.ready_to_ship_by;
+      readiness.hidden = !date;
+      readiness.querySelector("span").textContent = date
+        ? "Estimated by " + new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"))
+        : "";
+    }
     const feedback = document.querySelector("[data-checkout-delivery-feedback]");
     const detail = document.querySelector("[data-checkout-delivery-detail]");
     const days = quote?.delivery_transit_days;

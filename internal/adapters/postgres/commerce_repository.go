@@ -189,9 +189,9 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 
 		var productID int64
 		if err := tx.QueryRow(transactionContext, `
-			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12)
-			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes)).Scan(&productID); err != nil {
+			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes, preparation_days)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12, $13)
+			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes), input.PreparationDays).Scan(&productID); err != nil {
 			return mapCommerceError(err)
 		}
 		if err := tx.QueryRow(transactionContext, `
@@ -271,6 +271,12 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		if current.Status == "archived" {
 			return ports.ErrInvalidState
 		}
+		if stock := input.DraftStock; stock != nil {
+			if err := setSellerDraftStock(transactionContext, tx, ownerUserID, current, *stock); err != nil {
+				return err
+			}
+			current.Stock = stock.After
+		}
 		if err := ensureCatalogName(transactionContext, tx, "brands", input.BrandSlug, input.BrandName); err != nil {
 			return err
 		}
@@ -288,10 +294,11 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		}
 		if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
 			price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
-			product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,updated_at=now()
+			product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
+			preparation_days=COALESCE($13,preparation_days),updated_at=now()
 			WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
 			input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
-			marshalCraftAttributes(input.CraftAttributes), productID); err != nil {
+			marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays); err != nil {
 			return mapCommerceError(err)
 		}
 		if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,price_cents=$2,compare_at_cents=$3,
@@ -332,10 +339,6 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		if input.CompareAtCents != nil {
 			product.CompareAtCents = *input.CompareAtCents
 		}
-		// Stock is an operational record. Product writers must use the
-		// permission-scoped inventory workflow rather than changing it while
-		// editing catalogue copy or price.
-		product.Stock = current.Stock
 		product.Status = current.Status
 		if current.Status == "rejected" {
 			product.Status = "draft"

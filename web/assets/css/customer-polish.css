@@ -660,3 +660,24 @@ html {scroll-padding-block-start:90px;}
   .checkout-pin { grid-template-columns:minmax(0,1fr); }
   .checkout-pin .outline-button { margin-top:0; }
 }
+
+/* Product information beside the existing gallery. */
+.storefront-body .product-detail .detail-copy h1 { font-size: clamp(2rem, 3.45vw, 3rem); line-height: 1.08; }
+.storefront-body .product-detail .detail-copy .detail-price { color: var(--forest, #123d31); font-size: clamp(1.55rem, 2.4vw, 2rem); }
+.storefront-body .detail-copy .product-quick-facts { margin-block: 1rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.detail-copy .product-quick-facts h2 { margin: 0 0 .55rem; font: 600 1.35rem/1.2 var(--serif); }
+.detail-copy .product-quick-facts dl { margin: 0; }
+.detail-copy .product-quick-facts dl > div { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: .7rem; margin-block: .35rem; font-size: .92rem; }
+.detail-copy .product-quick-facts dt { color: var(--muted); }
+.detail-copy .product-quick-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.detail-copy .product-detail-disclosure { margin-top: .8rem; border-block: 1px solid var(--line); }
+.detail-copy .product-detail-disclosure summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; gap: .75rem; cursor: pointer; font-weight: 600; list-style: none; }
+.detail-copy .product-detail-disclosure summary::-webkit-details-marker { display: none; }
+.detail-copy .product-detail-disclosure summary::after { content: "+"; }
+.detail-copy .product-detail-disclosure[open] summary::after { content: "−"; }
+.detail-copy .product-detail-disclosure p { margin: .35rem 0 .6rem; line-height: 1.55; }
+.detail-copy .product-detail-disclosure a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; }
+.storefront-body .detail-copy .product-delivery-check { border: 1px solid var(--line); border-radius: 12px; background: #eaf1eb; padding: .95rem; }
+.storefront-body .detail-copy .product-delivery-check input { background: var(--paper,#fffdf8); min-height: 44px; }
+.storefront-body .detail-copy .product-delivery-check [role="status"]:empty { min-height: 0; margin: 0; }
+.storefront-body .checkout-summary .checkout-delivery-charge-note { display: block; margin: -.15rem 0 .8rem; color: var(--muted); font-size: .875rem; line-height: 1.45; }

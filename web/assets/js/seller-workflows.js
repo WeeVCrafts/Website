@@ -322,6 +322,8 @@
       const pVal = wizard.elements.namedItem('price_rupees')?.value;
       setRev('price', pVal ? '₹' + pVal : '—');
       setRev('stock', wizard.elements.namedItem('initial_stock')?.value);
+      const preparation = wizard.elements.namedItem('preparation_days');
+      setRev('preparation', preparation?.value !== '' ? preparation?.selectedOptions[0]?.textContent : 'Not specified');
       const wt = wizard.elements.namedItem('shipping_weight_g')?.value;
       setRev('parcel', parcelSelect?.value === 'default' ? 'Studio default parcel' : (wt ? wt + ' g' : 'Custom measurements'));
     }

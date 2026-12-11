@@ -42,11 +42,12 @@ func checkoutPlanFingerprint(decisions []deliveryDecision) string {
 		Parcel             ports.Parcel
 		Courier, Rate      int64
 		Days               int
+		ReadyToShipBy      string `json:",omitempty"`
 		Packages           []ports.CheckoutParcel
 	}
 	groups := make([]group, 0, len(decisions))
 	for _, d := range decisions {
-		groups = append(groups, group{d.seller, d.pickupLocation, d.pickupPostalCode, d.estimate, d.rate.ID, d.rate.RateCents, d.days, d.packages})
+		groups = append(groups, group{d.seller, d.pickupLocation, d.pickupPostalCode, d.estimate, d.rate.ID, d.rate.RateCents, d.days, d.readyToShipBy, d.packages})
 	}
 	raw, _ := json.Marshal(groups)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))

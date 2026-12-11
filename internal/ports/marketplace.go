@@ -49,6 +49,7 @@ type MarketplacePackageItem struct {
 	Quantity    int
 }
 type MarketplaceSellerOrder struct {
+	ReadyToShipBy                string
 	SellerID, Revision           int64
 	Name, Status, DeliveryMethod string
 	SettlementStatus             string

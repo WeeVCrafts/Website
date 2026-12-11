@@ -705,8 +705,35 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Product details invalid", "Check the product details and choose a JPEG, PNG or WebP image up to 25 MB.")
 		return
 	}
+	if stockBefore := r.FormValue("initial_stock_before"); stockBefore != "" {
+		before, beforeErr := strconv.Atoi(stockBefore)
+		after, afterErr := strconv.Atoi(strings.TrimSpace(r.FormValue("initial_stock")))
+		if beforeErr != nil || before < 0 || afterErr != nil || after < 0 || after > 100000 {
+			w.Header().Set("X-Seller-Product-Field", "initial_stock")
+			h.renderError(w, http.StatusUnprocessableEntity, "Stock quantity invalid", "Enter a stock quantity from zero to 100,000.")
+			return
+		}
+		if before != after {
+			variantID, variantErr := strconv.ParseInt(r.FormValue("initial_stock_variant"), 10, 64)
+			if variantErr != nil || variantID <= 0 {
+				w.Header().Set("X-Seller-Product-Field", "initial_stock")
+				h.renderError(w, http.StatusConflict, "Stock changed", "Reload the product before setting its opening stock.")
+				return
+			}
+			input.DraftStock = &domaincommerce.DraftStockChange{VariantID: variantID, Before: before, After: after}
+		}
+	}
+	if !readSellerPreparation(w, r, &input.PreparationDays) {
+		h.renderError(w, http.StatusUnprocessableEntity, "Preparation time invalid", "Choose a preparation time from same working day to 14 working days.")
+		return
+	}
 	saved, updateErr := h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, productID, input)
 	if updateErr != nil {
+		if errors.Is(updateErr, ports.ErrDraftStockConflict) {
+			w.Header().Set("X-Seller-Product-Field", "initial_stock")
+			h.renderError(w, http.StatusConflict, "Stock changed", "Reload this product to see the current stock. For products in review or live, use Inventory to adjust stock.")
+			return
+		}
 		if errors.Is(updateErr, applicationcommerce.ErrInvalidProduct) && input.CompareAtCents != nil && *input.CompareAtCents < input.PriceCents {
 			w.Header().Set("X-Seller-Product-Field", "compare_at_rupees")
 		}
@@ -820,9 +847,14 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Shipping choice invalid", "Choose how to set the packed measurements.")
 		return
 	}
+	var preparationDays *int
+	if !readSellerPreparation(w, r, &preparationDays) {
+		h.renderError(w, http.StatusUnprocessableEntity, "Preparation time invalid", "Choose a preparation time from same working day to 14 working days.")
+		return
+	}
 	productType, craftAttrs := craftAttributesFromForm(r)
 	product, err := h.commerceCatalog.CreateDraft(r.Context(), session.UserID, domaincommerce.ProductDraftInput{
-		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default",
+		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default", PreparationDays: preparationDays,
 		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL, ProductType: productType, CraftAttributes: craftAttrs,
 	})
 	if err != nil {
@@ -846,6 +878,20 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.redirect(w, r, "/seller-admin/products/"+strconv.FormatInt(product.ID, 10)+"/edit?step=review&notice=Draft+saved")
+}
+
+func readSellerPreparation(w http.ResponseWriter, r *http.Request, value **int) bool {
+	raw := strings.TrimSpace(r.FormValue("preparation_days"))
+	if raw == "" {
+		return true
+	}
+	days, err := strconv.Atoi(raw)
+	if err != nil || days < 0 || days > 14 {
+		w.Header().Set("X-Seller-Product-Field", "preparation_days")
+		return false
+	}
+	*value = &days
+	return true
 }
 
 func productSlug(value string) string {

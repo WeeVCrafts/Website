@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,6 +60,7 @@ type deliveryLine struct {
 	verifiedPickup, pickupLocation string
 	wrapped, cartons               string
 	explicitPickup                 string
+	preparationDays                sql.NullInt64
 }
 type deliveryDecision struct {
 	seller, variant                  int64
@@ -68,6 +70,7 @@ type deliveryDecision struct {
 	rate                             ports.CourierOption
 	pickupLocation, pickupPostalCode string
 	packages                         []ports.CheckoutParcel
+	readyToShipBy                    string
 }
 
 func (r *CommerceRepository) ConfigureCheckoutDelivery(checker ports.CheckoutDeliveryChecker, profiles map[int64]DeliveryProfile, environment string) {
@@ -131,7 +134,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 			return nil, err
 		}
 	}
-	query := `SELECT v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,` + cartPackingFields + `
+	query := `SELECT v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,p.preparation_days,` + cartPackingFields + `
 	FROM carts c JOIN cart_items ci ON ci.cart_id=c.id JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id
 	JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id` + cartPackingJoins + `
 	WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND c.expires_at>now() ORDER BY v.id`
@@ -143,7 +146,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 	var lines []deliveryLine
 	for rows.Next() {
 		var l deliveryLine
-		if err := rows.Scan(&l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.verifiedPickup, &l.pickupLocation, &l.wrapped, &l.cartons, &l.explicitPickup); err != nil {
+		if err := rows.Scan(&l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.preparationDays, &l.verifiedPickup, &l.pickupLocation, &l.wrapped, &l.cartons, &l.explicitPickup); err != nil {
 			return nil, err
 		}
 		lines = append(lines, l)
@@ -187,7 +190,7 @@ func summarizeCheckoutDelivery(decisions []deliveryDecision) domain.CheckoutDeli
 		return result
 	}
 	result.State = "confirmed"
-	allEstimated := true
+	allEstimated, allPrepared := true, true
 	for _, decision := range decisions {
 		if decision.method != "shiprocket" {
 			result.State = "assisted"
@@ -197,8 +200,13 @@ func summarizeCheckoutDelivery(decisions []deliveryDecision) domain.CheckoutDeli
 				VariantID: decision.variant, ShippingCents: decision.rate.RateCents, TransitDays: decision.days, Parcels: max(1, len(decision.packages)),
 			})
 		}
+		allPrepared = allPrepared && decision.readyToShipBy != ""
+		result.ReadyToShipBy = max(result.ReadyToShipBy, decision.readyToShipBy)
 		allEstimated = allEstimated && decision.days > 0
 		result.TransitDays = max(result.TransitDays, decision.days)
+	}
+	if !allPrepared {
+		result.ReadyToShipBy = ""
 	}
 	if !allEstimated || result.State != "confirmed" {
 		result.TransitDays = 0
@@ -289,6 +297,15 @@ func (d *checkoutDelivery) check(ctx context.Context, lines []deliveryLine, pin 
 }
 
 func (d *checkoutDelivery) checkOptions(ctx context.Context, lines []deliveryLine, pin string, overrides ...map[int64]DeliveryProfile) ([]deliveryDecision, []deliveryDecision, error) {
+	standard, faster, err := d.checkCourierOptions(ctx, lines, pin, overrides...)
+	if err != nil {
+		return nil, nil, err
+	}
+	applyCheckoutPreparation(lines, time.Now(), standard, faster)
+	return standard, faster, nil
+}
+
+func (d *checkoutDelivery) checkCourierOptions(ctx context.Context, lines []deliveryLine, pin string, overrides ...map[int64]DeliveryProfile) ([]deliveryDecision, []deliveryDecision, error) {
 	profiles := d.profiles
 	if len(overrides) > 0 {
 		profiles = overrides[0]
@@ -437,7 +454,8 @@ func (d *checkoutDelivery) saveDecisions(ctx context.Context, tx pgx.Tx, order i
 			PickupPostalCode string                 `json:"pickup_postal_code,omitempty"`
 			Packages         []ports.CheckoutParcel `json:"packages,omitempty"`
 			PlanVersion      int                    `json:"packing_algorithm_version,omitempty"`
-		}{decision.estimate, decision.rate.ID, decision.rate.RateCents, decision.days, decision.pickupLocation, decision.pickupPostalCode, decision.packages, checkoutPlanVersion(decision.packages)})
+			ReadyToShipBy    string                 `json:"ready_to_ship_by,omitempty"`
+		}{decision.estimate, decision.rate.ID, decision.rate.RateCents, decision.days, decision.pickupLocation, decision.pickupPostalCode, decision.packages, checkoutPlanVersion(decision.packages), decision.readyToShipBy})
 		if err != nil {
 			return err
 		}

@@ -290,6 +290,8 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		"product_id": saved.ID,
 		"slug":       saved.Slug,
 		"sku":        saved.SKU,
+		"stock":      saved.Stock,
+		"variant_id": strconv.FormatInt(saved.VariantID, 10),
 		"status":     saved.Status,
 		"saved_at":   time.Now().UTC().Format(time.RFC3339),
 	}})

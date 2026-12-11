@@ -67,10 +67,15 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 	}
 	response := &sellerProductResponse{header: make(http.Header)}
 	h.delegateWithPortalRedirect(response, mutation, "/seller-admin")
-	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable {
+	field := response.header.Get("X-Seller-Product-Field")
+	stockConflict := response.status == http.StatusConflict && field == "initial_stock"
+	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable || stockConflict {
 		input := make(map[string]string)
 		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm"} {
 			input[name] = mutation.FormValue(name)
+		}
+		if _, present := mutation.Form["preparation_days"]; present {
+			input["preparation_days"] = mutation.FormValue("preparation_days")
 		}
 		for k, vals := range mutation.Form {
 			if strings.HasPrefix(k, "craft_attr_") && len(vals) > 0 {
@@ -85,7 +90,6 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 			}
 		}
 		message := "Product draft could not be saved. Check the product details, category, unique SKU and prices, then try again. Your entered values are retained; choose the image again if needed."
-		field := response.header.Get("X-Seller-Product-Field")
 		switch field {
 		case "price_rupees":
 			message = "Enter a price greater than zero, with up to two decimal places."
@@ -95,6 +99,8 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 			message = "Enter a non-negative unit cost, with up to two decimal places."
 		case "initial_stock":
 			message = "Enter a whole stock quantity between zero and 100,000."
+		case "preparation_days":
+			message = "Choose a preparation time from same working day to 14 working days."
 		case "image_file":
 			message = "Choose a JPEG, PNG or WebP image up to 25 MB."
 		case "listing_parcel":
@@ -106,6 +112,10 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 		}
 		if response.status == http.StatusServiceUnavailable {
 			message = "Product saving is temporarily unavailable. Your entered values are retained. Check the saved product list before retrying if the connection was interrupted."
+		}
+		if stockConflict {
+			delete(input, "initial_stock")
+			message = "Stock or listing status changed while you were editing. The current quantity is shown below. Review it before saving again."
 		}
 		target := r.URL.Path
 		if target == "/seller-admin/products" {
@@ -141,7 +151,13 @@ func applySellerProductInput(r *http.Request, form *viewmodels.SellerProductForm
 	form.SearchTags = state.input["search_tags"]
 	form.ErrorField = state.field
 	form.Name, form.CategorySlug, form.CategoryName = state.input["name"], state.input["category_slug"], state.input["category_name"]
-	form.SKU, form.InitialStock, form.DeliveryLabel = state.input["sku"], state.input["initial_stock"], state.input["delivery_label"]
+	form.SKU, form.DeliveryLabel = state.input["sku"], state.input["delivery_label"]
+	if stock, exists := state.input["initial_stock"]; exists {
+		form.InitialStock = stock
+	}
+	if days, exists := state.input["preparation_days"]; exists {
+		form.PreparationDays = days
+	}
 	form.Description, form.Image = state.input["description"], state.input["image_url"]
 }
 

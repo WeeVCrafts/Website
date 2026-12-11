@@ -23,6 +23,7 @@ var (
 	ErrSellerNotFound       = errors.New("seller not found")
 	ErrSellerState          = errors.New("seller state is invalid")
 	ErrCatalogConflict      = errors.New("brand or category name conflicts with its existing slug")
+	ErrDraftStockConflict   = errors.New("draft stock or listing status changed before saving")
 	ErrFinalActiveVariant   = errors.New("cannot archive the final active product variant")
 	ErrVariantReservedStock = errors.New("cannot archive a variant with reserved stock")
 	ErrCouponInvalid        = errors.New("coupon is invalid or unavailable")

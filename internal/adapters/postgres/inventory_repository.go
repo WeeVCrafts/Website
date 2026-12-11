@@ -66,22 +66,48 @@ func (r *CommerceRepository) adjustInventory(ctx context.Context, userID int64, 
 		if err != nil {
 			return err
 		}
-		after := before + adjustment.Delta
-		if after < 0 {
-			return ports.ErrInsufficientStock
-		}
-		if _, err := tx.Exec(transactionContext, `UPDATE inventory_stock SET available_quantity = $1, updated_at = NOW() WHERE variant_id = $2`, after, adjustment.VariantID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(transactionContext, `INSERT INTO inventory_transactions (seller_id, variant_id, actor_id, delta, before_quantity, after_quantity, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)`, sellerID, adjustment.VariantID, userID, adjustment.Delta, before, after, adjustment.Reason); err != nil {
-			return err
-		}
-		metadata, _ := json.Marshal(map[string]any{
-			"variant_id": adjustment.VariantID, "delta": adjustment.Delta,
-			"before_quantity": before, "after_quantity": after,
-			"reserved_quantity": reserved, "reason": adjustment.Reason,
-		})
-		_, err = tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'seller.inventory_adjusted', 'inventory_variant', $2, $3, $4)`, fmt.Sprint(userID), fmt.Sprint(adjustment.VariantID), ports.RequestID(transactionContext), metadata)
-		return err
+		return writeInventoryAdjustment(transactionContext, tx, sellerID, userID, adjustment, before, reserved)
 	})
+}
+
+// The caller holds the product lock shared with catalogue moderation.
+func setSellerDraftStock(ctx context.Context, tx pgx.Tx, userID int64, product domaincommerce.ManagedProduct, change domaincommerce.DraftStockChange) error {
+	if change.VariantID != product.VariantID || (product.Status != "draft" && product.Status != "rejected") {
+		return ports.ErrDraftStockConflict
+	}
+	var before, reserved int
+	if err := tx.QueryRow(ctx, `SELECT available_quantity, reserved_quantity
+		FROM inventory_stock WHERE variant_id=$1 FOR UPDATE`, product.VariantID).Scan(&before, &reserved); err != nil {
+		return err
+	}
+	if before == change.After {
+		return nil
+	}
+	if before != change.Before || reserved != 0 {
+		return ports.ErrDraftStockConflict
+	}
+	adjustment := domaincommerce.InventoryAdjustment{
+		VariantID: product.VariantID, Delta: change.After - before, Reason: "Initial stock set in product draft",
+	}
+	return writeInventoryAdjustment(ctx, tx, product.SellerID, userID, adjustment, before, reserved)
+}
+
+func writeInventoryAdjustment(ctx context.Context, tx pgx.Tx, sellerID, userID int64, adjustment domaincommerce.InventoryAdjustment, before, reserved int) error {
+	after := before + adjustment.Delta
+	if after < 0 {
+		return ports.ErrInsufficientStock
+	}
+	if _, err := tx.Exec(ctx, `UPDATE inventory_stock SET available_quantity = $1, updated_at = NOW() WHERE variant_id = $2`, after, adjustment.VariantID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO inventory_transactions (seller_id, variant_id, actor_id, delta, before_quantity, after_quantity, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)`, sellerID, adjustment.VariantID, userID, adjustment.Delta, before, after, adjustment.Reason); err != nil {
+		return err
+	}
+	metadata, _ := json.Marshal(map[string]any{
+		"variant_id": adjustment.VariantID, "delta": adjustment.Delta,
+		"before_quantity": before, "after_quantity": after,
+		"reserved_quantity": reserved, "reason": adjustment.Reason,
+	})
+	_, err := tx.Exec(ctx, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'seller.inventory_adjusted', 'inventory_variant', $2, $3, $4)`, fmt.Sprint(userID), fmt.Sprint(adjustment.VariantID), ports.RequestID(ctx), metadata)
+	return err
 }

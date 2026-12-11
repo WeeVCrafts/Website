@@ -99,6 +99,14 @@ func (s *CatalogService) UpdateDraft(ctx context.Context, ownerUserID, productID
 	if productID <= 0 || !s.sellerAllowed(ctx, ownerUserID, domaincommerce.SellerPermissionProductWrite) {
 		return domaincommerce.ManagedProduct{}, ports.ErrForbidden
 	}
+	if stock := input.DraftStock; stock != nil {
+		if stock.VariantID <= 0 || stock.Before < 0 || stock.After < 0 || stock.After > 100000 {
+			return domaincommerce.ManagedProduct{}, ErrInvalidProduct
+		}
+		if !s.sellerAllowed(ctx, ownerUserID, domaincommerce.SellerPermissionInventoryWrite) {
+			return domaincommerce.ManagedProduct{}, ports.ErrForbidden
+		}
+	}
 	current, err := s.repository.GetSellerProduct(ctx, ownerUserID, productID)
 	if err != nil {
 		return domaincommerce.ManagedProduct{}, err
@@ -371,6 +379,9 @@ func validSlug(value string) bool {
 }
 
 func normalizeDraft(input domaincommerce.ProductDraftInput) (domaincommerce.ProductDraftInput, error) {
+	if input.PreparationDays != nil && (*input.PreparationDays < 0 || *input.PreparationDays > 14) {
+		return input, ErrInvalidProduct
+	}
 	if input.ShippingParcel != nil && (!input.ShippingParcel.Valid() || input.ShippingParcel.WeightGrams < 100 || input.UseSellerParcelDefault) {
 		return input, ports.ErrShippingInput
 	}

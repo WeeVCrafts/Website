@@ -183,10 +183,14 @@ document.addEventListener("DOMContentLoaded", function () {
       return Number(stage.dataset.mediaProduct || (form && form.dataset.savedProduct) || 0);
     }
 
-    function setProductID(id) {
+    function setProductID(id, stock, variantID) {
       stage.dataset.mediaProduct = String(id);
       if (form) {
         form.dataset.savedProduct = String(id);
+        var stockBefore = form.elements.namedItem("initial_stock_before");
+        if (stockBefore && Number.isInteger(stock)) stockBefore.value = String(stock);
+        var stockVariant = form.elements.namedItem("initial_stock_variant");
+        if (stockVariant && variantID) stockVariant.value = variantID;
         if (!form.action.includes("/edit")) {
           form.action = "/seller-admin/products/" + id + "/edit";
         }
@@ -237,7 +241,7 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!res.ok || !data.data || !data.data.product_id) {
           throw new Error((data.error && data.error.message) || "Save your title and category or click Save product draft first.");
         }
-        setProductID(data.data.product_id);
+        setProductID(data.data.product_id, data.data.stock, data.data.variant_id);
         return data.data.product_id;
       })();
       try {
@@ -310,15 +314,17 @@ document.addEventListener("DOMContentLoaded", function () {
       var wrap = document.createElement("div");
       wrap.className = "sr-media-thumb";
       wrap.dataset.mediaItem = String(record.id);
+      var previewURL = "/media/products/" + encodeURIComponent(record.id) + "/preview";
       if ((record.content_type || "").startsWith("video/")) {
         var vid = document.createElement("video");
-        vid.src = record.public_path;
+        vid.src = previewURL;
+        vid.preload = "metadata";
         vid.muted = true;
         vid.playsInline = true;
         wrap.appendChild(vid);
       } else {
         var im = document.createElement("img");
-        im.src = record.public_path;
+        im.src = previewURL;
         im.alt = "Uploaded product media";
         im.width = 120;
         im.height = 120;

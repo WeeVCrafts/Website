@@ -51,6 +51,9 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE product_variants SET shipping_weight_g=500,shipping_length_cm=15,shipping_width_cm=12,shipping_height_cm=9 WHERE id=$1`, fixture.variantID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, "UPDATE products SET preparation_days=2 WHERE id=$1", fixture.productID); err != nil {
+		t.Fatal(err)
+	}
 	provider := &pricedCheckoutProvider{checkoutProvider: checkoutProvider{expected: parcel, result: true}, rate: 6543}
 	repo := NewCommerceRepository(pool)
 	repo.ConfigureCheckoutDelivery(provider, nil, "live")
@@ -61,7 +64,7 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 		t.Fatalf("pending=%+v calls=%d err=%v", pending, provider.calls, err)
 	}
 	quote, err := repo.QuoteOrderForDelivery(ctx, user, cart, "", address.PostalCode)
-	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7543 || quote.TransitDays != 2 {
+	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7543 || quote.TransitDays != 2 || quote.ReadyToShipBy == "" {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 	if len(quote.Shipments) != 1 || quote.Shipments[0].VariantID != fixture.variantID || quote.Shipments[0].ShippingCents != 6543 || quote.Shipments[0].TransitDays != 2 {
@@ -95,6 +98,10 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM order_delivery_decisions WHERE order_id=$1`, order.ID)
 	})
+	var readyToShipBy string
+	if err := pool.QueryRow(ctx, `SELECT estimate->>'ready_to_ship_by' FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2`, order.ID, seller).Scan(&readyToShipBy); err != nil || readyToShipBy != quote.ReadyToShipBy {
+		t.Fatalf("saved readiness = %q, expected %q: %v", readyToShipBy, quote.ReadyToShipBy, err)
+	}
 }
 
 func TestCheckoutQuotesMatchParcelGrouping(t *testing.T) {
