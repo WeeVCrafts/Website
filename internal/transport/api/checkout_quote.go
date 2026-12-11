@@ -32,11 +32,17 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 	var cart domaincommerce.Cart
 	r = r.WithContext(domaincommerce.WithStoreCredit(r.Context(), r.URL.Query().Get("use_store_credit") == "true"))
 	speed := r.URL.Query().Get("delivery_speed")
+	deliveryBy := r.URL.Query().Get("delivery_by")
+	if !domaincommerce.ValidDeliveryBy(deliveryBy) || (deliveryBy != "" && speed == "faster") {
+		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_DATE_INVALID", "Choose a valid delivery date or clear it to see regular options.")
+		return
+	}
 	if speed != "" && speed != "standard" && speed != "faster" {
 		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_OPTION_INVALID", "Choose an available delivery option.")
 		return
 	}
-	r = r.WithContext(domaincommerce.WithDeliverySelection(r.Context(), speed, ""))
+	ctx := domaincommerce.WithDeliverySelection(r.Context(), speed, "")
+	r = r.WithContext(domaincommerce.WithDeliveryBy(ctx, deliveryBy))
 	var err error
 	if token := r.URL.Query().Get("intent"); token != "" {
 		cart, err = h.cart.GetCheckoutCart(r.Context(), session.UserID, token)
@@ -50,6 +56,8 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 	quote, err := h.orders.Quote(r.Context(), session.UserID, cart.ID, r.URL.Query().Get("coupon_code"), pin)
 	if err != nil {
 		switch {
+		case errors.Is(err, ports.ErrDeliveryDateUnavailable):
+			writeError(w, http.StatusUnprocessableEntity, "DELIVERY_DATE_UNAVAILABLE", "We couldn’t find delivery for all items by that date. Try a later date or see regular options.")
 		case errors.Is(err, ports.ErrCheckoutEligibility):
 			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items in your cart cannot be checked out right now. Review your cart.")
 		case errors.Is(err, ports.ErrDeliveryUnavailable):

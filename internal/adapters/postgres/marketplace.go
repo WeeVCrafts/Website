@@ -225,11 +225,14 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 				RateCents int64                  `json:"rate_cents"`
 				Packages  []ports.CheckoutParcel `json:"packages"`
 				Pickup    string                 `json:"pickup_location"`
+				PackBy    string                 `json:"pack_by"`
+				Requested string                 `json:"requested_delivery_date"`
 			}
 			if json.Unmarshal(raw, &quote) == nil && quote.RateCents > 0 {
 				x.QuotedParcel = quote.Parcel
 				x.QuotedShippingCents = quote.RateCents
 				x.PackingPlan, x.PackingPickup = quote.Packages, quote.Pickup
+				x.PackingTargetDate, x.RequestedDeliveryDate = quote.PackBy, quote.Requested
 			}
 		}
 		v.Sellers = append(v.Sellers, x)

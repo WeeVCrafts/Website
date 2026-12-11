@@ -9,6 +9,7 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 	"google.golang.org/api/option"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -118,6 +119,68 @@ func (p *Provider) SendPushUpdate(ctx context.Context, token, title, linkURL str
 			"url":   linkURL,
 		},
 		Webpush: &messaging.WebpushConfig{Headers: map[string]string{"TTL": "300"}},
+	})
+	if messaging.IsUnregistered(err) {
+		return ports.ErrCredentialsNotFound
+	}
+	if err != nil {
+		return errors.New("push delivery unavailable")
+	}
+	return nil
+}
+
+// SendMobilePush dispatches an FCM notification formatted for native Android and iOS apps.
+func (p *Provider) SendMobilePush(ctx context.Context, token, title, body, linkURL, kind string) error {
+	if p.authEmulatorHost != "" {
+		return errors.New("push delivery unavailable with the auth emulator")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "WeevCrafts"
+	}
+	if len(title) > 120 {
+		title = title[:120]
+	}
+	body = strings.TrimSpace(body)
+	if body == "" {
+		body = "Open WeevCrafts to view your latest update."
+	}
+	if len(body) > 240 {
+		body = body[:240]
+	}
+	if linkURL == "" || linkURL[0] != '/' || strings.HasPrefix(linkURL, "//") || strings.ContainsAny(linkURL, "\\\r\n") {
+		linkURL = "/notifications"
+	}
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		kind = "order"
+	}
+	_, err := p.messaging.Send(ctx, &messaging.Message{
+		Token: token,
+		Notification: &messaging.Notification{
+			Title: title,
+			Body:  body,
+		},
+		Data: map[string]string{
+			"title": title,
+			"body":  body,
+			"url":   linkURL,
+			"kind":  kind,
+		},
+		Android: &messaging.AndroidConfig{
+			Priority: "high",
+			Notification: &messaging.AndroidNotification{
+				ChannelID: "weevcrafts_updates",
+				Sound:     "default",
+			},
+		},
+		APNS: &messaging.APNSConfig{
+			Payload: &messaging.APNSPayload{
+				Aps: &messaging.Aps{
+					Sound: "default",
+				},
+			},
+		},
 	})
 	if messaging.IsUnregistered(err) {
 		return ports.ErrCredentialsNotFound

@@ -9,6 +9,7 @@ import (
 type SellerParcelPage struct {
 	Setup                    ports.SellerParcelSetup
 	Preview                  *ports.SellerParcelPreview
+	BoxFit                   *ports.SellerBoxFit
 	CSRFToken, Notice, Error string
 	Values                   url.Values
 }

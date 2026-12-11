@@ -36,3 +36,10 @@ type SellerParcelPreview struct {
 	Profile SellerParcelProfile
 	Token   string
 }
+
+type SellerBoxFit struct {
+	Box             packaging.Parcel
+	Pickup          string
+	MissingWrap     bool
+	SeparateOrigins bool
+}

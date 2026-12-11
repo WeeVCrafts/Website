@@ -38,7 +38,19 @@ func (h *MarketplaceHandler) uploadPrivateMedia(
 	authorize func() error,
 	persist func(key, name, kind string, size int64) error,
 ) error {
-	writer, ok := h.Storage.(ports.ObjectStorageWriter)
+	return UploadMarketplacePrivateMedia(ctx, h.Storage, header, allowImages, keyPrefix, authorize, persist)
+}
+
+func UploadMarketplacePrivateMedia(
+	ctx context.Context,
+	storage ports.ObjectStorage,
+	header *multipart.FileHeader,
+	allowImages bool,
+	keyPrefix string,
+	authorize func() error,
+	persist func(key, name, kind string, size int64) error,
+) error {
+	writer, ok := storage.(ports.ObjectStorageWriter)
 	if !ok || header == nil || header.Size <= 0 || header.Size > 200<<20 {
 		return ports.ErrInvalidState
 	}
@@ -71,7 +83,7 @@ func (h *MarketplaceHandler) uploadPrivateMedia(
 	}
 	err = persist(key, filepath.Base(header.Filename), kind, header.Size)
 	if err != nil {
-		if cleaner, ok := h.Storage.(ports.ObjectStorageReader); ok {
+		if cleaner, ok := storage.(ports.ObjectStorageReader); ok {
 			_ = cleaner.DeleteObject(ctx, key)
 		}
 	}
@@ -110,7 +122,11 @@ func (h *MarketplaceHandler) servePrivateObject(w http.ResponseWriter, r *http.R
 		marketplaceHTTPError(w, lookupErr)
 		return
 	}
-	reader, ok := h.Storage.(ports.ObjectStorageContentReader)
+	ServeMarketplacePrivateObject(w, r, h.Storage, key, name, kind)
+}
+
+func ServeMarketplacePrivateObject(w http.ResponseWriter, r *http.Request, storage ports.ObjectStorage, key, name, kind string) {
+	reader, ok := storage.(ports.ObjectStorageContentReader)
 	if !ok {
 		http.Error(w, "Media storage unavailable", 503)
 		return

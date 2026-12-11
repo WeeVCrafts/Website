@@ -135,6 +135,8 @@ templ Document(p viewmodels.CustomerPage) {
               var stock = root.querySelector("[data-selected-variant-stock]");
               var badge = root.querySelector("[data-selected-variant-badge]");
               var sku = document.querySelector("[data-selected-variant-sku]");
+              var dimensions = root.querySelector("[data-selected-variant-dimensions]");
+              var weight = root.querySelector("[data-selected-variant-weight]");
               if (price) price.textContent = option.dataset.price || "";
               if (compare) {
                 compare.textContent = option.dataset.compareAt || "";
@@ -149,6 +151,8 @@ templ Document(p viewmodels.CustomerPage) {
               if (stock) stock.textContent = option.dataset.stockMessage || "Currently unavailable";
               if (badge) badge.textContent = available ? "In stock" : "Sold out";
               if (sku) sku.textContent = option.dataset.sku || "";
+              if (dimensions && option.dataset.dimensions) dimensions.textContent = option.dataset.dimensions;
+              if (weight && option.dataset.weight) weight.textContent = option.dataset.weight;
               detailQuantity?.dispatchEvent(new CustomEvent("detail:stock-change", {detail: limit}));
               document.querySelectorAll(".detail-actions button, .mobile-buy-bar button").forEach(function (button) {
                 button.disabled = !available || button.hasAttribute("data-buy-now") && option.dataset.checkoutBlocked === "true";
@@ -436,7 +440,7 @@ templ CheckoutSummaryItems(items []viewmodels.CartItem) {
       <div class="muted" data-checkout-maker-delivery hidden></div>
       <ul>
         for _, item := range group.Items {
-          <li data-checkout-delivery-variant={ fmt.Sprint(item.Product.VariantID) }><img src={ item.Product.ImageURL } alt="" width="48" height="52" loading="lazy"/><div><span>{ item.Product.Name }</span>
+          <li data-checkout-delivery-variant={ fmt.Sprint(item.Product.VariantID) }><img src={ item.Product.ImageURL } alt="" width="48" height="52" loading="lazy"/><div><span data-checkout-item-name>{ item.Product.Name }</span>
             if item.VariantName != "" {
               <small>{ components.CustomerOption(item.VariantName) }</small>
             }
@@ -736,7 +740,7 @@ templ ProductDetail(p viewmodels.CustomerPage) {
           if showVariantChoice(p.Product) {
             <fieldset class="product-variant-select"><label for="detail-variant">Choose an option</label><select id="detail-variant" name="variant_id" data-product-variant-select>
               for _, variant := range p.Product.Variants {
-                <option value={ variant.ID } data-price={ variant.Price } data-compare-at={ variant.CompareAt } data-discount={ variant.Discount } data-sku={ variant.SKU } data-stock-message={ variant.StockMessage } data-stock-limit={ fmt.Sprint(variantQuantityLimit(variant)) } data-checkout-blocked={ fmt.Sprint(variant.CheckoutBlocked) } selected?={ selectedProductVariant(variant, p.Product) }>{ components.CustomerOption(variant.Name) } · { variant.Price }</option>
+                <option value={ variant.ID } data-price={ variant.Price } data-compare-at={ variant.CompareAt } data-discount={ variant.Discount } data-sku={ variant.SKU } data-stock-message={ variant.StockMessage } data-stock-limit={ fmt.Sprint(variantQuantityLimit(variant)) } data-checkout-blocked={ fmt.Sprint(variant.CheckoutBlocked) } data-dimensions={ variantDimensionsText(variant) } data-weight={ variantWeightText(variant) } selected?={ selectedProductVariant(variant, p.Product) }>{ components.CustomerOption(variant.Name) } · { variant.Price }</option>
               }
             </select></fieldset>
           } else if len(p.Product.Variants) == 1 {
@@ -755,15 +759,28 @@ templ ProductDetail(p viewmodels.CustomerPage) {
             </dl>
             <details class="product-detail-disclosure">
               <summary><span>Size and product details</span></summary>
-              {{ dimensions := components.SpecificationValue(p.Product.Description, "Dimensions") }}
+              {{ length, width, height := productSizeDimensions(p.Product) }}
+              {{ weight := productWeightDisplay(p.Product) }}
               {{ care := components.SpecificationValue(p.Product.Description, "Care") }}
-              if dimensions != "" || care != "" {
+              if (length != "" && width != "" && height != "") || weight != "" || care != "" {
                 <dl>
-                  if dimensions != "" {
-                    <div><dt>Dimensions</dt><dd>{ dimensions }</dd></div>
+                  if length != "" && width != "" && height != "" {
+                    <div>
+                      <dt>L × W × H</dt>
+                      <dd data-selected-variant-dimensions>{ length } × { width } × { height } cm</dd>
+                    </div>
+                  }
+                  if weight != "" {
+                    <div>
+                      <dt>Weight</dt>
+                      <dd data-selected-variant-weight>{ weight }</dd>
+                    </div>
                   }
                   if care != "" {
-                    <div><dt>Care</dt><dd>{ care }</dd></div>
+                    <div>
+                      <dt>Care</dt>
+                      <dd>{ care }</dd>
+                    </div>
                   }
                 </dl>
               }
@@ -771,6 +788,12 @@ templ ProductDetail(p viewmodels.CustomerPage) {
                 <p>{ productStoryPreview(story) }</p>
               }
               <a class="text-link" href="#product-tab-description">Read the full description</a>
+              <details class="handmade-preparation-note">
+                <summary>
+                  <span><span class="material-symbols-outlined" aria-hidden="true">info</span> Handmade preparation time</span>
+                </summary>
+                <p>Handmade items need at least 2 working days to prepare before courier transit. Your estimated delivery includes this preparation time.</p>
+              </details>
             </details>
           </section>
           if len(p.Product.Variants) > 0 {
@@ -1326,7 +1349,19 @@ templ Checkout(p viewmodels.CustomerPage) {
             <p><strong>Delivery address</strong><span data-checkout-address-summary>Enter your address in the first step</span><button class="text-button checkout-back" type="button" data-checkout-step="1">Edit address</button></p>
             <p data-checkout-readiness hidden><strong>Ready to ship</strong><span></span></p>
             <p data-checkout-delivery-detail hidden><strong>Delivery estimate</strong><span data-checkout-delivery-summary></span></p>
+            <p data-checkout-box-saving role="status" hidden></p>
             <label data-checkout-delivery-options hidden>Delivery option<select data-checkout-delivery-speed></select></label>
+            if p.LiveDeliveryRates {
+              <details class="checkout-date">
+                <summary>Need it by a date?</summary>
+                <label>Delivery by <input type="date" data-checkout-delivery-by aria-describedby="checkout-date-status"/></label>
+                <div class="commerce-actions">
+                  <button type="button" class="outline-button" data-checkout-saturday>This Saturday</button>
+                  <button type="button" class="text-button" data-checkout-clear-date hidden>See regular options</button>
+                </div>
+                <div id="checkout-date-status" data-checkout-date-status role="status"></div>
+              </details>
+            }
             <p><strong>Payment method</strong><span>Prepaid online payment</span></p>
           </div>
           <div id="checkout-payment-config" data-payment-mode={ p.PaymentMode } data-payment-public-key={ p.PaymentPublicKey } data-contact-email={p.UserEmail} hidden></div>

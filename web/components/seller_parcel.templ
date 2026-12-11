@@ -160,6 +160,7 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 					<label><input type="checkbox" name="same_as_raw" value="yes" checked?={ p.Value("same_as_raw")=="yes" }/>Reuse the unwrapped measurements. This option needs no individual wrapping.</label>
 					@SellerPackingDimensions(p,"wrap","Wrapped product",false)
 					<label>Wrapped weight (g)<input name="wrap_weight" type="number" min="1" max="50000" value={ p.Value("wrap_weight") }/></label>
+					<label>Working days before pickup<input name="preparation_days" type="number" min="1" max="14" value={ p.Value("preparation_days") }/><small>Count Monday to Friday. Leave blank to estimate two working days.</small></label>
 					<label>Allowed rotation<select name="rotation">
 						<option value="fixed" selected?={ p.Value("rotation")=="fixed" }>Fixed orientation</option>
 						<option value="upright" selected?={ p.Value("rotation")=="upright" }>Keep upright. Turning on the base is safe.</option>
@@ -174,6 +175,45 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 			</details>
 		</section>
 	}
+	if len(p.Setup.Options) > 0 && len(p.Setup.PackingPickups) > 0 {
+		<section class="commerce-panel" id="box-fit">
+			<h2>Check what fits in one box</h2>
+			<p>Choose two measured options from the same pickup, or select the same option twice to test two units.</p>
+			<form class="marketplace-form" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath+"#box-fit") }>
+				<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+				<input type="hidden" name="phase" value="check_box_fit"/>
+				<div class="guided-field-grid">
+					@SellerFitOption(p, "first_option", "First product option")
+					@SellerFitOption(p, "second_option", "Second product option")
+				</div>
+				<button type="submit">Find a box</button>
+			</form>
+			if p.BoxFit != nil {
+				<div role="status">
+					if p.BoxFit.MissingWrap {
+						<p>Save wrapped measurements for both options, then check again.</p>
+					} else if p.BoxFit.SeparateOrigins {
+						<p>Both options need the same verified pickup to share a box.</p>
+					} else if p.BoxFit.Box.CartonID == 0 {
+						<p>No available box fits these options together under their saved packing rules.</p>
+					} else {
+						<p><strong>{ p.BoxFit.Box.CartonName }</strong> is the smallest available box that fits both items at { p.BoxFit.Pickup }.</p>
+						<p>{ fmt.Sprintf("%d × %d × %d mm outside · estimated packed weight %d g", p.BoxFit.Box.Outside.L, p.BoxFit.Box.Outside.W, p.BoxFit.Box.Outside.H, p.BoxFit.Box.Weight) }</p>
+						<p>Use the checkout packing plan for the final carton and courier.</p>
+					}
+				</div>
+			}
+		</section>
+	}
+}
+
+templ SellerFitOption(p viewmodels.SellerParcelPage, name, label string) {
+	<label>{ label }<select name={ name } required>
+		<option value="">Choose an option</option>
+		for _, option := range p.Setup.Options {
+			<option value={ fmt.Sprint(option.ID) } selected?={ p.Value(name) == fmt.Sprint(option.ID) }>{ option.Product } · { option.SKU }</option>
+		}
+	</select></label>
 }
 
 templ SellerPackingPickup(p viewmodels.SellerParcelPage) {

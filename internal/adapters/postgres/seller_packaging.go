@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +13,76 @@ import (
 	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
 )
+
+func (r *MarketplaceRepository) PreviewSellerBoxFit(ctx context.Context, actor, first, second int64) (ports.SellerBoxFit, error) {
+	var result ports.SellerBoxFit
+	if first < 1 || second < 1 {
+		return result, ports.ErrShippingInput
+	}
+	seller, err := sellerParcelOwner(ctx, r.pool, actor)
+	if err != nil {
+		return result, err
+	}
+	rows, err := r.pool.Query(ctx, `SELECT v.id, COALESCE(pm.measurements::text,''), COALESCE(origin.pickup_location,'')
+		FROM product_variants v JOIN products p ON p.id=v.product_id `+cartPackingJoins+`
+		WHERE p.seller_id=$1 AND v.id=ANY($2::bigint[]) AND v.status='active' AND p.status<>'archived' ORDER BY v.id`, seller, []int64{first, second})
+	if err != nil {
+		return result, err
+	}
+	var items []packaging.Item
+	var origins []string
+	for rows.Next() {
+		var id int64
+		var raw, origin string
+		if err := rows.Scan(&id, &raw, &origin); err != nil {
+			rows.Close()
+			return result, err
+		}
+		var item packaging.Item
+		if raw == "" {
+			result.MissingWrap = true
+		} else if err := json.Unmarshal([]byte(raw), &item); err != nil {
+			rows.Close()
+			return result, err
+		}
+		item.Variant, item.Quantity = id, 1
+		if first == second {
+			item.Quantity = 2
+		}
+		items = append(items, item)
+		origins = append(origins, origin)
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	if len(items) == 0 || (first != second && len(items) != 2) {
+		return result, ports.ErrNotFound
+	}
+	if result.MissingWrap {
+		return result, nil
+	}
+	result.Pickup = origins[0]
+	if result.Pickup == "" || (len(origins) == 2 && origins[1] != result.Pickup) {
+		result.SeparateOrigins = true
+		return result, nil
+	}
+	cartons, _, err := r.readSellerCartons(ctx, seller)
+	if err != nil {
+		return result, err
+	}
+	cartons = slices.DeleteFunc(cartons, func(carton packaging.Carton) bool { return carton.Pickup != result.Pickup })
+	for _, plan := range packaging.Plans(items, cartons) {
+		if len(plan) != 1 || plan[0].Weight < 100 {
+			continue
+		}
+		box := plan[0]
+		volume := func(p packaging.Parcel) int64 { return int64(p.Outside.L) * int64(p.Outside.W) * int64(p.Outside.H) }
+		if result.Box.CartonID == 0 || volume(box) < volume(result.Box) {
+			result.Box = box
+		}
+	}
+	return result, nil
+}
 
 func (r *MarketplaceRepository) SaveSellerCarton(ctx context.Context, actor int64, carton packaging.Carton) error {
 	carton.Name = strings.TrimSpace(carton.Name)

@@ -49,16 +49,17 @@ type MarketplacePackageItem struct {
 	Quantity    int
 }
 type MarketplaceSellerOrder struct {
-	ReadyToShipBy                string
-	SellerID, Revision           int64
-	Name, Status, DeliveryMethod string
-	SettlementStatus             string
-	QuotedParcel                 Parcel
-	QuotedShippingCents          int64
-	PackingPlan                  []CheckoutParcel
-	PackingPickup                string
-	PackingReviews               map[int]PackingMeasurementReview
-	PackingReviewKey             string
+	ReadyToShipBy                            string
+	SellerID, Revision                       int64
+	Name, Status, DeliveryMethod             string
+	SettlementStatus                         string
+	QuotedParcel                             Parcel
+	QuotedShippingCents                      int64
+	PackingPlan                              []CheckoutParcel
+	PackingPickup                            string
+	PackingTargetDate, RequestedDeliveryDate string
+	PackingReviews                           map[int]PackingMeasurementReview
+	PackingReviewKey                         string
 }
 type MarketplaceRefund struct {
 	ID, SellerID, ItemID, AmountCents, ShippingCents int64

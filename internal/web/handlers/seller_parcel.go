@@ -47,6 +47,12 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 			err = h.Repository.SaveSellerCarton(r.Context(), actor, carton)
 		case "archive_carton":
 			err = h.Repository.ArchiveSellerCarton(r.Context(), actor, int64(num("carton_id")))
+		case "check_box_fit":
+			var fit ports.SellerBoxFit
+			fit, err = h.Repository.PreviewSellerBoxFit(r.Context(), actor, int64(num("first_option")), int64(num("second_option")))
+			if err == nil {
+				p.BoxFit = &fit
+			}
 		case "save_wrap":
 			rotation := p.Value("rotation")
 			if p.Value("verified") != "yes" || (rotation != "fixed" && rotation != "upright" && rotation != "any") {
@@ -57,6 +63,13 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 				Weight: num("raw_weight"), WrappedWeight: num("wrap_weight"), TopLoad: num("top_load"),
 				Separate: p.Value("separate") == "yes", Fragile: p.Value("fragile") == "yes",
 				TurnUpright: rotation == "upright", FullRotation: rotation == "any"}
+			if raw := p.Value("preparation_days"); raw != "" {
+				item.PreparationDays, err = strconv.Atoi(raw)
+				if err != nil || item.PreparationDays < 1 || item.PreparationDays > 14 {
+					err = ports.ErrShippingInput
+					break
+				}
+			}
 			if p.Value("same_as_raw") == "yes" {
 				item.Wrapped, item.WrappedWeight = item.Product, item.Weight
 			}
@@ -77,7 +90,7 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 			err = ports.ErrShippingInput
 		}
 		switch {
-		case err == nil && phase != "preview":
+		case err == nil && phase != "preview" && phase != "check_box_fit":
 			http.Redirect(w, r, sellerParcelURL+"&saved=1", http.StatusSeeOther)
 			return
 		case errors.Is(err, ports.ErrFulfillmentConflict):

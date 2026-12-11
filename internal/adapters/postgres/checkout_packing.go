@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
@@ -26,6 +27,7 @@ type sellerPackingOptions struct {
 	base     deliveryDecision
 	snapshot bool
 	plans    [][]ratedParcel
+	readyAt  time.Time
 }
 
 func checkoutPlanVersion(parcels []ports.CheckoutParcel) int {
@@ -44,16 +46,30 @@ func checkoutPlanFingerprint(decisions []deliveryDecision) string {
 		Days               int
 		ReadyToShipBy      string `json:",omitempty"`
 		Packages           []ports.CheckoutParcel
+		Arrival            string `json:",omitempty"`
+		RequestedDate      string `json:",omitempty"`
 	}
 	groups := make([]group, 0, len(decisions))
 	for _, d := range decisions {
-		groups = append(groups, group{d.seller, d.pickupLocation, d.pickupPostalCode, d.estimate, d.rate.ID, d.rate.RateCents, d.days, d.readyToShipBy, d.packages})
+		groups = append(groups, group{d.seller, d.pickupLocation, d.pickupPostalCode, d.estimate, d.rate.ID, d.rate.RateCents, d.days, d.readyToShipBy, d.packages, d.arrival, d.requestedDate})
 	}
 	raw, _ := json.Marshal(groups)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
 func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine, pin string, profiles map[int64]DeliveryProfile) ([]deliveryDecision, []deliveryDecision, error) {
+	requested := domain.DeliveryBy(ctx)
+	var today, deadline time.Time
+	if requested != "" {
+		ist := time.FixedZone("IST", 5*3600+30*60)
+		now := time.Now().In(ist)
+		today = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, ist)
+		var err error
+		deadline, err = time.ParseInLocation(time.DateOnly, requested, ist)
+		if err != nil || !deadline.After(today) || deadline.After(today.AddDate(0, 0, 60)) {
+			return nil, nil, ports.ErrDeliveryDateUnavailable
+		}
+	}
 	type origin struct {
 		seller      int64
 		pickup, pin string
@@ -95,13 +111,23 @@ func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine
 		if err != nil {
 			return nil, nil, err
 		}
+		var readyAt time.Time
+		if requested != "" {
+			readyAt = estimatedDispatchDate(today, group)
+			if !readyAt.Before(deadline) {
+				return nil, nil, ports.ErrDeliveryDateUnavailable
+			}
+		}
 		all = append(all, sellerPackingOptions{
 			base:     deliveryDecision{seller: key.seller, variant: group[0].variant, method: "shiprocket", pickupLocation: key.pickup, pickupPostalCode: key.pin},
-			snapshot: snapshot, plans: plans,
+			snapshot: snapshot, plans: plans, readyAt: readyAt,
 		})
 	}
 	if err := d.ratePackingOptions(ctx, all, pin); err != nil {
 		return nil, nil, err
+	}
+	if requested != "" {
+		return chooseDeliveryBy(all, deadline)
 	}
 	var standard []deliveryDecision
 	standardDays, fastestDays := 0, 0
@@ -131,6 +157,42 @@ func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine
 	return mergeSellerPacking(standard), mergeSellerPacking(faster), nil
 }
 
+func estimatedDispatchDate(today time.Time, lines []deliveryLine) time.Time {
+	days := 0
+	for _, line := range lines {
+		if line.preparationDays.Valid {
+			days = max(days, int(line.preparationDays.Int64))
+			continue
+		}
+		var item packaging.Item
+		preparation := 2
+		if line.wrapped != "" && json.Unmarshal([]byte(line.wrapped), &item) == nil && item.PreparationDays >= 1 && item.PreparationDays <= 14 {
+			preparation = item.PreparationDays
+		}
+		days = max(days, preparation)
+	}
+	return preparationDate(today, days)
+}
+
+func chooseDeliveryBy(groups []sellerPackingOptions, deadline time.Time) ([]deliveryDecision, []deliveryDecision, error) {
+	var selected []deliveryDecision
+	for _, group := range groups {
+		maxDays := int(deadline.Sub(group.readyAt) / (24 * time.Hour))
+		if maxDays < 1 {
+			return nil, nil, ports.ErrDeliveryDateUnavailable
+		}
+		decision, ok := group.choose(maxDays)
+		if !ok {
+			return nil, nil, ports.ErrDeliveryDateUnavailable
+		}
+		decision.requestedDate = deadline.Format(time.DateOnly)
+		decision.arrival = group.readyAt.AddDate(0, 0, decision.days).Format(time.DateOnly)
+		decision.packBy = group.readyAt.Format(time.DateOnly)
+		selected = append(selected, decision)
+	}
+	return mergeSellerPacking(selected), nil, nil
+}
+
 func mergeSellerPacking(groups []deliveryDecision) []deliveryDecision {
 	var merged []deliveryDecision
 	index := make(map[int64]int)
@@ -145,6 +207,8 @@ func mergeSellerPacking(groups []deliveryDecision) []deliveryDecision {
 		current.packages = append(current.packages, group.packages...)
 		current.estimate, current.rate.ID = ports.Parcel{}, 0
 		current.rate.RateCents += group.rate.RateCents
+		current.arrival = max(current.arrival, group.arrival)
+		current.packBy = min(current.packBy, group.packBy)
 		if current.days == 0 || group.days == 0 {
 			current.days = 0
 		} else {
@@ -152,6 +216,94 @@ func mergeSellerPacking(groups []deliveryDecision) []deliveryDecision {
 		}
 	}
 	return merged
+}
+
+// The display-only comparison must never delay or invalidate a usable cart quote.
+// Compare the selected plan with one separately quoted shipment per unit.
+func (d *checkoutDelivery) compareShipping(ctx context.Context, lines []deliveryLine, decisions []deliveryDecision, profiles map[int64]DeliveryProfile, pin string) {
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+	defer cancel()
+	for i := range decisions {
+		decision := &decisions[i]
+		if len(decision.packages) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(decision.packages, func(parcel ports.CheckoutParcel) bool {
+			return parcel.Pickup != decision.pickupLocation || parcel.PickupPIN != decision.pickupPostalCode
+		}) {
+			continue
+		}
+		var items []deliveryLine
+		quantity := 0
+		for _, line := range lines {
+			if line.seller == decision.seller {
+				quantity += line.quantity
+				items = append(items, line)
+			}
+		}
+		if quantity <= len(decision.packages) {
+			continue
+		}
+		profile := profiles[decision.seller]
+		profile.PostalCode, profile.PickupLocation = decision.pickupPostalCode, decision.pickupLocation
+		var separateCost int64
+		comparable := true
+		for _, item := range items {
+			units := item.quantity
+			item.quantity = 1
+			maxDays := 0
+			if decision.requestedDate != "" {
+				ist := time.FixedZone("IST", 5*3600+30*60)
+				today, _ := time.ParseInLocation(time.DateOnly, time.Now().In(ist).Format(time.DateOnly), ist)
+				by, err := time.ParseInLocation(time.DateOnly, decision.requestedDate, ist)
+				maxDays = int(by.Sub(estimatedDispatchDate(today, []deliveryLine{item})) / (24 * time.Hour))
+				if err != nil || maxDays < 1 {
+					comparable = false
+					continue
+				}
+			} else if domain.DeliverySpeed(ctx) == "faster" {
+				maxDays = decision.days
+			}
+			rate, ok := d.singleItemRate(ctx, item, profile, pin, maxDays)
+			if !ok {
+				comparable = false
+				continue
+			}
+			separateCost += rate * int64(units)
+			if quantity == 2 && decision.includedWith == 0 && rate == decision.rate.RateCents {
+				decision.includedWith = item.variant
+			}
+		}
+		if comparable && separateCost > decision.rate.RateCents {
+			decision.shippingSavings = separateCost - decision.rate.RateCents
+		}
+	}
+}
+
+func (d *checkoutDelivery) singleItemRate(ctx context.Context, line deliveryLine, profile DeliveryProfile, pin string, maxDays int) (int64, bool) {
+	plans, _, err := buildPackingOptions([]deliveryLine{line}, profile, false)
+	if err != nil {
+		return 0, false
+	}
+	var cheapest int64
+	for _, plan := range plans {
+		if ctx.Err() != nil || len(plan) != 1 {
+			return 0, false
+		}
+		entry, err := d.available(ctx, deliveryRoute{profile.PostalCode, pin, plan[0].dimensions}, true)
+		if err != nil {
+			return 0, false
+		}
+		for _, option := range entry.options {
+			if days := transitDays(option); maxDays > 0 && (days == 0 || days > maxDays) {
+				continue
+			}
+			if option.ID > 0 && option.RateCents > 0 && (cheapest == 0 || option.RateCents < cheapest) {
+				cheapest = option.RateCents
+			}
+		}
+	}
+	return cheapest, cheapest > 0
 }
 
 func buildPackingOptions(lines []deliveryLine, profile DeliveryProfile, requireSnapshot bool) ([][]ratedParcel, bool, error) {

@@ -70,6 +70,9 @@ func (r *CommerceRepository) QuoteOrder(ctx context.Context, userID, cartID int6
 func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, cartID int64, coupon, pin string) (domaincommerce.CheckoutQuote, error) {
 	var quote domaincommerce.CheckoutQuote
 	quote.CartID = cartID
+	if domaincommerce.DeliveryBy(ctx) != "" && (pin == "" || !r.LiveDeliveryRates()) {
+		return quote, ports.ErrDeliveryDateUnavailable
+	}
 	err := WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		revision, e := readPlacementPolicy(ctx, tx)
 		if e != nil {
@@ -130,6 +133,9 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 			decisions, err := selectDeliverySpeed(ctx, standard, faster)
 			if err != nil {
 				return err
+			}
+			if r.LiveDeliveryRates() {
+				r.delivery.compareShipping(ctx, lines, decisions, r.deliveryProfiles(lines), pin)
 			}
 			quote.CheckoutDelivery = summarizeCheckoutDelivery(decisions)
 			if r.LiveDeliveryRates() {

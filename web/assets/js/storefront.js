@@ -731,6 +731,9 @@
 
   let quotedShippingPIN = "";
   let checkoutDeliverySpeed = "standard";
+  let reviewedDeliveryBy = "";
+  let checkingDeliveryDate = false;
+  const deliveryByField = () => document.querySelector("[data-checkout-delivery-by]");
   let checkoutDeliveryPlan = "";
 
   let cartDeliveryRequest;
@@ -784,6 +787,7 @@
 
   function resetCheckoutShipping() {
     quotedShippingPIN = "";
+    reviewedDeliveryBy = "";
     checkoutDeliverySpeed = "standard";
     checkoutDeliveryPlan = "";
     updateCheckoutDeliveryOptions([]);
@@ -809,6 +813,23 @@
       const days = shipment.transit_days;
       label.textContent = `Shipping ${checkoutMoney(shipment.shipping_cents)}${shipment.parcel_count > 1 ? ` · ${shipment.parcel_count} parcels` : ''}${days > 0 ? ` · about ${days} ${days === 1 ? 'day' : 'days'} in transit` : ''}`;
     });
+    const saving = document.querySelector("[data-checkout-box-saving]");
+    if (saving) {
+      const messages = shipments.filter(shipment => shipment.included_with_variant_id).map(shipment => {
+        const id = CSS.escape(String(shipment.included_with_variant_id));
+        const item = document.querySelector(`[data-checkout-delivery-variant="${id}"] [data-checkout-item-name]`);
+        return item ? `No extra shipping for the second item when it ships with ${item.textContent}.` : "";
+      }).filter(Boolean);
+      const savings = shipments.reduce((total, shipment) => total + (shipment.shipping_savings_cents || 0), 0);
+      if (savings > 0) messages.unshift(`Save ${checkoutMoney(savings)} on delivery by shipping items together, compared with shipping them individually.`);
+      saving.hidden = messages.length === 0;
+      saving.textContent = messages.join(" ");
+    }
+  }
+
+  function deliveryDateLabel(date) {
+    return new Intl.DateTimeFormat("en-IN", {weekday:"short", day:"numeric", month:"short", timeZone:"UTC"})
+      .format(new Date(`${date}T00:00:00Z`));
   }
 
   function updateCheckoutDelivery(quote) {
@@ -825,9 +846,10 @@
     const detail = document.querySelector("[data-checkout-delivery-detail]");
     const days = quote?.delivery_transit_days;
     const estimated = Number.isInteger(days) && days > 0;
-    const estimate = estimated ? "Estimated transit: " + days + (days === 1 ? " day" : " days") : "";
+    const estimate = quote?.estimated_arrival ? "Estimated arrival by " + deliveryDateLabel(quote.estimated_arrival)
+      : estimated ? "Estimated transit: " + days + (days === 1 ? " day" : " days") : "";
     if (detail) {
-      detail.hidden = !estimated;
+      detail.hidden = !estimate;
       detail.querySelector("[data-checkout-delivery-summary]").textContent = estimate;
     }
     if (feedback) {
@@ -856,13 +878,19 @@
     const pinField = document.querySelector('#checkout-address-form [name="postal_code"]');
     const pin = pinField?.value.trim() || '';
     const useCredit=!!document.querySelector('[name="use_store_credit"]')?.checked;
-    const speed = pin ? checkoutDeliverySpeed : "standard";
-    const response = await fetch("/api/v1/checkout/quote?coupon_code=" + encodeURIComponent(code) + '&use_store_credit='+String(useCredit) + (pin?'&postal_code='+encodeURIComponent(pin):'') + (checkoutIntent?"&intent="+encodeURIComponent(checkoutIntent):"") + "&delivery_speed=" + speed, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
+    const deliveryBy = deliveryByField()?.value || "";
+    const speed = pin && !deliveryBy ? checkoutDeliverySpeed : "standard";
+    const query = new URLSearchParams({coupon_code: code, use_store_credit: String(useCredit), delivery_speed: speed});
+    if (pin) query.set("postal_code", pin);
+    if (deliveryBy) query.set("delivery_by", deliveryBy);
+    if (checkoutIntent) query.set("intent", checkoutIntent);
+    const response = await fetch("/api/v1/checkout/quote?" + query, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
     const body = await response.json().catch(() => null);
     if (pin !== (pinField?.value.trim() || "") ||
         code !== (document.getElementById("checkout-coupon-code")?.value.trim() || "") ||
         useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked ||
-        (pin && speed !== checkoutDeliverySpeed)) {
+        deliveryBy !== (deliveryByField()?.value || "") ||
+        (pin && !deliveryBy && speed !== checkoutDeliverySpeed)) {
       throw new Error("Your checkout details changed. Check the current details and try again.");
     }
     if (!response.ok || !body) {
@@ -882,6 +910,9 @@
     updateCheckoutDelivery(pin ? quote : null);
     checkoutDeliveryPlan = quote.delivery_plan_key || "";
     quote.delivery_speed = speed;
+    quote.delivery_by = deliveryBy;
+    reviewedDeliveryBy = deliveryBy;
+    if (deliveryBy) deliveryByField().removeAttribute("aria-invalid");
     updateCheckoutDeliveryOptions(quote.delivery_options || []);
     quotedShippingPIN = quote.shipping_pending ? "" : pin;
     global.weevcraftsPolicyRevision=quote.policy_revision;
@@ -918,6 +949,25 @@
   }
 
   async function showCheckoutError(error, feedback) {
+    if (["DELIVERY_DATE_INVALID", "DELIVERY_DATE_UNAVAILABLE"].includes(error.code)) {
+      const field = deliveryByField();
+      const status = document.querySelector("[data-checkout-date-status]");
+      if (field && status) {
+        resetCheckoutShipping();
+        updateCheckoutDelivery(null);
+        const checkoutPage = global.Alpine.$data(document.getElementById("page"));
+        if (checkoutPage.checkoutStep === 1) {
+          checkoutPage.checkoutStep = 2;
+          if (feedback) feedback.textContent = "";
+          await global.Alpine.nextTick();
+        }
+        field.closest("details").open = true;
+        field.setAttribute("aria-invalid", "true");
+        status.textContent = error.message;
+        field.focus();
+        return;
+      }
+    }
     if (["PIN_INVALID", "PIN_OUTSIDE_COVERAGE", "PIN_UNSERVICEABLE", "COUPON_INVALID"].includes(error.code)) {
       const couponError = error.code === "COUPON_INVALID";
       const message = document.getElementById(couponError ? "checkout-coupon-error" : "checkout-postal-error");
@@ -990,7 +1040,12 @@
     };
     const summary = document.querySelector("[data-checkout-address-summary]");
     if (summary) summary.textContent = [address.recipient_name, address.line1, address.city, address.state, address.postal_code].filter(Boolean).join(" · ");
-    const fingerprint = JSON.stringify({ address, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked, ...(checkoutDeliverySpeed === "faster" ? {deliverySpeed: "faster"} : {}) });
+    const deliveryBy = deliveryByField()?.value || "";
+    if (checkingDeliveryDate || (deliveryBy && deliveryBy !== reviewedDeliveryBy)) {
+      deliveryByField().focus();
+      return;
+    }
+    const fingerprint = JSON.stringify({ address, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked, ...(checkoutDeliverySpeed === "faster" ? {deliverySpeed: "faster"} : {}), ...(deliveryBy ? {deliveryBy} : {}) });
     let pending = null;
     try { pending = JSON.parse(global.sessionStorage.getItem(CHECKOUT_KEY)); } catch (_) { /* Invalid stored draft. */ }
     const retry = pending && pending.fingerprint === fingerprint && pending.key && pending.quote;
@@ -1016,7 +1071,7 @@
       const key = pending.key;
       const backend = ensureBackend();
       const placeOrder = noPaymentDemo ? backend.checkoutNoPayment : backend.checkout;
-      const delivery = {speed: currentQuote.delivery_speed, key: currentQuote.delivery_plan_key};
+      const delivery = {speed: currentQuote.delivery_speed, key: currentQuote.delivery_plan_key, by: currentQuote.delivery_by || undefined};
       const result = unwrap(await placeOrder.call(backend, address, key, couponCode.trim(), currentQuote.total_cents, pending.cartID, currentQuote.policy_revision, currentQuote.cart_items_key, currentQuote.shipping_cents, delivery)) || {};
       orderNumber = result.order_number || result.orderNumber || "";
       if (!orderNumber) throw new Error("The order was created, but the server did not return its number. Open your orders to check its status.");
@@ -1036,7 +1091,7 @@
         }
       }
     } catch (error) {
-      if (["QUOTE_CHANGED", "COUPON_INVALID", "INSUFFICIENT_STOCK", "ITEMS_UNAVAILABLE", "PARCEL_UNAVAILABLE", "CART_EMPTY", "SHIPPING_QUOTE_UNAVAILABLE", "DELIVERY_UNAVAILABLE"].includes(error.code)) global.sessionStorage.removeItem(CHECKOUT_KEY);
+      if (["QUOTE_CHANGED", "COUPON_INVALID", "INSUFFICIENT_STOCK", "ITEMS_UNAVAILABLE", "PARCEL_UNAVAILABLE", "CART_EMPTY", "SHIPPING_QUOTE_UNAVAILABLE", "DELIVERY_UNAVAILABLE", "DELIVERY_DATE_INVALID", "DELIVERY_DATE_UNAVAILABLE"].includes(error.code)) global.sessionStorage.removeItem(CHECKOUT_KEY);
       if (orderNumber) {
         paymentReceipt(orderNumber, error.message + " Your order is saved; check its current status before trying again.", false);
       } else {
@@ -1054,6 +1109,43 @@
   }
 
   function bindActions() {
+    const dateField = deliveryByField();
+    if (dateField) {
+      const dateStatus = document.querySelector("[data-checkout-date-status]");
+      const clearDate = document.querySelector("[data-checkout-clear-date]");
+      let refreshID = 0;
+      const checkDate = async () => {
+        const id = ++refreshID;
+        checkingDeliveryDate = true;
+        resetCheckoutShipping();
+        updateCheckoutDelivery(null);
+        dateField.removeAttribute("aria-invalid");
+        clearDate.hidden = !dateField.value;
+        dateStatus.textContent = "Checking available delivery…";
+        try {
+          const quote = await previewCheckoutQuote();
+          if (id === refreshID) {
+            dateStatus.textContent = quote.estimated_arrival ? "Lowest-priced delivery for your requested date. Arrival is estimated." : "";
+          }
+        } catch (error) {
+          if (id === refreshID) await showCheckoutError(error, dateStatus);
+        } finally {
+          if (id === refreshID) checkingDeliveryDate = false;
+        }
+      };
+      dateField.addEventListener("change", checkDate);
+      document.querySelector("[data-checkout-saturday]")?.addEventListener("click", () => {
+        const india = new Date(Date.now() + 330 * 60000);
+        india.setUTCDate(india.getUTCDate() + ((6 - india.getUTCDay() + 7) % 7 || 7));
+        dateField.value = india.toISOString().slice(0, 10);
+        checkDate();
+      });
+      clearDate.addEventListener("click", () => {
+        dateField.value = "";
+        dateField.focus();
+        checkDate();
+      });
+    }
     document.querySelector("[data-checkout-delivery-speed]")?.addEventListener("change", async event => {
       checkoutDeliverySpeed = event.target.value;
       checkoutDeliveryPlan = "";

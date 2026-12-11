@@ -404,9 +404,14 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		ExpectedShipping *int64                      `json:"expected_shipping_cents"`
 		DeliverySpeed    string                      `json:"delivery_speed"`
 		DeliveryPlan     string                      `json:"expected_delivery_plan_key"`
+		DeliveryBy       string                      `json:"delivery_by"`
 		Address          domaincommerce.AddressInput `json:"address"`
 	}
 	if !decodeJSON(w, r, &input) {
+		return
+	}
+	if !domaincommerce.ValidDeliveryBy(input.DeliveryBy) || (input.DeliveryBy != "" && input.DeliverySpeed == "faster") {
+		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_DATE_INVALID", "Choose a valid delivery date or clear it to see regular options.")
 		return
 	}
 	if (input.DeliverySpeed != "" && input.DeliverySpeed != "standard" && input.DeliverySpeed != "faster") ||
@@ -415,6 +420,7 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		return
 	}
 	r = r.WithContext(domaincommerce.WithDeliverySelection(r.Context(), input.DeliverySpeed, input.DeliveryPlan))
+	r = r.WithContext(domaincommerce.WithDeliveryBy(r.Context(), input.DeliveryBy))
 	if headerKey := strings.TrimSpace(r.Header.Get("Idempotency-Key")); headerKey != "" {
 		input.IdempotencyKey = headerKey
 	}
@@ -466,6 +472,10 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		order, err = h.orders.CreateWithCoupon(r.Context(), session.UserID, input.CartID, input.IdempotencyKey, input.Address, input.CouponCode)
 	}
 	if err != nil {
+		if errors.Is(err, ports.ErrDeliveryDateUnavailable) {
+			writeError(w, http.StatusConflict, "DELIVERY_DATE_UNAVAILABLE", "Delivery by that date is no longer available. Try a later date or see regular options.")
+			return
+		}
 		if errors.Is(err, ports.ErrQuoteChanged) {
 			writeError(w, http.StatusConflict, "QUOTE_CHANGED", "Your checkout quote changed. Refresh the quote and confirm the current total.")
 			return
@@ -783,19 +793,35 @@ func (h *Handler) CurrentSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"data": authenticated})
 }
 
+func bearerToken(r *http.Request) string {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	return ""
+}
+
 func (h *Handler) session(r *http.Request) (ports.SessionRecord, bool) {
 	if h.sessions == nil {
 		return ports.SessionRecord{}, false
 	}
-	cookie, err := r.Cookie("wecratfs_session")
-	if err != nil {
-		return ports.SessionRecord{}, false
+	if cookie, err := r.Cookie("wecratfs_session"); err == nil && cookie.Value != "" {
+		record, err := h.sessions.Get(r.Context(), cookie.Value)
+		return record, err == nil
 	}
-	record, err := h.sessions.Get(r.Context(), cookie.Value)
-	return record, err == nil
+	if token := bearerToken(r); token != "" {
+		record, err := h.sessions.Get(r.Context(), token)
+		return record, err == nil
+	}
+	return ports.SessionRecord{}, false
 }
 
 func (h *Handler) validCSRF(r *http.Request, session ports.SessionRecord) bool {
+	if _, err := r.Cookie("wecratfs_session"); err != nil {
+		if token := bearerToken(r); token != "" && session.ID != "" && subtle.ConstantTimeCompare([]byte(session.ID), []byte(token)) == 1 {
+			return true
+		}
+	}
 	return session.CSRFToken != "" && subtle.ConstantTimeCompare([]byte(session.CSRFToken), []byte(r.Header.Get("X-CSRF-Token"))) == 1
 }
 
@@ -822,11 +848,16 @@ func (h *Handler) mergeGuestCart(ctx context.Context, w http.ResponseWriter, r *
 	if h.cart == nil {
 		return
 	}
-	cookie, err := r.Cookie("wecratfs_guest_cart")
-	if err != nil || cookie.Value == "" {
+	rawGuestToken := ""
+	if cookie, err := r.Cookie("wecratfs_guest_cart"); err == nil && cookie.Value != "" {
+		rawGuestToken = cookie.Value
+	} else if headerToken := strings.TrimSpace(r.Header.Get("X-Weevcrafts-Guest-Cart")); headerToken != "" {
+		rawGuestToken = headerToken
+	}
+	if rawGuestToken == "" {
 		return
 	}
-	digest := sha256.Sum256([]byte(cookie.Value))
+	digest := sha256.Sum256([]byte(rawGuestToken))
 	if err := h.cart.MergeGuest(ctx, userID, hex.EncodeToString(digest[:])); err != nil {
 		return
 	}

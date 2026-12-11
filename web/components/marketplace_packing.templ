@@ -10,6 +10,9 @@ import (
 templ MarketplaceCheckoutPacking(p viewmodels.MarketplacePage, seller ports.MarketplaceSellerOrder) {
 	<section>
 		<h4>Parcels for this order</h4>
+		if seller.PackingTargetDate != "" {
+			<p><strong>Aim to have parcels ready by <time datetime={ seller.PackingTargetDate }>{ seller.PackingTargetDate }</time>.</strong> The customer requested delivery by <time datetime={ seller.RequestedDeliveryDate }>{ seller.RequestedDeliveryDate }</time>.</p>
+		}
 		if p.PackingReviewProblem != "" {
 			<p role="alert">{ p.PackingReviewProblem }</p>
 		}

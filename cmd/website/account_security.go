@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+func requestSessionToken(r *http.Request) string {
+	if cookie, err := r.Cookie("wecratfs_session"); err == nil && cookie.Value != "" {
+		return cookie.Value
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	return ""
+}
+
 // Every protected transport, including legacy routes and local APIs, shares
 // this guard. Page navigation is never the authorization boundary.
 func accountSecurity(next http.Handler, sessions *applicationauth.SessionService) http.Handler {
@@ -15,9 +26,9 @@ func accountSecurity(next http.Handler, sessions *applicationauth.SessionService
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		if cookie, err := r.Cookie("wecratfs_session"); err == nil {
+		if token := requestSessionToken(r); token != "" && sessions != nil {
 			w.Header().Set("Cache-Control", "private, no-store")
-			session, err := sessions.Get(r.Context(), cookie.Value)
+			session, err := sessions.Get(r.Context(), token)
 			if err == nil {
 				roles := make([]domainidentity.Role, 0, len(session.RoleSlugs))
 				for _, role := range session.RoleSlugs {
@@ -35,7 +46,7 @@ func accountSecurity(next http.Handler, sessions *applicationauth.SessionService
 				}
 			}
 		}
-		if protectedIdentityPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/api/v1/auth/") {
+		if protectedIdentityPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, "/api/v1/auth/") || strings.HasPrefix(r.URL.Path, "/api/v1/mobile/auth/") {
 			w.Header().Set("Cache-Control", "private, no-store")
 		}
 		next.ServeHTTP(w, r)
@@ -43,11 +54,11 @@ func accountSecurity(next http.Handler, sessions *applicationauth.SessionService
 }
 
 func protectedIdentityPath(path string) bool {
-	if path == "/logout" || path == "/api/v1/auth/logout" {
+	if path == "/logout" || path == "/api/v1/auth/logout" || path == "/api/v1/mobile/auth/logout" {
 		return false
 	}
 	if strings.HasPrefix(path, "/api/") {
-		for _, public := range []string{"/api/v1/products", "/api/v1/search", "/api/v1/auth"} {
+		for _, public := range []string{"/api/v1/products", "/api/v1/search", "/api/v1/auth", "/api/v1/mobile/public", "/api/v1/mobile/auth", "/api/v1/mobile/cart"} {
 			if path == public || strings.HasPrefix(path, public+"/") {
 				return false
 			}

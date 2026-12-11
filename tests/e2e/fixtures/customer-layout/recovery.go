@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +24,22 @@ const confirmationOrder = "QA-PAYMENT"
 
 func registerRecoveryRoutes(mux *http.ServeMux) {
 	registerFulfillmentUpdateRoutes(mux)
+	mux.HandleFunc("GET /qa/seller-box-fit", func(w http.ResponseWriter, r *http.Request) {
+		options := []ports.SellerParcelOption{
+			{ID: 101, Product: "Ceramic mug", SKU: "MUG-B"},
+			{ID: 102, Product: "Coaster set", SKU: "COASTER"},
+		}
+		fitPage := viewmodels.SellerParcelPage{CSRFToken: "fixture", Setup: ports.SellerParcelSetup{Options: options, PackingPickups: []string{"Verified studio"}}}
+		if r.URL.Query().Has("result") {
+			fitPage.Values = url.Values{"first_option": {"101"}, "second_option": {"102"}}
+			fitPage.BoxFit = &ports.SellerBoxFit{Pickup: "Verified studio", Box: packaging.Parcel{CartonID: 1, CartonName: "Small carton", Outside: packaging.Size{L: 220, W: 180, H: 140}, Weight: 850}}
+		}
+		page := viewmodels.SellerAdminPage{Active: "fulfillment", Title: "Seller parcel profiles", DisplayName: "Fixture seller", SellerName: "Fixture maker"}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := selleradmin.Document(page).Render(templ.WithChildren(r.Context(), components.SellerParcelWorkspace(fitPage)), w); err != nil {
+			log.Print(err)
+		}
+	})
 	mux.HandleFunc("GET /qa/seller-packing", func(w http.ResponseWriter, r *http.Request) {
 		stage := viewmodels.MarketplacePage{ActionPath: "/seller-admin/fulfillment/action", CSRFToken: "fixture", Key: "fixture-packing-review", ShippingConfigured: true, BookingsEnabled: true}
 		stage.Number = "QA-PACKING"

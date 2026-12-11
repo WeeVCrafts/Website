@@ -17,7 +17,7 @@ func TestApprovedInformationDoesNotOpenCheckout(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { calls++; w.WriteHeader(204) })
 	cfg := config.Config{Environment: "production", PublicContentApproved: true}
 	for _, method := range []string{"GET", "POST"} {
-		for _, path := range []string{"/checkout", "/api/v1/checkout", "/api/v1/checkout/intents", "/api/v1/checkout/no-payment"} {
+		for _, path := range []string{"/checkout", "/api/v1/checkout", "/api/v1/checkout/quote", "/api/v1/checkout/intents", "/api/v1/checkout/no-payment", "/api/v1/mobile/checkout/quote", "/api/v1/mobile/checkout/intents", "/api/v1/mobile/checkout/place"} {
 			w := httptest.NewRecorder()
 			releaseAccess(next, cfg).ServeHTTP(w, httptest.NewRequest(method, path, nil))
 			if w.Code != 503 || w.Header().Get("Cache-Control") != "private, no-store" || !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
@@ -31,7 +31,7 @@ func TestApprovedInformationDoesNotOpenCheckout(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("disabled checkout reached a mutating handler")
 	}
-	for _, path := range []string{"/privacy", "/contact", "/orders/EXISTING", "/api/v1/orders/EXISTING/payment", "/login", "/reset-password", "/webhooks/razorpay"} {
+	for _, path := range []string{"/privacy", "/contact", "/orders/EXISTING", "/api/v1/orders/EXISTING/payment", "/api/v1/mobile/checkout/payment/verify", "/login", "/reset-password", "/webhooks/razorpay"} {
 		w := httptest.NewRecorder()
 		releaseAccess(next, cfg).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		if w.Code != 204 {
@@ -92,9 +92,11 @@ func TestExplicitCheckoutEnableRemainsSubjectToPublication(t *testing.T) {
 		}
 	}
 	cfg.PublicContentApproved = false
-	w := httptest.NewRecorder()
-	releaseAccess(next, cfg).ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/checkout", nil))
-	if w.Code != 503 || !strings.Contains(w.Body.String(), "PUBLICATION_PENDING") {
-		t.Fatal("checkout bypassed publication")
+	for _, path := range []string{"/api/v1/checkout", "/api/v1/checkout/quote", "/api/v1/mobile/checkout/quote", "/api/v1/mobile/checkout/place"} {
+		w := httptest.NewRecorder()
+		releaseAccess(next, cfg).ServeHTTP(w, httptest.NewRequest("POST", path, nil))
+		if w.Code != 503 || !strings.Contains(w.Body.String(), "PUBLICATION_PENDING") {
+			t.Fatalf("%s bypassed publication", path)
+		}
 	}
 }

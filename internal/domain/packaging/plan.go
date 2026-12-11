@@ -25,13 +25,14 @@ type Item struct {
 	Quantity                                     int
 	Product, Wrapped                             Size
 	Weight, WrappedWeight, TopLoad               int
+	PreparationDays                              int `json:",omitempty"`
 	Separate, Fragile, FullRotation, TurnUpright bool
 }
 
 func (i Item) Valid() bool {
 	return i.Variant > 0 && i.Product.Valid() && i.Wrapped.Valid() && i.Product.fits(i.Wrapped) &&
 		i.Weight > 0 && i.WrappedWeight >= i.Weight && i.WrappedWeight <= 50000 &&
-		i.TopLoad >= 0 && i.TopLoad <= 50000
+		i.TopLoad >= 0 && i.TopLoad <= 50000 && i.PreparationDays >= 0 && i.PreparationDays <= 14
 }
 
 type Carton struct {

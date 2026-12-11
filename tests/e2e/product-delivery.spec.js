@@ -212,3 +212,77 @@ test('seller reviews both parcels and reaches the confirmation by keyboard', asy
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
   }
 });
+
+test('checkout reviews a delivery date and explains a verified zero-cost second item', async ({ page, context }) => {
+  let unavailable = true;
+  let placement;
+  await context.addCookies([{ name: 'layout_quantity', value: '2', domain: '127.0.0.1', path: '/' }]);
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/checkout') && route.request().method() === 'POST') {
+      placement = route.request().postDataJSON();
+      return route.fulfill({ json: { data: { status: 'paid', order_number: 'QA-PAYMENT' } } });
+    }
+    if (!url.pathname.endsWith('/checkout/quote')) return route.fulfill({ json: { data: [] } });
+    const by = url.searchParams.get('delivery_by');
+    if (by && unavailable) return route.fulfill({ status: 422, json: { error: { code: 'DELIVERY_DATE_UNAVAILABLE', message: 'Try a later date or see regular options.' } } });
+    return route.fulfill({ json: { data: {
+      subtotal_cents: 120000, shipping_cents: by ? 8900 : 6900, discount_cents: 0,
+      total_cents: by ? 128900 : 126900, cash_due_cents: by ? 128900 : 126900,
+      item_count: 2, policy_revision: 1, delivery_state: 'confirmed', delivery_transit_days: 3,
+      delivery_plan_key: (by ? 'd' : 's').repeat(64), estimated_arrival: by,
+      delivery_shipments: [{ variant_id: 101, shipping_cents: by ? 8900 : 6900, parcel_count: 1, included_with_variant_id: by ? 0 : 101, shipping_savings_cents: by ? 2900 : 6900 }],
+    } } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/checkout?fixture_delivery=live&fixture_address=available');
+  for (const [name, value] of Object.entries({ recipient_name: 'Fixture buyer', phone: '9876543210', line1: '11 Fixture Street', city: 'Hyderabad', state: 'Telangana' })) {
+    await page.locator(`#checkout-address-form [name="${name}"]`).fill(value);
+  }
+  await page.getByRole('button', { name: 'Continue to review' }).press('Enter');
+  const saving = page.locator('[data-checkout-box-saving]');
+  await expect(saving).toContainText('Save ₹69 on delivery');
+  await expect(saving).toContainText('No extra shipping for the second item');
+  await page.getByText('Need it by a date?', { exact: true }).press('Enter');
+  const saturday = page.getByRole('button', { name: 'This Saturday', exact: true });
+  const date = page.getByLabel('Delivery by');
+  await saturday.press('Enter');
+  await expect(page.locator('#checkout-date-status')).toHaveText(/Try a later date/);
+  await expect(date).toBeFocused();
+  await expect(saving).toBeHidden();
+  await page.locator('[data-backend-action="checkout"]').press('Enter');
+  expect(placement).toBeUndefined();
+  await page.getByRole('button', { name: 'See regular options' }).press('Enter');
+  await expect(saving).toBeVisible();
+  unavailable = false;
+  await saturday.press('Enter');
+  await expect(page.locator('[data-checkout-delivery-summary]')).toHaveText(/Estimated arrival by Sat/);
+  await expect(saving).toHaveText(/Save ₹29 on delivery/);
+  await expect(saving).not.toContainText('No extra shipping');
+  await expect(page.locator('[data-checkout-pay-label]')).toHaveText('Pay ₹1289');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+  const selectedDate = await date.inputValue();
+  await page.locator('[data-backend-action="checkout"]').press('Enter');
+  await expect.poll(() => placement?.delivery_by).toBe(selectedDate);
+  expect(placement.expected_delivery_plan_key).toBe('d'.repeat(64));
+  expect(placement.expected_shipping_cents).toBe(8900);
+});
+
+test('seller checks two product options and reads the carton result on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route('**/seller-admin/setup?kind=parcel', async route => {
+    const form = new URLSearchParams(route.request().postData());
+    expect(form.get('phase')).toBe('check_box_fit');
+    expect([form.get('first_option'), form.get('second_option')]).toEqual(['101', '102']);
+    await route.fulfill({ status: 303, headers: { Location: '/qa/seller-box-fit?result#box-fit' } });
+  });
+  await page.goto('/qa/seller-box-fit');
+  const fit = page.locator('#box-fit');
+  await fit.getByLabel('First product option').selectOption('101');
+  await fit.getByLabel('Second product option').selectOption('102');
+  await fit.getByRole('button', { name: 'Find a box' }).press('Enter');
+  await expect(fit.getByRole('status')).toContainText('Small carton');
+  await expect(fit.getByRole('status')).toContainText('220 × 180 × 140 mm outside');
+  await expect(fit.getByLabel('Second product option')).toHaveValue('102');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2)).toBe(true);
+});

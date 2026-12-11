@@ -1058,6 +1058,10 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 	if domaincommerce.DeliverySpeed(ctx) == "faster" {
 		requestHash += ":faster"
 	}
+	deliveryBy := domaincommerce.DeliveryBy(ctx)
+	if deliveryBy != "" {
+		requestHash += ":by:" + deliveryBy
+	}
 	var deliveryLines []deliveryLine
 	var deliveryDecisions []deliveryDecision
 	var deliveryErr error
@@ -1201,6 +1205,9 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		if !revision.Config.Settings.Policy.Serves(address.PostalCode) {
 			return fmt.Errorf("%w: %w", ports.ErrInvalidState, ports.ErrDeliveryUnavailable)
 		}
+		if deliveryBy != "" && !r.LiveDeliveryRates() {
+			return ports.ErrDeliveryDateUnavailable
+		}
 		if r.delivery != nil {
 			if deliveryErr != nil {
 				return deliveryErr
@@ -1229,7 +1236,7 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 				return ports.ErrQuoteChanged
 			}
 			plan := domaincommerce.ExpectedDeliveryPlan(transactionContext)
-			if (plan != "" || domaincommerce.DeliverySpeed(transactionContext) == "faster") && plan != checkoutPlanFingerprint(deliveryDecisions) {
+			if (plan != "" || deliveryBy != "" || domaincommerce.DeliverySpeed(transactionContext) == "faster") && plan != checkoutPlanFingerprint(deliveryDecisions) {
 				return ports.ErrQuoteChanged
 			}
 		}

@@ -1023,6 +1023,11 @@ func MarketplaceInvoicePDF(d ports.InvoiceDocument) ([]byte, error) {
 	return b.Bytes(), err
 }
 
+// MarketplacePackingSlipPDF renders a PDF packing slip for seller and admin shipments.
+func MarketplacePackingSlipPDF(number string, p ports.MarketplacePackage) ([]byte, error) {
+	return marketplacePackingSlipPDF(number, p)
+}
+
 func marketplacePackingSlipPDF(number string, p ports.MarketplacePackage) ([]byte, error) {
 	regular, err := assets.FS.ReadFile("fonts/dm-sans-400.ttf")
 	if err != nil {

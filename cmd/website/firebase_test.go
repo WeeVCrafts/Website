@@ -83,3 +83,37 @@ func TestPushEnforcesCustomerRoleAndCSRF(t *testing.T) {
 		})
 	}
 }
+
+func TestMobilePushAuthSupportsBearerAcrossSingleRolesAndRejectsAmbiguousOrMissingCSRF(t *testing.T) {
+	for _, role := range []string{"customer", "seller", "admin", "shipping_support", "super_admin"} {
+		store := pushSessionFixture{ports.SessionRecord{ID: "bearer-fixture", UserID: 10, RoleSlugs: []string{role}, CSRFToken: "csrf", ExpiresAt: time.Now().Add(time.Hour)}}
+		p := &mobilePush{sessions: applicationauth.NewSessionService(store)}
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/push", strings.NewReader(`{"token":"valid-length-mobile-token-123456","platform":"android"}`))
+		r.Header.Set("Authorization", "Bearer bearer-fixture")
+		w := httptest.NewRecorder()
+		p.Handle(w, r)
+		if w.Code != 503 {
+			t.Fatalf("role %s bearer request expected 503 (past auth guard before nil pool), got %d (%s)", role, w.Code, w.Body.String())
+		}
+	}
+
+	ambiguous := pushSessionFixture{ports.SessionRecord{ID: "ambig", UserID: 11, RoleSlugs: []string{"customer", "seller"}, CSRFToken: "csrf", ExpiresAt: time.Now().Add(time.Hour)}}
+	pAmbig := &mobilePush{sessions: applicationauth.NewSessionService(ambiguous)}
+	rAmbig := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/push", strings.NewReader(`{"token":"valid-length-mobile-token-123456","platform":"android"}`))
+	rAmbig.Header.Set("Authorization", "Bearer ambig")
+	wAmbig := httptest.NewRecorder()
+	pAmbig.Handle(wAmbig, rAmbig)
+	if wAmbig.Code != 403 {
+		t.Fatalf("ambiguous role should be rejected with 403, got %d", wAmbig.Code)
+	}
+
+	cookieStore := pushSessionFixture{ports.SessionRecord{ID: "cookie-fixture", UserID: 12, RoleSlugs: []string{"seller"}, CSRFToken: "csrf", ExpiresAt: time.Now().Add(time.Hour)}}
+	pCookie := &mobilePush{sessions: applicationauth.NewSessionService(cookieStore)}
+	rCookie := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/push", strings.NewReader(`{"token":"valid-length-mobile-token-123456","platform":"ios"}`))
+	rCookie.AddCookie(&http.Cookie{Name: "wecratfs_session", Value: "cookie-fixture"})
+	wCookie := httptest.NewRecorder()
+	pCookie.Handle(wCookie, rCookie)
+	if wCookie.Code != 403 {
+		t.Fatalf("cookie auth without CSRF header must still return 403, got %d", wCookie.Code)
+	}
+}

@@ -42,6 +42,119 @@ func sampleCarton(units int) packaging.Carton {
 		Tare: 50, MaxGross: 2000}
 }
 
+func TestCheckoutIncludesSecondItemOnlyAtZeroExtraFreight(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		combinedRate int64
+		want         int64
+	}{
+		{"same quote as one item", 6000, 41},
+		{"combined but costs more", 7000, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &CommerceRepository{}
+			p.ConfigureCheckoutDelivery(packingRates(func(_ string, box ports.Parcel) []ports.CourierOption {
+				rate := int64(6000)
+				if box.WeightGrams > 200 {
+					rate = tc.combinedRate
+				}
+				return []ports.CourierOption{{ID: 1, RateCents: rate, EstimatedDays: "4"}}
+			}), nil, "live")
+			profiles := map[int64]DeliveryProfile{1: {PostalCode: "110030", PickupLocation: "Studio"}}
+			cartons, _ := json.Marshal([]packaging.Carton{sampleCarton(1), sampleCarton(2)})
+			var lines []deliveryLine
+			for _, variant := range []int64{41, 42} {
+				wrap, _ := json.Marshal(samplePackingItem(variant, false))
+				lines = append(lines, deliveryLine{seller: 1, variant: variant, quantity: 1, wrapped: string(wrap), cartons: string(cartons)})
+			}
+			decisions, _, err := p.delivery.checkOptions(t.Context(), lines, "411001", profiles)
+			if err != nil || len(decisions) != 1 || len(decisions[0].packages) != 1 || decisions[0].rate.RateCents != tc.combinedRate {
+				t.Fatalf("checkout=%+v err=%v", decisions, err)
+			}
+			key := checkoutPlanFingerprint(decisions)
+			p.delivery.compareShipping(t.Context(), lines, decisions, profiles, "411001")
+			if decisions[0].includedWith != tc.want || decisions[0].shippingSavings != 12000-tc.combinedRate || checkoutPlanFingerprint(decisions) != key {
+				t.Fatalf("comparison changed the quote or eligibility: %+v", decisions[0])
+			}
+		})
+	}
+}
+
+func TestCheckoutDateChoosesLowestRateWithinDeadline(t *testing.T) {
+	friday := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	item := samplePackingItem(41, false)
+	item.PreparationDays = 1
+	wrapped, _ := json.Marshal(item)
+	dispatch := estimatedDispatchDate(friday, []deliveryLine{{wrapped: string(wrapped)}})
+	if dispatch.Format(time.DateOnly) != "2026-12-14" {
+		t.Fatalf("expected next working day, got %v", dispatch)
+	}
+	group := sellerPackingOptions{readyAt: dispatch, plans: [][]ratedParcel{{{options: []ports.CourierOption{
+		{ID: 1, RateCents: 5000, EstimatedDays: "6"},
+		{ID: 2, RateCents: 6500, EstimatedDays: "3"},
+		{ID: 3, RateCents: 8500, EstimatedDays: "1"},
+		{ID: 4, RateCents: 4000},
+	}}}}}
+	deadline := dispatch.AddDate(0, 0, 4)
+	choices, _, err := chooseDeliveryBy([]sellerPackingOptions{group}, deadline)
+	if err != nil || len(choices) != 1 || choices[0].rate.ID != 2 || choices[0].arrival != "2026-12-17" || choices[0].requestedDate != "2026-12-18" {
+		t.Fatalf("choices=%+v err=%v", choices, err)
+	}
+	group.readyAt = deadline
+	if _, _, err := chooseDeliveryBy([]sellerPackingOptions{group}, deadline); !errors.Is(err, ports.ErrDeliveryDateUnavailable) {
+		t.Fatalf("impossible deadline: %v", err)
+	}
+}
+
+func TestCheckoutDeliveryDateAndSellerBoxFit(t *testing.T) {
+	x := newMarketplaceFixture(t)
+	ctx := t.Context()
+	if err := x.repo.SaveSellerCarton(ctx, x.f.ownerID, sampleCarton(2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.repo.SaveVariantPackaging(ctx, x.f.ownerID, samplePackingItem(x.f.variantID, false)); err != nil {
+		t.Fatal(err)
+	}
+	fit, err := x.repo.PreviewSellerBoxFit(ctx, x.f.ownerID, x.f.variantID, x.f.variantID)
+	if err != nil || fit.Box.Weight != 250 || fit.Box.Outside.L != 210 {
+		t.Fatalf("fit=%+v err=%v", fit, err)
+	}
+	if _, err := x.repo.PreviewSellerBoxFit(ctx, x.f.ownerID, x.f.variantID, 9223372036854775807); !errors.Is(err, ports.ErrNotFound) {
+		t.Fatalf("unauthorized variant fit: %v", err)
+	}
+	if _, err := x.pool.Exec(ctx, `UPDATE cart_items SET quantity=2 WHERE cart_id=$1`, x.f.cartIDs[1]); err != nil {
+		t.Fatal(err)
+	}
+	x.commerce.ConfigureCheckoutDelivery(packingRates(func(_ string, _ ports.Parcel) []ports.CourierOption {
+		return []ports.CourierOption{{ID: 4, RateCents: 6500, EstimatedDays: "3"}}
+	}), nil, "live")
+	user, cart := x.f.userIDs[1], x.f.cartIDs[1]
+	address := domain.AddressInput{RecipientName: "Parcel fixture", Phone: "9000000000", Line1: "Test lane", City: "Pune", State: "MH", PostalCode: "411001", CountryCode: "IN"}
+	by := time.Now().AddDate(0, 0, 14).Format(time.DateOnly)
+	request := domain.WithDeliveryBy(ctx, by)
+	quote, err := x.commerce.QuoteOrderForDelivery(request, user, cart, "", address.PostalCode)
+	if err != nil || quote.EstimatedArrival == "" || quote.EstimatedArrival > by || quote.ShippingCents != 6500 || len(quote.Shipments) != 1 || quote.Shipments[0].IncludedWithVariant != x.f.variantID || quote.Shipments[0].ShippingSavingsCents != 6500 {
+		t.Fatalf("quote=%+v err=%v", quote, err)
+	}
+	if _, err := x.commerce.CreateQuotedOrder(request, user, cart, "missing-date-plan", address, "", quote.TotalCents); !errors.Is(err, ports.ErrQuoteChanged) {
+		t.Fatalf("missing date quote key: %v", err)
+	}
+	changedDate := domain.WithDeliveryBy(ctx, time.Now().AddDate(0, 0, 15).Format(time.DateOnly))
+	changedDate = domain.WithDeliverySelection(changedDate, "standard", quote.PlanKey)
+	if _, err := x.commerce.CreateQuotedOrder(changedDate, user, cart, "different-quoted-date", address, "", quote.TotalCents); !errors.Is(err, ports.ErrQuoteChanged) {
+		t.Fatalf("another date reused the reviewed plan: %v", err)
+	}
+	approved := domain.WithDeliverySelection(request, "standard", quote.PlanKey)
+	order, err := x.commerce.CreateQuotedOrder(approved, user, cart, "matching-date-plan", address, "", quote.TotalCents)
+	if err != nil || order.ShippingCents != quote.ShippingCents {
+		t.Fatalf("order=%+v err=%v", order, err)
+	}
+	var requested, packBy string
+	if err := x.pool.QueryRow(ctx, `SELECT estimate->>'requested_delivery_date', estimate->>'pack_by' FROM order_delivery_decisions WHERE order_id=$1`, order.ID).Scan(&requested, &packBy); err != nil || requested != by || packBy == "" {
+		t.Fatalf("requested=%q packBy=%q err=%v", requested, packBy, err)
+	}
+}
+
 func TestWholePlanRatesAndFasterDelivery(t *testing.T) {
 	provider := packingRates(func(pin string, p ports.Parcel) []ports.CourierOption {
 		rate := map[int]int64{11: 5000, 21: 6500, 31: 17000}[p.LengthCM]
@@ -72,6 +185,10 @@ func TestWholePlanRatesAndFasterDelivery(t *testing.T) {
 	}
 	if checkoutPlanFingerprint(standard) == checkoutPlanFingerprint(faster) {
 		t.Fatal("different couriers produced the same quote fingerprint")
+	}
+	repo.delivery.compareShipping(t.Context(), lines, standard, repo.deliveryProfiles(lines), "411001")
+	if standard[0].shippingSavings != 7000 || standard[1].shippingSavings != 0 {
+		t.Fatalf("incorrect savings for split packages or separate sellers: %+v", standard)
 	}
 }
 

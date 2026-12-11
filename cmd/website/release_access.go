@@ -76,13 +76,17 @@ func releaseAccess(next http.Handler, cfg config.Config) http.Handler {
 // Existing order payment/recovery and signed callbacks do not create a new
 // marketplace checkout and must remain reachable while this release gate is off.
 func isNewCheckout(path string) bool {
+	switch path {
+	case "/api/v1/mobile/checkout/quote", "/api/v1/mobile/checkout/intents", "/api/v1/mobile/checkout/place":
+		return true
+	}
 	return path == "/checkout" || strings.HasPrefix(path, "/checkout/") || path == "/api/v1/checkout" || strings.HasPrefix(path, "/api/v1/checkout/")
 }
 
 // Withhold unapproved information on both current and legacy paths. Keep
 // existing orders, provider callbacks and account recovery available.
 func requiresPublishedContent(path string) bool {
-	if strings.HasPrefix(path, "/pages/") {
+	if strings.HasPrefix(path, "/pages/") || isNewCheckout(path) {
 		return true
 	}
 	switch path {

@@ -71,6 +71,9 @@ type deliveryDecision struct {
 	pickupLocation, pickupPostalCode string
 	packages                         []ports.CheckoutParcel
 	readyToShipBy                    string
+	includedWith                     int64
+	shippingSavings                  int64
+	requestedDate, arrival, packBy   string
 }
 
 func (r *CommerceRepository) ConfigureCheckoutDelivery(checker ports.CheckoutDeliveryChecker, profiles map[int64]DeliveryProfile, environment string) {
@@ -197,13 +200,14 @@ func summarizeCheckoutDelivery(decisions []deliveryDecision) domain.CheckoutDeli
 		}
 		if decision.method == "shiprocket" && decision.rate.RateCents > 0 {
 			result.Shipments = append(result.Shipments, domain.CheckoutShipmentEstimate{
-				VariantID: decision.variant, ShippingCents: decision.rate.RateCents, TransitDays: decision.days, Parcels: max(1, len(decision.packages)),
+				VariantID: decision.variant, ShippingCents: decision.rate.RateCents, TransitDays: decision.days, Parcels: max(1, len(decision.packages)), IncludedWithVariant: decision.includedWith, ShippingSavingsCents: decision.shippingSavings,
 			})
 		}
 		allPrepared = allPrepared && decision.readyToShipBy != ""
 		result.ReadyToShipBy = max(result.ReadyToShipBy, decision.readyToShipBy)
 		allEstimated = allEstimated && decision.days > 0
 		result.TransitDays = max(result.TransitDays, decision.days)
+		result.EstimatedArrival = max(result.EstimatedArrival, decision.arrival)
 	}
 	if !allPrepared {
 		result.ReadyToShipBy = ""
@@ -316,6 +320,9 @@ func (d *checkoutDelivery) checkCourierOptions(ctx context.Context, lines []deli
 	defer cancel()
 	if priced {
 		return d.pricedPlans(checkCtx, lines, pin, profiles)
+	}
+	if domain.DeliveryBy(ctx) != "" {
+		return nil, nil, ports.ErrDeliveryDateUnavailable
 	}
 	decisions, err := estimateCheckoutParcels(lines, profiles)
 	if err != nil {
@@ -455,7 +462,10 @@ func (d *checkoutDelivery) saveDecisions(ctx context.Context, tx pgx.Tx, order i
 			Packages         []ports.CheckoutParcel `json:"packages,omitempty"`
 			PlanVersion      int                    `json:"packing_algorithm_version,omitempty"`
 			ReadyToShipBy    string                 `json:"ready_to_ship_by,omitempty"`
-		}{decision.estimate, decision.rate.ID, decision.rate.RateCents, decision.days, decision.pickupLocation, decision.pickupPostalCode, decision.packages, checkoutPlanVersion(decision.packages), decision.readyToShipBy})
+			RequestedDate    string                 `json:"requested_delivery_date,omitempty"`
+			EstimatedArrival string                 `json:"estimated_arrival,omitempty"`
+			PackBy           string                 `json:"pack_by,omitempty"`
+		}{decision.estimate, decision.rate.ID, decision.rate.RateCents, decision.days, decision.pickupLocation, decision.pickupPostalCode, decision.packages, checkoutPlanVersion(decision.packages), decision.readyToShipBy, decision.requestedDate, decision.arrival, decision.packBy})
 		if err != nil {
 			return err
 		}

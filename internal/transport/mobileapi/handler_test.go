@@ -1,0 +1,205 @@
+package mobileapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
+	applicationcommerce "github.com/wecratfs/commerce/internal/application/commerce"
+	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
+	"github.com/wecratfs/commerce/internal/ports"
+	webapi "github.com/wecratfs/commerce/internal/transport/api"
+)
+
+type testSessionStore struct {
+	records map[string]ports.SessionRecord
+}
+
+func (s testSessionStore) Create(_ context.Context, session ports.SessionRecord) error {
+	s.records[session.ID] = session
+	return nil
+}
+func (s testSessionStore) Get(_ context.Context, id string) (ports.SessionRecord, error) {
+	if rec, ok := s.records[id]; ok {
+		return rec, nil
+	}
+	return ports.SessionRecord{}, ports.ErrCredentialsNotFound
+}
+func (s testSessionStore) Delete(_ context.Context, id string) error {
+	delete(s.records, id)
+	return nil
+}
+func (s testSessionStore) DeleteAll(context.Context, int64) error { return nil }
+func (s testSessionStore) List(context.Context, int64) ([]ports.SessionRecord, error) {
+	return nil, nil
+}
+
+func testHandler() *Handler {
+	store := testSessionStore{
+		records: map[string]ports.SessionRecord{
+			"tok-customer": {ID: "tok-customer", UserID: 1, RoleSlugs: []string{"customer"}, CSRFToken: "csrf-1", ExpiresAt: time.Now().Add(time.Hour)},
+			"tok-seller":   {ID: "tok-seller", UserID: 2, RoleSlugs: []string{"seller"}, CSRFToken: "csrf-2", ExpiresAt: time.Now().Add(time.Hour)},
+			"tok-support":  {ID: "tok-support", UserID: 3, RoleSlugs: []string{"shipping_support"}, CSRFToken: "csrf-3", ExpiresAt: time.Now().Add(time.Hour)},
+			"tok-admin":    {ID: "tok-admin", UserID: 4, RoleSlugs: []string{"admin"}, CSRFToken: "csrf-4", ExpiresAt: time.Now().Add(time.Hour)},
+			"tok-super":    {ID: "tok-super", UserID: 5, RoleSlugs: []string{"super_admin"}, CSRFToken: "csrf-5", ExpiresAt: time.Now().Add(time.Hour)},
+			"tok-ambig":    {ID: "tok-ambig", UserID: 6, RoleSlugs: []string{"customer", "seller"}, CSRFToken: "csrf-6", ExpiresAt: time.Now().Add(time.Hour)},
+		},
+	}
+	return NewHandler(Dependencies{
+		Sessions: applicationauth.NewSessionService(store),
+	})
+}
+
+func TestCapabilitiesMatrixAllRoles(t *testing.T) {
+	if c := capabilitiesForRole("shipping_support"); !c.CanSupport || c.CanFinance || c.CanAdmin || c.CanSecurity || c.Workspace != "ops" {
+		t.Fatalf("unexpected shipping_support capabilities: %+v", c)
+	}
+	if c := capabilitiesForRole("admin"); !c.CanAdmin || !c.CanFinance || !c.CanSupport || c.CanSecurity {
+		t.Fatalf("unexpected admin capabilities: %+v", c)
+	}
+	if c := capabilitiesForRole("super_admin"); !c.CanSecurity || !c.CanAdmin || !c.CanFinance {
+		t.Fatalf("unexpected super_admin capabilities: %+v", c)
+	}
+	if c := capabilitiesForRole("seller"); !c.CanSell || c.CanShop || c.Workspace != "seller" {
+		t.Fatalf("unexpected seller capabilities: %+v", c)
+	}
+	if c := capabilitiesForRole("customer"); !c.CanShop || c.CanSell || c.Workspace != "shop" {
+		t.Fatalf("unexpected customer capabilities: %+v", c)
+	}
+}
+
+func TestPublicBootstrapHandlesMinimalDepsSafely(t *testing.T) {
+	h := testHandler()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/mobile/public/bootstrap", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("expected valid json: %v", err)
+	}
+}
+
+func TestRoleIsolationAndCSVSafety(t *testing.T) {
+	h := testHandler()
+	cases := []struct {
+		name   string
+		token  string
+		method string
+		path   string
+		want   int
+	}{
+		{"unauthenticated customer orders", "", http.MethodGet, "/api/v1/mobile/customer/orders", 401},
+		{"unauthenticated seller overview", "", http.MethodGet, "/api/v1/mobile/seller/overview", 401},
+		{"customer denied seller overview", "tok-customer", http.MethodGet, "/api/v1/mobile/seller/overview", 403},
+		{"customer denied seller fit", "tok-customer", http.MethodPost, "/api/v1/mobile/seller/packaging/fit", 403},
+		{"customer denied ops dashboard", "tok-customer", http.MethodGet, "/api/v1/mobile/ops/dashboard", 403},
+		{"seller denied customer orders", "tok-seller", http.MethodGet, "/api/v1/mobile/customer/orders", 403},
+		{"seller denied ops support", "tok-seller", http.MethodGet, "/api/v1/mobile/ops/support", 403},
+		{"ambiguous role denied", "tok-ambig", http.MethodGet, "/api/v1/mobile/customer/orders", 403},
+		// shipping_support isolation checks
+		{"shipping_support denied finance", "tok-support", http.MethodGet, "/api/v1/mobile/ops/finance", 403},
+		{"shipping_support denied sellers", "tok-support", http.MethodGet, "/api/v1/mobile/ops/sellers", 403},
+		{"shipping_support denied settlements", "tok-support", http.MethodGet, "/api/v1/mobile/ops/settlements", 403},
+		{"shipping_support denied users", "tok-support", http.MethodGet, "/api/v1/mobile/ops/users", 403},
+		{"shipping_support denied settings", "tok-support", http.MethodGet, "/api/v1/mobile/ops/settings", 403},
+		{"shipping_support denied orders", "tok-support", http.MethodGet, "/api/v1/mobile/ops/orders", 403},
+		// shipping_support passes role gate for dashboard/support/confirmations (503 due to nil pool/service in unit fixture)
+		{"shipping_support allowed dashboard", "tok-support", http.MethodGet, "/api/v1/mobile/ops/dashboard", 503},
+		{"shipping_support allowed support", "tok-support", http.MethodGet, "/api/v1/mobile/ops/support", 503},
+		// admin cannot hit super_admin exclusive endpoints
+		{"admin denied users", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/users", 403},
+		{"admin denied categories", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/categories", 403},
+		{"admin denied commissions", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/commissions", 403},
+		{"admin denied settings", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/settings", 403},
+		{"admin denied system health", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/system-health", 403},
+		{"admin allowed sellers past guard", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/sellers", 503},
+		// super_admin passes all guards
+		{"super_admin allowed users past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/users", 503},
+		{"super_admin allowed settings past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/settings", 503},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.want {
+				t.Fatalf("%s: got status %d, want %d (body=%s)", tc.name, rec.Code, tc.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+type quoteParityRepository struct {
+	ports.CartRepository
+	ports.OrderRepository
+}
+
+func (quoteParityRepository) GetOrCreateCart(context.Context, int64, string) (domaincommerce.Cart, error) {
+	return domaincommerce.Cart{ID: 15}, nil
+}
+
+func (quoteParityRepository) QuoteOrderForDelivery(ctx context.Context, user, cart int64, coupon, pin string) (domaincommerce.CheckoutQuote, error) {
+	if user != 1 || cart != 15 || coupon != "" || pin != "411001" || domaincommerce.DeliveryBy(ctx) != "2026-12-12" {
+		return domaincommerce.CheckoutQuote{}, ports.ErrDeliveryDateUnavailable
+	}
+	return domaincommerce.CheckoutQuote{
+		CartID: cart, ShippingCents: 10000, TotalCents: 50000,
+		CheckoutDelivery: domaincommerce.CheckoutDelivery{
+			State: "confirmed", EstimatedArrival: "2026-12-11", PlanKey: strings.Repeat("a", 64),
+			Shipments: []domaincommerce.CheckoutShipmentEstimate{{VariantID: 100, ShippingCents: 10000, ShippingSavingsCents: 2900, Parcels: 1}},
+		},
+	}, nil
+}
+
+func TestWebAndMobileUseTheSameQuoteContract(t *testing.T) {
+	h := testHandler()
+	h.deps.Cart = applicationcommerce.NewCartService(quoteParityRepository{})
+	h.deps.Orders = applicationcommerce.NewOrderService(quoteParityRepository{})
+	web := webapi.NewFullHandler(nil, nil, nil, h.deps.Sessions, h.deps.Cart, h.deps.Orders)
+	webRequest := httptest.NewRequest(http.MethodGet, "/api/v1/checkout/quote?postal_code=411001&delivery_by=2026-12-12", nil)
+	webRequest.AddCookie(&http.Cookie{Name: "wecratfs_session", Value: "tok-customer"})
+	webResponse := httptest.NewRecorder()
+	web.CheckoutQuote(webResponse, webRequest)
+
+	mobileRequest := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/checkout/quote", strings.NewReader(`{"postal_code":"411001","delivery_by":"2026-12-12"}`))
+	mobileRequest.Header.Set("Authorization", "Bearer tok-customer")
+	mobileResponse := httptest.NewRecorder()
+	h.ServeHTTP(mobileResponse, mobileRequest)
+	if webResponse.Code != 200 || mobileResponse.Code != 200 || !bytes.Equal(webResponse.Body.Bytes(), mobileResponse.Body.Bytes()) {
+		t.Fatalf("web: %d %s, mobile: %d %s", webResponse.Code, webResponse.Body, mobileResponse.Code, mobileResponse.Body)
+	}
+	if !strings.Contains(mobileResponse.Body.String(), `"shipping_savings_cents":2900`) {
+		t.Fatal(mobileResponse.Body.String())
+	}
+}
+
+func TestCookieMutationStillRequiresCSRFWhileBearerSucceeds(t *testing.T) {
+	h := testHandler()
+	reqCookie := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/auth/logout", strings.NewReader(`{}`))
+	reqCookie.AddCookie(&http.Cookie{Name: "wecratfs_session", Value: "tok-customer"})
+	recCookie := httptest.NewRecorder()
+	h.ServeHTTP(recCookie, reqCookie)
+	if recCookie.Code != 403 {
+		t.Fatalf("cookie mutation without CSRF must return 403, got %d", recCookie.Code)
+	}
+
+	reqBearer := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/auth/logout", strings.NewReader(`{}`))
+	reqBearer.Header.Set("Authorization", "Bearer tok-customer")
+	recBearer := httptest.NewRecorder()
+	h.ServeHTTP(recBearer, reqBearer)
+	if recBearer.Code != 200 {
+		t.Fatalf("bearer logout should return 200, got %d (%s)", recBearer.Code, recBearer.Body.String())
+	}
+}

@@ -41,6 +41,7 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 	apiTransport "github.com/wecratfs/commerce/internal/transport/api"
 	healthTransport "github.com/wecratfs/commerce/internal/transport/health"
+	"github.com/wecratfs/commerce/internal/transport/mobileapi"
 	webTransport "github.com/wecratfs/commerce/internal/transport/web"
 	webhookTransport "github.com/wecratfs/commerce/internal/transport/webhook"
 	webHandlers "github.com/wecratfs/commerce/internal/web/handlers"
@@ -251,6 +252,7 @@ func main() {
 	sellerStudioRepo := postgres.NewSellerStudioRepository(pool)
 	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo)
 	var firebaseProvider *firebaseadapter.Provider
+	var firebaseService *applicationauth.FirebaseService
 	if project := os.Getenv("WECRATFS_FIREBASE_PROJECT_ID"); project != "" {
 		credentialFile := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
 		if credentialJSON := os.Getenv("WECRATFS_FIREBASE_CREDENTIALS_JSON"); credentialJSON != "" {
@@ -275,17 +277,23 @@ func main() {
 		}
 		firebaseProvider.WithWebAPIKey(os.Getenv("WECRATFS_FIREBASE_API_KEY"))
 		firebaseRepository := postgres.NewFirebaseRepository(pool)
-		firebaseService := applicationauth.NewFirebaseService(firebaseProvider, firebaseRepository, authService, userRepository)
+		firebaseService = applicationauth.NewFirebaseService(firebaseProvider, firebaseRepository, authService, userRepository)
 		recoveryService.WithFirebaseEmails(firebaseProvider, firebaseRepository, cfg.PublicURL+"/")
 		authService.WithFirebaseUsernameLogin(firebaseService)
 		apiHandler.WithFirebase(firebaseService)
 		sessionService.WithSessionChecker(firebaseService)
 		sessionService.WithRevocationCleanup(func(ctx context.Context, userID int64, sessionID string) error {
 			if sessionID != "" {
-				_, err := pool.Exec(ctx, `DELETE FROM customer_push_subscriptions WHERE session_hash=$1`, pushHash(sessionID))
+				if _, err := pool.Exec(ctx, `DELETE FROM customer_push_subscriptions WHERE session_hash=$1`, pushHash(sessionID)); err != nil {
+					return err
+				}
+				_, err := pool.Exec(ctx, `DELETE FROM mobile_push_subscriptions WHERE session_hash=$1`, pushHash(sessionID))
 				return err
 			}
-			_, err := pool.Exec(ctx, `DELETE FROM customer_push_subscriptions WHERE user_id=$1`, userID)
+			if _, err := pool.Exec(ctx, `DELETE FROM customer_push_subscriptions WHERE user_id=$1`, userID); err != nil {
+				return err
+			}
+			_, err := pool.Exec(ctx, `DELETE FROM mobile_push_subscriptions WHERE user_id=$1`, userID)
 			return err
 		})
 	}
@@ -508,12 +516,21 @@ func main() {
 	mux.HandleFunc("/firebase-messaging-sw.js", firebaseWorker)
 	if firebaseProvider != nil {
 		push := &customerPush{pool, redisClient, sessionService, firebaseProvider}
+		mPush := &mobilePush{pool, redisClient, sessionService, firebaseProvider}
 		mux.HandleFunc("/api/v1/customer/push", push.Handle)
 		mux.HandleFunc("/api/v1/customer/push/test", push.Handle)
+		mux.HandleFunc("/api/v1/mobile/push", mPush.Handle)
+		mux.HandleFunc("/api/v1/mobile/push/test", mPush.Handle)
 		go worker.RunPeriodic(workerContext, time.Minute, func(ctx context.Context) error {
 			err := runFirebaseProcessing(ctx, push)
 			if err != nil {
 				logger.Warn("Firebase background processing unavailable")
+			}
+			if mErr := runMobileFirebaseProcessing(ctx, mPush); mErr != nil {
+				logger.Warn("Firebase mobile push processing unavailable")
+				if err == nil {
+					err = mErr
+				}
 			}
 			return err
 		})
@@ -562,6 +579,7 @@ func main() {
 
 	var marketplaceGateway ports.ShippingGateway
 	var productDelivery ports.ProductDeliveryReader
+	var shippingService *applicationcommerce.ShippingService
 	if (cfg.Shipping.Mode == "sandbox" || cfg.Shipping.Mode == "live") && cfg.ValidateShipping() == nil {
 		gateway := configuredShiprocket(cfg.Shipping).WithTokenCache(searchCache)
 		if cfg.Shipping.Mode == "live" {
@@ -585,6 +603,7 @@ func main() {
 		}
 		gateway.ObserveCourierResults(shippingMetrics.CourierResult)
 		shipping := applicationcommerce.NewShippingService(commerceRepository, gateway, cfg.Shipping.Mode, cfg.Shipping.PickupLocations)
+		shippingService = shipping
 		shipping.SetBookingsEnabled(cfg.Shipping.BookingsEnabled)
 		profiles := make(map[int64]postgres.DeliveryProfile, len(cfg.Shipping.PickupLocations))
 		for seller := range cfg.Shipping.PickupLocations {
@@ -627,12 +646,13 @@ func main() {
 	mux.HandleFunc("/media/categories/", portalHandler.CategoryMedia)
 	mux.HandleFunc("/media/storefront/", portalHandler.StorefrontMedia)
 	mux.HandleFunc("/storefront/preview/", portalHandler.StorefrontPreview)
-	portalHandler.SetRuntimeProbes(cfg.PaymentMode, map[string]func(context.Context) error{
+	runtimeProbes := map[string]func(context.Context) error{
 		"database": pool.Ping,
 		"redis":    func(ctx context.Context) error { return redisClient.Ping(ctx).Err() },
 		"search":   searchHealthProbe(cfg.MeiliAddress),
 		"storage":  mediaStorage.CheckHealth,
-	})
+	}
+	portalHandler.SetRuntimeProbes(cfg.PaymentMode, runtimeProbes)
 	portalHandler.SetRoleAdminService(roleAdminService)
 	portalHandler.SetSupportAttachmentService(supportAttachmentService)
 	storefrontHandler := webHandlers.NewLiveStorefrontHandler(catalogService, searchService, cartService, orderService, sessionService, pool, cfg.PaymentMode, cfg.RazorpayKeyID, cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "", webHandler, cfg.NoPaymentDemo, cfg.PublicURL, supportAttachmentService)
@@ -713,6 +733,61 @@ func main() {
 	}); ok {
 		marketplaceHandler.PickupChecker = checker
 	}
+	mobileHandler := mobileapi.NewHandler(mobileapi.Dependencies{
+		Pool:               pool,
+		Catalog:            catalogService,
+		Search:             searchService,
+		Auth:               authService,
+		PhoneOTP:           phoneOTPService,
+		Sessions:           sessionService,
+		Firebase:           firebaseService,
+		Recovery:           recoveryService,
+		RoleAdmin:          roleAdminService,
+		CustomerDir:        customerDirectoryService,
+		Cart:               cartService,
+		Orders:             orderService,
+		CommerceCatalog:    commerceCatalog,
+		Inventory:          inventoryService,
+		SellerOrders:       sellerOrderService,
+		SellerReports:      sellerReportService,
+		SellerAdmin:        sellerAdminService,
+		Audit:              auditService,
+		AdminOps:           adminOperationsService,
+		Brands:             brandDirectoryService,
+		Finance:            financeService,
+		Support:            supportService,
+		SupportAttach:      supportAttachmentService,
+		Returns:            returnService,
+		Shipping:           shippingService,
+		CommerceRepo:       commerceRepository,
+		SellerStudio:       sellerStudioRepo,
+		Marketplace:        marketplaceRepository,
+		PaymentOrders:      paymentOrderService,
+		CheckoutPay:        checkoutPaymentService,
+		Refunds:            refundService,
+		PayReviews:         paymentReviewService,
+		PaymentService:     paymentService,
+		PaymentRepo:        paymentRepository,
+		Privacy:            privacyService,
+		Media:              mediaService,
+		Storage:            mediaStorage,
+		LocalGateway:       localGateway,
+		DeliveryChecker:    productDelivery,
+		InvoiceRenderer:    webHandlers.MarketplaceInvoicePDF,
+		PackingSlipRender:  webHandlers.MarketplacePackingSlipPDF,
+		SecureCookies:      cfg.SecureCookies,
+		NoPaymentDemo:      cfg.NoPaymentDemo,
+		PaymentMode:        cfg.PaymentMode,
+		RazorpayKeyID:      cfg.RazorpayKeyID,
+		PublicURL:          cfg.PublicURL,
+		CheckoutEnabled:    cfg.CheckoutEnabled,
+		FirebaseEnabled:    firebaseProvider != nil,
+		LocalMode:          cfg.LocalMode,
+		Environment:        cfg.Environment,
+		RuntimeProbes:      runtimeProbes,
+		RequestCheckoutChk: marketplaceHandler.RequestCheckoutCheck,
+	})
+	mux.Handle("/api/v1/mobile/", mobileHandler)
 	consumerID, _ := os.Hostname()
 	for consumer := 0; consumer < 2; consumer++ {
 		go worker.RunMarketplaceQueue(workerContext, redisClient, marketplaceRepository, marketplaceProcessor.Process, fmt.Sprintf("%s-%d-%d", consumerID, os.Getpid(), consumer))
@@ -915,10 +990,16 @@ func requestConcurrency(next http.Handler, limit int) http.Handler {
 
 func isAuthenticationAttempt(path string) bool {
 	switch path {
-	case "/api/v1/customer/push/test", "/api/v1/customer/push", "/api/v1/auth/firebase/session", "/api/v1/auth/firebase/verification", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/account/verify-email",
+	case "/api/v1/customer/push/test", "/api/v1/customer/push", "/api/v1/mobile/push/test", "/api/v1/mobile/push",
+		"/api/v1/auth/firebase/session", "/api/v1/auth/firebase/verification",
+		"/api/v1/mobile/auth/firebase/session", "/api/v1/mobile/auth/firebase/verification",
+		"/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/account/verify-email",
 		"/api/v1/auth/register", "/api/v1/auth/login",
+		"/api/v1/mobile/auth/register", "/api/v1/mobile/auth/login", "/api/v1/mobile/auth/otp/send", "/api/v1/mobile/auth/otp/verify",
 		"/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm",
-		"/api/v1/auth/email-verification/request", "/api/v1/auth/email-verification/confirm":
+		"/api/v1/auth/email-verification/request", "/api/v1/auth/email-verification/confirm",
+		"/api/v1/mobile/auth/password-reset/request", "/api/v1/mobile/auth/password-reset/confirm",
+		"/api/v1/mobile/auth/email-verification/request", "/api/v1/mobile/auth/email-verification/confirm":
 		return true
 	default:
 		return false
@@ -927,13 +1008,13 @@ func isAuthenticationAttempt(path string) bool {
 
 func authenticationAttemptBucket(path string) string {
 	switch path {
-	case "/api/v1/auth/firebase/session", "/login", "/api/v1/auth/login":
+	case "/api/v1/auth/firebase/session", "/api/v1/mobile/auth/firebase/session", "/login", "/api/v1/auth/login", "/api/v1/mobile/auth/login":
 		return "login"
-	case "/register", "/api/v1/auth/register":
+	case "/register", "/api/v1/auth/register", "/api/v1/mobile/auth/register", "/api/v1/mobile/auth/otp/send", "/api/v1/mobile/auth/otp/verify":
 		return "register"
-	case "/forgot-password", "/reset-password", "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm":
+	case "/forgot-password", "/reset-password", "/api/v1/auth/password-reset/request", "/api/v1/auth/password-reset/confirm", "/api/v1/mobile/auth/password-reset/request", "/api/v1/mobile/auth/password-reset/confirm":
 		return "password-recovery"
-	case "/verify-email", "/account/verify-email", "/api/v1/auth/email-verification/request", "/api/v1/auth/email-verification/confirm", "/api/v1/auth/firebase/verification":
+	case "/verify-email", "/account/verify-email", "/api/v1/auth/email-verification/request", "/api/v1/auth/email-verification/confirm", "/api/v1/auth/firebase/verification", "/api/v1/mobile/auth/email-verification/request", "/api/v1/mobile/auth/email-verification/confirm", "/api/v1/mobile/auth/firebase/verification":
 		return "email-verification"
 	default:
 		return "other"

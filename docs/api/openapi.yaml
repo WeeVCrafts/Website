@@ -35,14 +35,27 @@ paths:
       parameters:
         - {name: category, in: query, description: Matches primary or additional category membership without duplicate products, schema: {type: string}}
       responses:
-        '200': {description: Product list}
+        '200':
+          description: Product list
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogProductList'}
   /api/v1/products/{slug}:
     get:
       summary: Get one approved product
       parameters:
         - {name: slug, in: path, required: true, schema: {type: string}}
       responses:
-        '200': {description: Product}
+        '200':
+          description: Product
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, source]
+                properties:
+                  data: {$ref: '#/components/schemas/CatalogProduct'}
+                  source: {type: string}
         '404': {description: Not found}
   /api/v1/search:
     get:
@@ -54,7 +67,27 @@ paths:
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
         - {name: sort, in: query, schema: {type: string, enum: [price_asc, price_desc, newest]}}
       responses:
-        '200': {description: Search result}
+        '200':
+          description: Search result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/CatalogProductList'}
+                  - type: object
+                    required: [total, facets]
+                    properties:
+                      total: {type: integer, minimum: 0}
+                      facets:
+                        type: array
+                        nullable: true
+                        items:
+                          type: object
+                          required: [value, label, count]
+                          properties:
+                            value: {type: string}
+                            label: {type: string}
+                            count: {type: integer, minimum: 0}
   /api/v1/auth/register:
     post:
       summary: Register a customer and create a session
@@ -145,12 +178,15 @@ paths:
       security: [{cookieSession: []}]
       parameters:
         - {name: postal_code, in: query, schema: {type: string, pattern: "^[1-9][0-9]{5}$"}, description: Indian delivery PIN for serviceability and live shipping rates}
+        - {name: delivery_by, in: query, schema: {type: string, format: date}, description: Optional requested arrival date in India. Requires live rates and a delivery PIN.}
         - {name: coupon_code, in: query, schema: {type: string, maxLength: 40}}
         - {name: intent, in: query, schema: {type: string, minLength: 48, maxLength: 48}, description: Owned Buy now context; absent uses the normal shopping cart}
       responses:
-        '200': {description: Minor-unit amounts and policy revision. Live quotes without a PIN return shipping_pending and the total is provisional.}
+        '200':
+          description: Shared delivery quote. Live quotes without a PIN return shipping_pending and a provisional total.
+          content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutQuoteResponse'}}}
         '403': {description: Authentication required}
-        '422': {description: Coupon or cart unavailable, invalid PIN, PIN_UNSERVICEABLE, or PARCEL_UNAVAILABLE}
+        '422': {description: Coupon or cart unavailable, invalid PIN, PIN_UNSERVICEABLE, PARCEL_UNAVAILABLE, DELIVERY_DATE_INVALID, or DELIVERY_DATE_UNAVAILABLE}
         '503': {description: A shipping price could not be retrieved or the checkout service is unavailable}
   /api/v1/checkout:
     post:
@@ -160,6 +196,42 @@ paths:
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 16}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutRequest'}}}}
       responses: {'201': {description: Pending order}, '409': {description: Idempotency key conflict or quote changed}, '422': {description: Checkout rejected}}
+  /api/v1/mobile/checkout/quote:
+    post:
+      summary: Preview the same authoritative quote used by web checkout
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                postal_code: {type: string, pattern: "^[1-9][0-9]{5}$"}
+                intent: {type: string}
+                coupon_code: {type: string}
+                use_store_credit: {type: boolean}
+                delivery_speed: {type: string, enum: [standard, faster]}
+                delivery_by: {type: string, format: date, description: Use with Standard delivery.}
+      responses:
+        '200':
+          description: Shared delivery quote
+          content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutQuoteResponse'}}}
+        '401': {description: Authentication required}
+        '422': {description: Quote is unsupported for the requested destination or date}
+        '503': {description: Checkout or shipping rates unavailable}
+  /api/v1/mobile/checkout/place:
+    post:
+      summary: Place the reviewed quote on the shared order service
+      security: [{mobileSession: []}]
+      parameters:
+        - {name: Idempotency-Key, in: header, schema: {type: string, minLength: 16}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutRequest'}}}}
+      responses:
+        '201': {description: Created order and optional payment intent}
+        '409': {description: Checkout quote changed or request conflicts with a previous order}
+        '422': {description: Checkout rejected}
+        '503': {description: Checkout unavailable}
   /api/v1/orders:
     get:
       summary: List the current customer's orders
@@ -319,9 +391,44 @@ paths:
         "422": {description: Message or form validation failed}
 components:
   securitySchemes:
+    mobileSession: {type: http, scheme: bearer}
     cookieSession: {type: apiKey, in: cookie, name: wecratfs_session}
     csrfHeader: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    CatalogProductList:
+      type: object
+      required: [data, source]
+      properties:
+        data:
+          type: array
+          nullable: true
+          items: {$ref: '#/components/schemas/CatalogProduct'}
+        source: {type: string}
+    CatalogProduct:
+      type: object
+      required: [id, variant_id, sku, slug, brand, name, description, category_slug, category_name, price_cents, compare_at_cents, has_compare_at, rating, review_count, delivery_label, image_url, swatches, available]
+      properties:
+        id: {type: integer, format: int64}
+        variant_id: {type: integer, format: int64}
+        sku: {type: string}
+        slug: {type: string}
+        brand: {type: string}
+        name: {type: string}
+        description: {type: string}
+        category_slug: {type: string}
+        category_name: {type: string}
+        price_cents: {type: integer, format: int64, description: Price in INR paise}
+        compare_at_cents: {type: integer, format: int64}
+        has_compare_at: {type: boolean}
+        rating: {type: number}
+        review_count: {type: integer}
+        delivery_label: {type: string}
+        image_url: {type: string, description: Image URL or path relative to the marketplace origin}
+        swatches:
+          type: array
+          nullable: true
+          items: {type: string}
+        available: {type: integer}
     AccountRole:
       type: string
       enum: [customer, seller, admin, shipping_support, super_admin]
@@ -353,6 +460,37 @@ components:
         email: {type: string, description: Username or email address}
         password: {type: string}
         next: {type: string, description: Optional customer return path; unsafe or unauthorized destinations fall back to the assigned portal}
+    CheckoutQuoteResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [cart_id, subtotal_cents, shipping_cents, discount_cents, total_cents, cash_due_cents, item_count, available]
+          properties:
+            cart_id: {type: integer, format: int64}
+            subtotal_cents: {type: integer, format: int64}
+            shipping_cents: {type: integer, format: int64}
+            discount_cents: {type: integer, format: int64}
+            total_cents: {type: integer, format: int64}
+            cash_due_cents: {type: integer, format: int64}
+            item_count: {type: integer}
+            available: {type: boolean}
+            shipping_pending: {type: boolean}
+            delivery_plan_key: {type: string}
+            estimated_arrival: {type: string, format: date}
+            delivery_shipments:
+              type: array
+              items:
+                type: object
+                required: [variant_id, shipping_cents]
+                properties:
+                  variant_id: {type: integer, format: int64, description: First cart variant for this seller shipment summary}
+                  shipping_cents: {type: integer, format: int64}
+                  transit_days: {type: integer}
+                  parcel_count: {type: integer}
+                  included_with_variant_id: {type: integer, format: int64}
+                  shipping_savings_cents: {type: integer, format: int64, minimum: 1, description: Estimated difference compared with shipping each item individually on the same delivery terms}
     CheckoutRequest:
       type: object
       required: [cart_id, address]
@@ -362,6 +500,9 @@ components:
         expected_policy_revision: {type: integer, format: int64, minimum: 1, description: Policy revision returned by the reviewed quote; publication invalidates stale quotes even when the total is unchanged}
         expected_total_cents: {type: integer, format: int64, minimum: 0, description: Reviewed quote total; changed totals reject placement without reserving inventory}
         expected_shipping_cents: {type: integer, format: int64, minimum: 0, description: Reviewed Shiprocket shipping charge; changed charges reject placement even when a coupon absorbs the difference}
+        delivery_by: {type: string, format: date, description: Same date sent with the reviewed quote}
+        delivery_speed: {type: string, enum: [standard, faster], description: Same speed sent with the reviewed quote}
+        expected_delivery_plan_key: {type: string, minLength: 64, maxLength: 64, description: Required when delivery_by is set}
         cart_id: {type: integer, format: int64, minimum: 1}
         idempotency_key: {type: string, minLength: 16, description: Used only when the Idempotency-Key header is absent}
         address:

@@ -2512,6 +2512,8 @@ func (h *LiveStorefrontHandler) customerProductVariants(r *http.Request, slug st
 	}
 	rows, err := h.pool.Query(r.Context(), `SELECT pv.id,pv.name,pv.sku,pv.price_cents,COALESCE(pv.compare_at_cents,0),
 		pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0),pv.status,
+		COALESCE(NULLIF(pv.shipping_weight_g,0)::text,''),COALESCE(NULLIF(pv.shipping_length_cm,0)::text,''),
+		COALESCE(NULLIF(pv.shipping_width_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_height_cm,0)::text,''),
 		NOT $2 OR $3 AND marketplace_option_can_checkout(pv.id,$4,1)
 		FROM products p JOIN product_variants pv ON pv.product_id=p.id AND pv.status='active'
 		LEFT JOIN inventory_stock i ON i.variant_id=pv.id
@@ -2523,13 +2525,14 @@ func (h *LiveStorefrontHandler) customerProductVariants(r *http.Request, slug st
 	variants := make([]viewmodels.ProductVariant, 0)
 	for rows.Next() {
 		var id, price, compareAt, available, reserved int64
-		var name, sku, status string
+		var name, sku, status, weight, length, width, height string
 		var hasCompare, purchasable bool
-		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &available, &reserved, &status, &purchasable); err != nil {
+		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &available, &reserved, &status, &weight, &length, &width, &height, &purchasable); err != nil {
 			return nil, err
 		}
 		view := viewmodels.ProductVariant{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, PriceCents: strconv.FormatInt(price, 10),
 			Available: strconv.FormatInt(available, 10), Reserved: strconv.FormatInt(reserved, 10), Status: status,
+			ShippingWeight: weight, ShippingLength: length, ShippingWidth: width, ShippingHeight: height,
 			Price: storefrontMoney(price), InStock: available > 0, CheckoutBlocked: !purchasable, StockMessage: "Currently unavailable"}
 		if view.InStock {
 			view.StockMessage = "In stock"

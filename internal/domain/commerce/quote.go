@@ -1,12 +1,17 @@
 package commerce
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type CheckoutShipmentEstimate struct {
-	VariantID     int64 `json:"variant_id"`
-	ShippingCents int64 `json:"shipping_cents"`
-	TransitDays   int   `json:"transit_days,omitempty"`
-	Parcels       int   `json:"parcel_count,omitempty"`
+	VariantID            int64 `json:"variant_id"`
+	ShippingCents        int64 `json:"shipping_cents"`
+	TransitDays          int   `json:"transit_days,omitempty"`
+	Parcels              int   `json:"parcel_count,omitempty"`
+	IncludedWithVariant  int64 `json:"included_with_variant_id,omitempty"`
+	ShippingSavingsCents int64 `json:"shipping_savings_cents,omitempty"`
 }
 
 type CheckoutDeliveryOption struct {
@@ -16,12 +21,13 @@ type CheckoutDeliveryOption struct {
 }
 
 type CheckoutDelivery struct {
-	ReadyToShipBy string                     `json:"ready_to_ship_by,omitempty"`
-	State         string                     `json:"delivery_state,omitempty"`
-	TransitDays   int                        `json:"delivery_transit_days,omitempty"`
-	Shipments     []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
-	Options       []CheckoutDeliveryOption   `json:"delivery_options,omitempty"`
-	PlanKey       string                     `json:"delivery_plan_key,omitempty"`
+	ReadyToShipBy    string                     `json:"ready_to_ship_by,omitempty"`
+	State            string                     `json:"delivery_state,omitempty"`
+	TransitDays      int                        `json:"delivery_transit_days,omitempty"`
+	Shipments        []CheckoutShipmentEstimate `json:"delivery_shipments,omitempty"`
+	Options          []CheckoutDeliveryOption   `json:"delivery_options,omitempty"`
+	PlanKey          string                     `json:"delivery_plan_key,omitempty"`
+	EstimatedArrival string                     `json:"estimated_arrival,omitempty"`
 }
 
 type CheckoutQuote struct {
@@ -87,4 +93,26 @@ func DeliverySpeed(ctx context.Context) string {
 func ExpectedDeliveryPlan(ctx context.Context) string {
 	selection, _ := ctx.Value(deliverySelectionKey{}).([2]string)
 	return selection[1]
+}
+
+type deliveryByKey struct{}
+
+func WithDeliveryBy(ctx context.Context, date string) context.Context {
+	if date == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, deliveryByKey{}, date)
+}
+
+func DeliveryBy(ctx context.Context) string {
+	date, _ := ctx.Value(deliveryByKey{}).(string)
+	return date
+}
+
+func ValidDeliveryBy(date string) bool {
+	if date == "" {
+		return true
+	}
+	parsed, err := time.Parse(time.DateOnly, date)
+	return err == nil && parsed.Format(time.DateOnly) == date
 }
