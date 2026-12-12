@@ -381,15 +381,23 @@ func main() {
 		}
 		return err
 	})
-	if whatsappProcessor.Sender != nil {
-		worker.RegisterDurablePeriodic(workerContext, 30*time.Second, "whatsapp-notifications", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
-			_, err := whatsappProcessor.Process(ctx, 5)
-			if err != nil {
-				logger.Warn("transactional WhatsApp requires review")
-			}
-			return err
-		})
+	durableHandlers["whatsapp-notifications"] = func(ctx context.Context) error {
+		_, err := whatsappProcessor.Process(ctx, 5)
+		if err != nil && whatsappProcessor.Sender != nil {
+			logger.Warn("transactional WhatsApp requires review")
+		}
+		return err
 	}
+	if whatsappProcessor.Sender != nil {
+		worker.RegisterDurablePeriodic(workerContext, 30*time.Second, "whatsapp-notifications", marketplaceRepository, durableHandlers, durableHandlers["whatsapp-notifications"])
+	}
+	worker.RegisterDurablePeriodic(workerContext, 15*time.Minute, "weekly-settlement-batches", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
+		_, err := postgres.CreateWeeklySettlementBatches(ctx, pool, time.Now())
+		if err != nil {
+			logger.Warn("weekly settlement batch creation failed", "error", err)
+		}
+		return err
+	})
 	worker.RegisterDurablePeriodic(workerContext, 10*time.Minute, "featured-popularity-refresh", marketplaceRepository, durableHandlers, searchRepository.RefreshFeaturedPopularity)
 	worker.RegisterDurablePeriodic(workerContext, 15*time.Minute, "analytics-refresh", marketplaceRepository, durableHandlers, marketplaceRepository.RefreshFulfillmentAnalytics)
 	worker.RegisterDurablePeriodic(workerContext, time.Minute, "payment-reconciliation", marketplaceRepository, durableHandlers, func(ctx context.Context) error {

@@ -1009,6 +1009,13 @@ func paymentActivityClass(status string) string {
 	}
 }
 
+func productReturnDays(p viewmodels.Product) int {
+	if p.ReturnWindowDays > 0 {
+		return p.ReturnWindowDays
+	}
+	return 7
+}
+
 func listingTitle(p viewmodels.CustomerPage) string {
 	if p.Route == "/featured-products" {
 		return "Featured products"

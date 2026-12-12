@@ -256,13 +256,14 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 		}
 		var delivered *time.Time
 		var seller, paid int64
-		var total, used int
+		var total, used, itemWindowDays int
 		var class, version string
-		err := tx.QueryRow(ctx, `SELECT oi.seller_id,oi.quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),oi.return_class,COALESCE(o.policy_snapshot->>'return_policy_version',''),(SELECT p.delivered_at FROM marketplace_packages p JOIN marketplace_package_items pi ON pi.package_id=p.id WHERE p.id=$3 AND pi.order_item_id=oi.id AND p.order_id=oi.order_id AND p.status='delivered' AND p.replacement_claim_id IS NULL),oi.refunded_quantity+oi.compensated_quantity-COALESCE((SELECT sum(c.quantity) FROM marketplace_claims c JOIN marketplace_refunds mr ON mr.id=c.refund_id AND mr.status='processed' WHERE c.order_item_id=oi.id AND c.status='completed'),0)+COALESCE((SELECT sum(quantity) FROM marketplace_claims WHERE order_item_id=oi.id AND status NOT IN ('completed','rejected')),0)+COALESCE((SELECT sum(quantity) FROM marketplace_refunds mr WHERE order_item_id=oi.id AND status NOT IN ('processed','rejected') AND NOT EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.refund_id=mr.id)),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=oi.seller_id WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order, c.PackageID).Scan(&seller, &total, &paid, &class, &version, &delivered, &used)
+		var itemReturnable bool
+		err := tx.QueryRow(ctx, `SELECT oi.seller_id,oi.quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),oi.return_class,oi.returnable,oi.return_window_days::int,COALESCE(o.policy_snapshot->>'return_policy_version',''),(SELECT p.delivered_at FROM marketplace_packages p JOIN marketplace_package_items pi ON pi.package_id=p.id WHERE p.id=$3 AND pi.order_item_id=oi.id AND p.order_id=oi.order_id AND p.status='delivered' AND p.replacement_claim_id IS NULL),oi.refunded_quantity+oi.compensated_quantity-COALESCE((SELECT sum(c.quantity) FROM marketplace_claims c JOIN marketplace_refunds mr ON mr.id=c.refund_id AND mr.status='processed' WHERE c.order_item_id=oi.id AND c.status='completed'),0)+COALESCE((SELECT sum(quantity) FROM marketplace_claims WHERE order_item_id=oi.id AND status NOT IN ('completed','rejected')),0)+COALESCE((SELECT sum(quantity) FROM marketplace_refunds mr WHERE order_item_id=oi.id AND status NOT IN ('processed','rejected') AND NOT EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.refund_id=mr.id)),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=oi.seller_id WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order, c.PackageID).Scan(&seller, &total, &paid, &class, &itemReturnable, &itemWindowDays, &version, &delivered, &used)
 		if err != nil {
 			return err
 		}
-		if (version != domain.ReturnPolicyVersion && version != "2026-11-16-v1") || delivered == nil || !domain.ClaimWithinWindow(c.Kind, *delivered, time.Now()) || c.Quantity > total-used {
+		if (version != domain.ReturnPolicyVersion && version != "2026-11-16-v1") || delivered == nil || !domain.ClaimWithinReturnWindow(c.Kind, *delivered, time.Now(), itemReturnable, itemWindowDays) || c.Quantity > total-used {
 			return ports.ErrInvalidState
 		}
 		var packageRemaining int
@@ -275,7 +276,7 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 		resolution := "replacement"
 		fee := int64(0)
 		if c.Kind == "change_of_mind" {
-			if class != "textile_craft" {
+			if !itemReturnable && class != "textile_craft" {
 				return ports.ErrInvalidState
 			}
 			resolution = "credit"

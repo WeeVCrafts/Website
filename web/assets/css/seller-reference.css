@@ -320,6 +320,20 @@
 .sr-top-prod-row small{display:block;color:#56665d}
 .sr-rank{width:26px;height:26px;border-radius:999px;background:#fbf5eb;border:1px solid #dfd8ca;display:grid;place-items:center;font-weight:700;font-size:12px}
 .sr-inline-adjust{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sr-inline-adjust+a{display:inline-flex;align-items:center;min-height:32px;margin-top:6px}
+.sr-bank-banner{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;border-radius:10px;border:1px solid var(--ui-line);margin-bottom:18px}
+.sr-bank-banner.is-danger{background:var(--ui-danger-soft,#fae9e4);border-color:#d99a92;color:var(--ui-danger,#8b241e)}
+.sr-bank-banner.is-info{background:var(--ui-info-soft,#e7f0fa);border-color:#9fc0e6;color:var(--ui-info,#154d8a)}
+.sr-bank-banner-copy{display:flex;align-items:flex-start;gap:12px;flex:1;min-width:220px}
+.sr-bank-banner-copy strong{display:block;font-size:15px}
+.sr-bank-banner-copy p{margin:3px 0 0;font-size:13px;line-height:1.45}
+.sr-payout-split{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:4px;font-size:12px;color:#56665d}
+.sr-radio-group{border:1px solid #dfd8ca;border-radius:10px;padding:12px 14px;background:#fbf9f4;margin:8px 0}
+.sr-radio-group legend{font-weight:600;font-size:14px;padding:0 6px}
+.sr-radio-group .sr-radio-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:8px}
+.sr-return-choice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border:1px solid #dfd8ca;border-radius:10px;background:#fff;color:#1e2f26;cursor:pointer;font-size:13px;line-height:1.45}
+.sr-return-choice input{width:16px;height:16px;min-width:16px;min-height:16px;margin:2px 0 0;flex:0 0 16px;accent-color:#123f32}
+.sr-return-choice:has(input:checked){border-color:#123f32;background:#eef5f0;color:#123f32}
 
 @media(max-width:1080px){
   .sr-kpi-grid,.sr-margin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

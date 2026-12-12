@@ -1023,6 +1023,13 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		}
 		page.Product.Seller = h.sellerName(r.Context(), product.Slug)
 		page.Product.SellerSlug = liveSlug(page.Product.Seller)
+		var ret bool
+		var retDays, prepDays int
+		if rErr := h.pool.QueryRow(r.Context(), `SELECT COALESCE(returnable,false), COALESCE(return_window_days,0), COALESCE(preparation_days,2) FROM products WHERE id=$1`, product.ID).Scan(&ret, &retDays, &prepDays); rErr == nil {
+			page.Product.Returnable = ret
+			page.Product.ReturnWindowDays = retDays
+			page.Product.PreparationDays = prepDays
+		}
 		page.Title = page.Product.Name
 		if strings.TrimSpace(page.Product.Description) != "" {
 			page.Description = page.Product.Description
@@ -1619,6 +1626,7 @@ func (h *LiveStorefrontHandler) customerOrderView(ctx context.Context, order dom
 		Date: order.CreatedAt.Format("2 Jan 2006"), Total: storefrontMoney(order.TotalCents),
 		Subtotal: storefrontMoney(order.SubtotalCents), Shipping: storefrontMoney(order.ShippingCents), Discount: storefrontMoney(order.DiscountCents),
 		CanCancel:        order.Status == "pending_payment" && !order.PaymentReview,
+		WorkflowVersion:  order.WorkflowVersion,
 		CanRequestReturn: order.Status == "delivered",
 	}
 	applyCheckoutPaymentDisplay(&view, order)

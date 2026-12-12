@@ -301,17 +301,41 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 				</div>
 			</div>
 
+			@StudioBankAlertBanner(p, false)
 			<section class="sr-kpi-grid" aria-label="Earnings summary">
-				<div class="sr-kpi-card"><div><strong>{ p.TotalSalesRupees }</strong><span>Total Sales</span><small>Order item value in period</small></div></div>
-				<div class="sr-kpi-card"><div><strong>{ p.PlatformFeeRupees }</strong><span>Marketplace Fee (9%)</span><small>Transparent platform fee</small></div></div>
 				<div class="sr-kpi-card">
 					<div>
-						<strong>{ p.PendingPayoutRupees }</strong>
-						<span>Next Payout · { p.NextPayoutDate }</span>
-						<small>Approved for payment: { p.ApprovedPayoutRupees }</small>
+						<strong>{ p.TotalSalesRupees }</strong>
+						<span>Total Sales ({ p.PlatformFeeRupees } fee)</span>
+						<small>Period gross sales · 9% transparent fee</small>
 					</div>
 				</div>
-				<div class="sr-kpi-card tone-forest"><div><strong>{ p.PaidPayoutRupees }</strong><span>Paid Earnings</span><small>Lifetime total: { p.LifetimeEarningsRupees }</small></div></div>
+				<div class="sr-kpi-card">
+					<div>
+						<strong>{ studioOrZero(p.EligiblePayoutRupees) }</strong>
+						<span>Eligible Now · Next Wed ({ p.NextPayoutDate })</span>
+						<small>Non-returnable (7-day hold) &amp; returnable (post-return window) batch every Wednesday IST</small>
+					</div>
+				</div>
+				<div class="sr-kpi-card">
+					<div>
+						<strong>{ studioOrZero(p.OnHoldPayoutRupees) }</strong>
+						<span>On Hold / Return Window</span>
+						<small>
+							Pending batch: { studioOrZero(p.PendingBatchRupees) }
+							if p.UnderReviewPayoutRupees != "" && p.UnderReviewPayoutRupees != "₹0" {
+								· Under review: { p.UnderReviewPayoutRupees }
+							}
+						</small>
+					</div>
+				</div>
+				<div class="sr-kpi-card tone-forest">
+					<div>
+						<strong>{ studioOrZero(p.PaidPayoutRupees) }</strong>
+						<span>Paid Earnings</span>
+						<small>Approved for transfer: { studioOrZero(p.ApprovedPayoutRupees) } · Lifetime: { p.LifetimeEarningsRupees }</small>
+					</div>
+				</div>
 			</section>
 
 			<section class="seller-panel">
@@ -323,7 +347,7 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 
 				if studioEarningsTabOrDefault(p.EarningsTab) == "payouts" {
 					if len(p.Settlements) == 0 {
-						@SellerTableEmpty("No payout batches created yet.", "Eligible delivered orders are grouped into payout settlements automatically.")
+						@SellerTableEmpty("No payout batches created yet.", "Eligible non-returnable orders (after 7-day hold) and returnable orders (after return window) are grouped into pending settlement batches every Wednesday IST.")
 					} else {
 						<div class="seller-table-scroll">
 							<table class="ui-table ui-table--records">

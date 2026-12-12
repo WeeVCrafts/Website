@@ -555,6 +555,7 @@ test('order accept-with-pickup snapshot, order reject, and settings CRUD persist
   await bankForm.locator('[name=account_number]').fill('12345678901234');
   await bankForm.locator('[name=ifsc_code]').fill('SBIN0001234');
   await bankForm.locator('button[type=submit]').click();
+  await expect(page.locator('.seller-notice')).toContainText('Bank payout account');
   await expect(page.locator('.sr-saved-bank-box')).toContainText('•••• 1234');
   await expect(page.locator('body')).not.toContainText('12345678901234');
 

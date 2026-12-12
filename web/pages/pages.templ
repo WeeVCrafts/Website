@@ -812,7 +812,14 @@ templ ProductDetail(p viewmodels.CustomerPage) {
           <input id="detail-quantity" type="hidden" name="quantity" value={fmt.Sprint(productInitialQuantity(p))}/>
           <div class="detail-actions"><button type="button" class="outline-button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span> Add to cart</button><button type="button" class="primary-button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }><span class="material-symbols-outlined" aria-hidden="true">bolt</span> Buy now</button></div>
           <details class="purchase-policy-summary"><summary>Shipping and returns</summary><p>{p.ShippingInformation}</p>
-           <p>Handmade crafts and handlooms are unique and generally not eligible for change-of-mind returns. Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video for an eligible replacement or refund.</p>
+           if p.Product.PreparationDays > 0 {
+            <p>Handcrafted dispatch time: ready to ship in { fmt.Sprint(p.Product.PreparationDays) } working days.</p>
+           }
+           if p.Product.Returnable {
+            <p>Eligible for change-of-mind returns within { fmt.Sprint(productReturnDays(p.Product)) } days of delivery. Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video.</p>
+           } else {
+            <p>Non-returnable item (handmade &amp; curated craft). Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video for an eligible replacement or refund.</p>
+           }
            <p><a href="/shipping">Read shipping information</a> · <a href="/returns-replacements-authenticity">Read returns &amp; refunds policy</a></p>
           </details>
           <div class="benefits"><span><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span><b>Delivery</b><small>{ p.Product.DeliveryLabel }</small></span><span><span class="material-symbols-outlined" aria-hidden="true">public</span><b>Shipping region</b><small>India only</small></span></div>
@@ -1100,7 +1107,13 @@ templ PaymentStatus(p viewmodels.CustomerPage, state string) {
       } else {
         { paymentStateHeading(state) }
       }
-    </h2><p>{ paymentStateCopy(state) }</p><dl><div><dt>Payment reference</dt><dd>{ paymentStateReference(state) }</dd></div><div><dt>Related order</dt><dd>#WC2504267819</dd></div><div><dt>Next step</dt><dd>{ paymentStateNextStep(state) }</dd></div></dl><div class="payment-state-actions"><a class="primary-button" href="/orders">View related order</a><a class="outline-button" href="/payments">Back to payments</a></div></article><aside class="summary"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><h2>Need help?</h2><p>Keep the payment reference ready. Our support team can check reconciliation without creating a duplicate order.</p><a class="outline-button full" href="/contact?notice=Payment+reconciliation+support+opened">Contact payment support</a></aside></section>
+    </h2><p>{ paymentStateCopy(state) }</p>
+     if p.Mock {
+      <dl><div><dt>Payment reference</dt><dd>{ paymentStateReference(state) }</dd></div><div><dt>Related order</dt><dd>#WC2504267819</dd></div><div><dt>Next step</dt><dd>{ paymentStateNextStep(state) }</dd></div></dl>
+     } else {
+      <dl><div><dt>Next step</dt><dd>{ paymentStateNextStep(state) }</dd></div><div><dt>Where to check</dt><dd>Open My Orders or Payments to view live order &amp; Razorpay reconciliation status.</dd></div></dl>
+     }
+     <div class="payment-state-actions"><a class="primary-button" href="/orders">View my orders</a><a class="outline-button" href="/payments">Back to payments</a></div></article><aside class="summary"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><h2>Need help?</h2><p>Keep the payment reference ready. Our support team can check reconciliation without creating a duplicate order.</p><a class="outline-button full" href="/contact?notice=Payment+reconciliation+support+opened">Contact payment support</a></aside></section>
   }
 }
 
@@ -1174,30 +1187,40 @@ templ OrderDetail(p viewmodels.CustomerPage) {
         if p.SelectedOrder.CanCancel {
           <form class="order-cancel-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/cancel" } data-confirm="Cancel this unpaid order? Its reserved items will be released."><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><button class="outline-button" type="submit">Cancel order</button></form>
         }
-        if p.SelectedOrder.ReturnStatus != "" {
-          <section class="order-return-card"><h2>Return request</h2><p>Status: <mark>{ returnStatusLabel(p.SelectedOrder.ReturnStatus) }</mark></p><a class="text-link" href="/returns">View return history <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section>
-        } else if p.SelectedOrder.CanRequestReturn {
-          <form class="order-return-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/return" }>
-            <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-            <h2>Request a return</h2>
-            <p>Tell our operations team what went wrong. You can follow the request from Returns &amp; refunds.</p>
-            <label for="return-reason">Reason for return</label>
-            <textarea id="return-reason" name="reason" minlength="10" maxlength="1000" required></textarea>
-            <button class="primary-button" type="submit">Submit return request</button>
-          </form>
-        }
-        if p.SelectedOrder.RefundStatus != "" {
-          <section class="order-return-card" role="status"><h2>Refund status</h2><p>Payment refund: <mark>{ p.SelectedOrder.RefundStatus }</mark></p></section>
-        } else if p.SelectedOrder.CanRequestRefund {
-          <form class="order-return-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/refund" }>
-            <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-            <input type="hidden" name="idempotency_key" value={ p.RefundKey }/>
-            <h2>Request your refund</h2>
-            <p>Operations has marked your returned order as received. You can now request a full refund to the original payment method.</p>
-            <label for="refund-reason">Refund reason</label>
-            <textarea id="refund-reason" name="reason" minlength="10" maxlength="500" required></textarea>
-            <button class="primary-button" type="submit">Request full refund</button>
-          </form>
+        if p.SelectedOrder.WorkflowVersion == 2 {
+         if p.SelectedOrder.Confirmed() || p.SelectedOrder.State == "delivered" || p.SelectedOrder.ReturnStatus != "" {
+          <section class="order-return-card">
+           <h2>Returns, replacements &amp; claims</h2>
+           <p>Track item-level delivery confirmation, replacements, return requests, and refund status directly in your order workspace.</p>
+           <a class="primary-button" href={ "/orders/" + p.SelectedOrder.Number + "/fulfillment" }>Manage fulfillment &amp; returns</a>
+          </section>
+         }
+        } else {
+         if p.SelectedOrder.ReturnStatus != "" {
+           <section class="order-return-card"><h2>Return request</h2><p>Status: <mark>{ returnStatusLabel(p.SelectedOrder.ReturnStatus) }</mark></p><a class="text-link" href="/returns">View return history <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section>
+         } else if p.SelectedOrder.CanRequestReturn {
+           <form class="order-return-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/return" }>
+             <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+             <h2>Request a return</h2>
+             <p>Tell our operations team what went wrong. You can follow the request from Returns &amp; refunds.</p>
+             <label for="return-reason">Reason for return</label>
+             <textarea id="return-reason" name="reason" minlength="10" maxlength="1000" required></textarea>
+             <button class="primary-button" type="submit">Submit return request</button>
+           </form>
+         }
+         if p.SelectedOrder.RefundStatus != "" {
+           <section class="order-return-card" role="status"><h2>Refund status</h2><p>Payment refund: <mark>{ p.SelectedOrder.RefundStatus }</mark></p></section>
+         } else if p.SelectedOrder.CanRequestRefund {
+           <form class="order-return-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/refund" }>
+             <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+             <input type="hidden" name="idempotency_key" value={ p.RefundKey }/>
+             <h2>Request your refund</h2>
+             <p>Operations has marked your returned order as received. You can now request a full refund to the original payment method.</p>
+             <label for="refund-reason">Refund reason</label>
+             <textarea id="refund-reason" name="reason" minlength="10" maxlength="500" required></textarea>
+             <button class="primary-button" type="submit">Request full refund</button>
+           </form>
+         }
         }
       </div>
       <aside class="summary"><h2>Order summary</h2><p>Items ({ orderItemCount(p.SelectedOrder) }) <b>{ checkoutMoney(p.SelectedOrder.Subtotal) }</b></p><p>Shipping <b>{ checkoutMoney(p.SelectedOrder.Shipping) }</b></p><p>Coupon discount <b>- { checkoutMoney(p.SelectedOrder.Discount) }</b></p><hr/><h3>Total amount <strong>{ checkoutMoney(p.SelectedOrder.Total) }</strong></h3>

@@ -382,6 +382,16 @@ func normalizeDraft(input domaincommerce.ProductDraftInput) (domaincommerce.Prod
 	if input.PreparationDays != nil && (*input.PreparationDays < 0 || *input.PreparationDays > 14) {
 		return input, ErrInvalidProduct
 	}
+	if !input.Returnable {
+		input.ReturnWindowDays = 0
+	} else {
+		if input.ReturnWindowDays <= 0 {
+			input.ReturnWindowDays = 7
+		}
+		if input.ReturnWindowDays > 30 {
+			return input, ErrInvalidProduct
+		}
+	}
 	if input.ShippingParcel != nil && (!input.ShippingParcel.Valid() || input.ShippingParcel.WeightGrams < 100 || input.UseSellerParcelDefault) {
 		return input, ports.ErrShippingInput
 	}

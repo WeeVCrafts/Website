@@ -233,7 +233,11 @@ templ PortalStorefront(p viewmodels.SellerAdminPage) {
 								if p.PublicLocation != "" {
 									<span class="material-symbols-outlined" aria-hidden="true">location_on</span> { p.PublicLocation } ·
 								}
-								<span aria-hidden="true">★</span> { p.StorefrontRating } ({ fmt.Sprintf("%d", p.StorefrontReviewCount) } reviews)
+								if p.StorefrontReviewCount > 0 {
+									<span aria-hidden="true">★</span> { p.StorefrontRating } ({ fmt.Sprintf("%d", p.StorefrontReviewCount) } reviews)
+								} else {
+									<span>No customer reviews yet</span>
+								}
 							</p>
 							if len(p.CraftSpecialties) > 0 {
 								<div class="sr-chip-row">
@@ -371,20 +375,25 @@ templ StudioSettingsBusinessPanel(p viewmodels.SellerAdminPage) {
 }
 
 templ StudioSettingsPaymentsPanel(p viewmodels.SellerAdminPage) {
-	<article class="seller-panel">
+	<article class="seller-panel" id="seller-bank-form">
 		<div class="seller-panel-heading">
 			<div>
 				<h2>Bank Account &amp; Payouts</h2>
-				<p>Receive weekly settlements (9% marketplace commission deducted transparently) directly to your bank.</p>
+				<p>Receive weekly settlements (9% marketplace commission deducted transparently) directly to your verified bank.</p>
 			</div>
 			if p.BankAccount != nil {
 				if p.BankAccount.Verified {
 					<span class="ui-status success">Verified</span>
+				} else if p.BankAccount.VerificationStatus == "rejected" {
+					<span class="ui-status danger">Verification rejected</span>
 				} else {
-					<span class="ui-status warning">Verification { p.BankAccount.VerificationStatus }</span>
+					<span class="ui-status info">Verification { p.BankAccount.VerificationStatus }</span>
 				}
+			} else {
+				<span class="ui-status danger">Bank details missing</span>
 			}
 		</div>
+		@StudioBankAlertBanner(p, true)
 		if p.BankAccount != nil {
 			<div class="sr-saved-bank-box">
 				<div>
@@ -512,7 +521,7 @@ templ StudioSettingsPoliciesPanel(p viewmodels.SellerAdminPage) {
 		</div>
 		<div class="sr-action-strip">
 			<a class="seller-button primary" href="/seller-admin/terms">Read Full Seller Terms</a>
-			<a class="seller-button outline" href="/seller-admin/products/new?step=5">Edit Listing Parcel Dimensions</a>
+			<a class="seller-button outline" href="/seller-admin/setup?kind=parcel">Edit Listing Parcel Dimensions</a>
 		</div>
 	</article>
 }

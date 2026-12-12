@@ -125,13 +125,16 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 		var slug, brandSlug, categorySlug, name, description, deliveryLabel, imageURL, productType, sku string
 		var priceCents int64
 		var compareAt, costPrice *int64
-		var useDefault bool
+		var useDefault, returnable bool
+		var prepDays *int16
+		var returnDays int16
 		var craftAttrs []byte
 		var searchTags []string
 		err := tx.QueryRow(txctx, `
 			SELECT p.seller_id, p.slug, p.brand_slug, p.category_slug, p.name, p.description,
 			       p.price_cents, p.compare_at_cents, p.delivery_label, p.image_url,
 			       COALESCE(p.product_type,''), COALESCE(p.craft_attributes,'{}'::jsonb), COALESCE(p.search_tags, '{}'::text[]),
+			       p.preparation_days, COALESCE(p.returnable,false), COALESCE(p.return_window_days,0),
 			       pv.id, pv.sku, pv.cost_price_cents, pv.use_seller_parcel_default
 			FROM products p
 			JOIN sellers s ON s.id = p.seller_id
@@ -142,6 +145,7 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 			&sellerID, &slug, &brandSlug, &categorySlug, &name, &description,
 			&priceCents, &compareAt, &deliveryLabel, &imageURL,
 			&productType, &craftAttrs, &searchTags,
+			&prepDays, &returnable, &returnDays,
 			&variantID, &sku, &costPrice, &useDefault,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -164,9 +168,9 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 			newName = newName[:153] + " (Copy)"
 		}
 		if err := tx.QueryRow(txctx, `
-			INSERT INTO products(slug,brand_slug,category_slug,name,description,price_cents,compare_at_cents,delivery_label,image_url,seller_id,status,product_type,craft_attributes,search_tags)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'draft',$11,$12,$13) RETURNING id`,
-			newSlug, brandSlug, categorySlug, newName, description, priceCents, compareAt, deliveryLabel, imageURL, sellerID, productType, craftAttrs, searchTags,
+			INSERT INTO products(slug,brand_slug,category_slug,name,description,price_cents,compare_at_cents,delivery_label,image_url,seller_id,status,product_type,craft_attributes,search_tags,preparation_days,returnable,return_window_days)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'draft',$11,$12,$13,$14,$15,$16) RETURNING id`,
+			newSlug, brandSlug, categorySlug, newName, description, priceCents, compareAt, deliveryLabel, imageURL, sellerID, productType, craftAttrs, searchTags, prepDays, returnable, returnDays,
 		).Scan(&newID); err != nil {
 			return mapCommerceError(err)
 		}
@@ -561,7 +565,8 @@ func (r *SellerStudioRepository) SellerControlMetrics(ctx context.Context, selle
 		SELECT
 			(length(trim(COALESCE(s.display_name,''))) > 0 AND length(trim(COALESCE(s.public_location,''))) > 0 AND length(trim(COALESCE(s.public_story,''))) > 0),
 			EXISTS(SELECT 1 FROM seller_addresses sa WHERE sa.seller_id = s.id),
-			EXISTS(SELECT 1 FROM seller_bank_accounts sb WHERE sb.seller_id = s.id),
+			EXISTS(SELECT 1 FROM seller_bank_accounts sb WHERE sb.seller_id = s.id AND sb.verification_status <> 'rejected'),
+			COALESCE((SELECT sb.verification_status FROM seller_bank_accounts sb WHERE sb.seller_id = s.id), 'missing'),
 			EXISTS(SELECT 1 FROM products p WHERE p.seller_id = s.id AND p.status <> 'archived'),
 			EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.seller_id = s.id AND sf.lifecycle_status IN ('ready_to_ship','shipped','delivered')),
 			(SELECT COUNT(*) FROM seller_fulfillments sf JOIN orders o ON o.id=sf.order_id WHERE sf.seller_id = s.id AND sf.lifecycle_status = 'new' AND o.status IN ('paid','confirmed','packed','shipped','delivered')),
@@ -570,20 +575,63 @@ func (r *SellerStudioRepository) SellerControlMetrics(ctx context.Context, selle
 			(SELECT COUNT(*) FROM seller_fulfillments sf JOIN orders o ON o.id=sf.order_id WHERE sf.seller_id = s.id AND o.status IN ('paid','confirmed','packed','shipped','delivered') AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date),
 			(SELECT COUNT(*) FROM products p WHERE p.seller_id = s.id AND p.status = 'approved')
 		FROM sellers s WHERE s.id = $1`, sellerID).Scan(
-		&m.ShopProfileDone, &m.AddressesDone, &m.BankDone, &m.FirstProductDone, &m.FirstOrderFulfilled,
+		&m.ShopProfileDone, &m.AddressesDone, &m.BankDone, &m.BankStatus, &m.FirstProductDone, &m.FirstOrderFulfilled,
 		&m.ConfirmCount, &m.PackCount, &m.PickupCount, &m.OrdersTodayCount, &m.ActiveProductsCount,
 	); err != nil {
 		return m, err
 	}
 
 	_ = r.pool.QueryRow(ctx, `
+		WITH ledger_classified AS (
+			SELECT
+				sl.net_cents,
+				sl.status,
+				ss.id AS settlement_row_id,
+				ss.status AS settlement_status,
+				ss.paid_at AS settlement_paid_at,
+				(
+					sl.status='open' AND ss.id IS NULL
+					AND (
+						sl.order_id IS NULL
+						OR (sl.net_cents<=0 AND EXISTS(SELECT 1 FROM seller_ledger orig WHERE orig.order_id=sl.order_id AND orig.seller_id=sl.seller_id AND orig.entry_type='sale' AND orig.status='settled'))
+						OR marketplace_payout_eligible(sl.order_id, sl.seller_id)
+					)
+					AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=sl.order_id AND o.payment_review_required)
+				) AS is_eligible,
+				(
+					sl.status='open' AND ss.id IS NULL AND sl.order_id IS NOT NULL
+					AND (
+						EXISTS(SELECT 1 FROM orders o WHERE o.id=sl.order_id AND o.payment_review_required)
+						OR EXISTS(SELECT 1 FROM marketplace_cases c WHERE c.order_id=sl.order_id AND (c.seller_id IS NULL OR c.seller_id=sl.seller_id) AND c.status='open')
+						OR EXISTS(SELECT 1 FROM return_requests rr WHERE rr.order_id=sl.order_id AND rr.status NOT IN ('rejected','completed'))
+						OR EXISTS(SELECT 1 FROM support_tickets st WHERE st.order_id=sl.order_id AND st.status NOT IN ('resolved','closed'))
+						OR EXISTS(SELECT 1 FROM payment_refunds pr WHERE pr.order_id=sl.order_id AND pr.status='pending')
+						OR EXISTS(SELECT 1 FROM marketplace_refunds mr WHERE mr.order_id=sl.order_id AND mr.seller_id=sl.seller_id AND mr.status NOT IN ('processed','rejected'))
+						OR EXISTS(SELECT 1 FROM marketplace_returns mr WHERE mr.order_id=sl.order_id AND mr.seller_id=sl.seller_id AND mr.status NOT IN ('completed','rejected'))
+						OR EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_id=sl.order_id AND mc.seller_id=sl.seller_id AND mc.status NOT IN ('completed','rejected'))
+					)
+				) AS has_blocker
+			FROM seller_ledger sl
+			LEFT JOIN seller_settlements ss ON ss.id = sl.settlement_id
+			WHERE sl.seller_id = $1
+		)
 		SELECT
-			COALESCE(SUM(CASE WHEN sl.status='open' AND (ss.id IS NULL OR ss.status IN ('pending','held')) THEN sl.net_cents ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN ss.status='approved' AND ss.paid_at IS NULL THEN sl.net_cents ELSE 0 END), 0),
-			COALESCE(SUM(CASE WHEN sl.status='settled' OR ss.status='paid' THEN sl.net_cents ELSE 0 END), 0)
-		FROM seller_ledger sl
-		LEFT JOIN seller_settlements ss ON ss.id = sl.settlement_id
-		WHERE sl.seller_id = $1`, sellerID).Scan(&m.PendingPayoutCents, &m.ApprovedPayoutCents, &m.PaidPayoutCents)
+			COALESCE(SUM(CASE WHEN status='open' AND (settlement_row_id IS NULL OR settlement_status IN ('pending','held')) THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN is_eligible THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status='open' AND settlement_row_id IS NULL AND NOT is_eligible AND NOT has_blocker THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status='open' AND settlement_row_id IS NULL AND NOT is_eligible AND has_blocker THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status='open' AND settlement_row_id IS NOT NULL AND settlement_status IN ('pending','held') THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN settlement_status='approved' AND settlement_paid_at IS NULL THEN net_cents ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status='settled' OR settlement_status='paid' THEN net_cents ELSE 0 END), 0)
+		FROM ledger_classified`, sellerID).Scan(
+		&m.PendingPayoutCents,
+		&m.EligiblePayoutCents,
+		&m.OnHoldPayoutCents,
+		&m.UnderReviewPayoutCents,
+		&m.PendingBatchCents,
+		&m.ApprovedPayoutCents,
+		&m.PaidPayoutCents,
+	)
 
 	m.NextPayoutDate = nextWednesdayIST(time.Now())
 

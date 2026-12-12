@@ -13,14 +13,14 @@ import (
 type Product struct {
 	ID, VariantID                                                                                                           int64
 	PriceCents, CompareAtCents                                                                                              int64
-	Available                                                                                                               int
+	Available, PreparationDays, ReturnWindowDays                                                                            int
 	Slug, Name, Description, DeliveryLabel, Seller, SellerSlug, BrandName, Location, Category, ImageURL, ImageSrcSet, Badge string
 	SKU                                                                                                                     string
 	CSRFToken                                                                                                               string
 	Price, CompareAt, Discount                                                                                              string
 	Rating                                                                                                                  string
 	Reviews                                                                                                                 int
-	InStock, HasCompareAt, Saved                                                                                            bool
+	InStock, HasCompareAt, Saved, Returnable                                                                                bool
 	Variants                                                                                                                []ProductVariant
 	Media                                                                                                                   []ProductMedia
 }
@@ -112,6 +112,7 @@ type Order struct {
 	Total                                              string
 	Subtotal, Shipping, Discount                       string
 	Items                                              []CartItem
+	WorkflowVersion                                    int
 	CanCancel, CanRequestReturn, CanRequestRefund      bool
 }
 

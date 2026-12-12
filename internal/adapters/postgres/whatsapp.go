@@ -20,14 +20,14 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 		if _, e := tx.Exec(ctx, `UPDATE transactional_whatsapp SET status='uncertain',updated_at=now() WHERE status='submitting' AND submitted_at<now()-interval '5 minutes'`); e != nil {
 			return e
 		}
-		if _, e := tx.Exec(ctx, `UPDATE transactional_whatsapp m SET status='skipped',outcome_reason='expired_or_account_unavailable',updated_at=now() WHERE status='queued' AND (expires_at<=now() OR NOT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN notification_preferences p ON p.user_id=u.id WHERE u.id=m.user_id AND u.status='active' AND ur.role_slug=m.role_slug AND (SELECT count(*) FROM user_roles WHERE user_id=u.id)=1 AND length(trim(u.phone))>0 AND CASE WHEN m.category='order' THEN COALESCE(p.order_updates,true) ELSE COALESCE(p.maker_messages,true) END))`); e != nil {
+		if _, e := tx.Exec(ctx, `UPDATE transactional_whatsapp m SET status='skipped',outcome_reason='expired_or_account_unavailable',updated_at=now() WHERE status='queued' AND (expires_at<=now() OR NOT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id LEFT JOIN notification_preferences p ON p.user_id=u.id WHERE u.id=m.user_id AND u.status='active' AND ur.role_slug=m.role_slug AND (SELECT count(*) FROM user_roles WHERE user_id=u.id)=1 AND length(trim(CASE WHEN COALESCE(u.whatsapp_same_as_phone,true) OR length(trim(u.whatsapp_phone))=0 THEN u.phone ELSE u.whatsapp_phone END))>0 AND CASE WHEN m.category='order' THEN COALESCE(p.order_updates,true) ELSE COALESCE(p.maker_messages,true) END))`); e != nil {
 			return e
 		}
 		if _, e := tx.Exec(ctx, `UPDATE transactional_whatsapp m SET status='skipped',outcome_reason='stale_package_update',updated_at=now()
 			FROM notifications n WHERE m.status='queued' AND m.notification_id=n.id AND NOT marketplace_package_notice_current(n)`); e != nil {
 			return e
 		}
-		e := tx.QueryRow(ctx, `SELECT m.id,m.user_id,m.template_key,u.phone,m.reference,m.update_label,m.action_path FROM transactional_whatsapp m JOIN users u ON u.id=m.user_id WHERE m.status='queued' AND m.expires_at>now() ORDER BY m.id FOR UPDATE OF m SKIP LOCKED LIMIT 1`).Scan(&job.ID, &job.UserID, &job.TemplateKey, &job.Phone, &job.Reference, &job.Update, &job.ActionPath)
+		e := tx.QueryRow(ctx, `SELECT m.id,m.user_id,m.template_key,CASE WHEN COALESCE(u.whatsapp_same_as_phone,true) OR length(trim(u.whatsapp_phone))=0 THEN u.phone ELSE u.whatsapp_phone END,m.reference,m.update_label,m.action_path FROM transactional_whatsapp m JOIN users u ON u.id=m.user_id WHERE m.status='queued' AND m.expires_at>now() ORDER BY m.id FOR UPDATE OF m SKIP LOCKED LIMIT 1`).Scan(&job.ID, &job.UserID, &job.TemplateKey, &job.Phone, &job.Reference, &job.Update, &job.ActionPath)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return nil
 		}
@@ -56,4 +56,22 @@ func (r *WhatsAppRepository) FinishWhatsApp(ctx context.Context, id int64, resul
 		return ports.ErrInvalidState
 	}
 	return nil
+}
+
+// SkipDisabledWhatsApp marks queued WhatsApp rows skipped cleanly when the WhatsApp provider is disabled.
+func (r *WhatsAppRepository) SkipDisabledWhatsApp(ctx context.Context, limit int) (int64, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	tag, err := r.pool.Exec(ctx, `
+		WITH target AS (
+			SELECT id FROM transactional_whatsapp WHERE status = 'queued' ORDER BY id LIMIT $1
+		)
+		UPDATE transactional_whatsapp m
+		SET status = 'skipped', outcome_reason = 'channel_disabled', updated_at = now()
+		FROM target WHERE m.id = target.id`, limit)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

@@ -9,6 +9,7 @@
   --ui-font: var(--sans,var(--seller-sans,var(--admin-sans,var(--support-sans,"DM Sans",Arial))));
   --ui-danger: #8b241e; --ui-danger-soft: #fae9e4;
   --ui-warning: #794707; --ui-warning-soft: #fff0d5;
+  --ui-info: #154d8a; --ui-info-soft: #e7f0fa;
   --ui-success: #124534; --ui-success-soft: #e1f2e7;
   --ui-neutral: #514b45; --ui-neutral-soft: #efe7da;
   --scroll-thumb: #8b8073; --scroll-track: transparent; --scroll-hover: #625548;
@@ -30,6 +31,7 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .ui-status { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 6px; font: 600 14px/1.5 var(--ui-font); white-space: normal; }
 .ui-status.success { color: var(--ui-success); background: var(--ui-success-soft); }
 .ui-status.warning { color: var(--ui-warning); background: var(--ui-warning-soft); }
+.ui-status.info { color: var(--ui-info); background: var(--ui-info-soft); }
 .ui-status.danger { color: var(--ui-danger); background: var(--ui-danger-soft); }
 .ui-status.neutral { color: var(--ui-neutral); background: var(--ui-neutral-soft); }
 .ui-table-region { max-width: 100%; min-width: 0; overflow: auto; margin-top: 16px; border: 1px solid var(--ui-line); border-radius: 8px; }

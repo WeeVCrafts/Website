@@ -32,43 +32,42 @@ templ SellerParcelWorkspace(p viewmodels.SellerParcelPage) {
 		if p.Preview != nil {
 			@SellerParcelReview(p)
 		} else {
-			@SellerAutomaticPackaging(p)
-			<section class="commerce-panel">
+			<section class="commerce-panel seller-panel">
 				<h2>1. Create a profile</h2>
-				<form class="marketplace-form" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
+				<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
 					<input type="hidden" name="csrf_token" value={p.CSRFToken}/>
 					<input type="hidden" name="phase" value="create"/>
-					<label>Profile name<input name="profile_name" maxlength="80" value={p.Value("profile_name")} required/></label>
-					<div class="guided-field-grid">
+					<label class="seller-form-wide">Profile name<input name="profile_name" maxlength="80" value={p.Value("profile_name")} required/></label>
+					<div class="guided-field-grid seller-form-wide">
 						@SellerParcelMeasurement(p, "weight_grams", "Packed weight (g)", "100", "50000")
 						@SellerParcelMeasurement(p, "length_cm", "Length (cm)", "1", "200")
 						@SellerParcelMeasurement(p, "width_cm", "Width (cm)", "1", "200")
 						@SellerParcelMeasurement(p, "height_cm", "Height (cm)", "1", "200")
 					</div>
-					<button type="submit">Create profile</button>
+					<div class="seller-form-wide"><button type="submit" class="seller-button primary">Create profile</button></div>
 				</form>
 			</section>
 			if len(p.Setup.Profiles) > 0 {
-				<section class="commerce-panel">
+				<section class="commerce-panel seller-panel">
 					<h2>2. Choose a default profile</h2>
 					<p>The default applies to options you assign to follow it. Create a new profile if the measurements change, then preview the reassignment.</p>
-					<form class="marketplace-form" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
+					<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
 						@SellerParcelPreviewFields(p.CSRFToken, "default")
-						<label>Seller default<select name="profile" required>
+						<label class="seller-form-wide">Seller default<select name="profile" required>
 							<option value="">Choose a profile</option>
 							for _, profile := range p.Setup.Profiles {
 								<option value={fmt.Sprint(profile.ID)} selected?={profile.ID == p.Setup.DefaultID}>{sellerParcelLabel(profile)}</option>
 							}
 						</select></label>
-						<button type="submit">Preview default change</button>
+						<div class="seller-form-wide"><button type="submit" class="seller-button outline">Preview default change</button></div>
 					</form>
 				</section>
-				<section class="commerce-panel">
+				<section class="commerce-panel seller-panel">
 					<h2>3. Assign profiles to product options</h2>
 					<p>Choose the options that share these packed measurements. Existing measured overrides keep their own values.</p>
-					<form class="marketplace-form" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
+					<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={templ.SafeURL(parcelSetupPath)}>
 						@SellerParcelPreviewFields(p.CSRFToken, "assign")
-						<label>Use measurements from<select name="profile" required>
+						<label class="seller-form-wide">Use measurements from<select name="profile" required>
 							<option value="">Choose a profile</option>
 							if p.Setup.DefaultID > 0 {
 								<option value="default" selected?={p.Value("profile") == "default"}>Follow seller default</option>
@@ -78,7 +77,7 @@ templ SellerParcelWorkspace(p viewmodels.SellerParcelPage) {
 							}
 							<option value="none" selected?={p.Value("profile") == "none"}>Clear profile assignment</option>
 						</select></label>
-						<fieldset>
+						<fieldset class="seller-form-wide">
 							<legend>Product options on this page</legend>
 							for _, option := range p.Setup.Options {
 								<label><input name="option_id" type="checkbox" value={fmt.Sprint(option.ID)} disabled?={option.Measured} checked?={slices.Contains(p.Values["option_id"],fmt.Sprint(option.ID))}/>{option.Product} · {option.SKU} <small>{option.Source}</small></label>
@@ -87,19 +86,20 @@ templ SellerParcelWorkspace(p viewmodels.SellerParcelPage) {
 								<p>Add an active product option to assign it a parcel profile.</p>
 							}
 						</fieldset>
-						<button type="submit">Preview assignments</button>
+						<div class="seller-form-wide"><button type="submit" class="seller-button outline">Preview assignments</button></div>
 					</form>
 					if p.Setup.Next > 0 {
 						<a href={templ.SafeURL(fmt.Sprintf("%s&before=%d",parcelSetupPath,p.Setup.Next))}>More product options</a>
 					}
 				</section>
 			}
+			@SellerAutomaticPackaging(p)
 		}
 	</section>
 }
 
 templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
-	<section class="commerce-panel" id="packaging-boxes">
+	<section class="commerce-panel seller-panel" id="packaging-boxes">
 		<h2>My packaging boxes</h2>
 		if len(p.Setup.PackingPickups) == 0 {
 			<p>Verify your Shiprocket pickup location in fulfillment setup before adding boxes.</p>
@@ -109,46 +109,46 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 					<input type="hidden" name="phase" value="archive_carton"/>
 					<input type="hidden" name="carton_id" value={ fmt.Sprint(box.ID) }/>
-					<p><strong>{ box.Name }</strong> · { fmt.Sprintf("%d × %d × %d mm outside",box.Outside.L,box.Outside.W,box.Outside.H) } · { box.Pickup }</p>
+					<p><strong>{ box.Name }</strong> · { fmt.Sprintf("%.1f × %.1f × %.1f cm (%d × %d × %d mm outside)", float64(box.Outside.L)/10.0, float64(box.Outside.W)/10.0, float64(box.Outside.H)/10.0, box.Outside.L, box.Outside.W, box.Outside.H) } · { box.Pickup }</p>
 					if box.Available != nil {
 						<p>{ fmt.Sprintf("%d available for new orders",*box.Available) }</p>
 					}
-					<button type="submit">Retire { box.Name }</button>
+					<button type="submit" class="seller-button outline">Retire { box.Name }</button>
 				</form>
 			}
 			<details open?={ p.Value("phase") == "save_carton" }>
 				<summary>Add or update a box</summary>
-				<p>Measure the usable space inside and the sealed box outside. A small box might measure 120 × 100 × 60 mm outside. Save an existing name to replace its measurements for future orders.</p>
-				<form class="marketplace-form" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>
+				<p>Measure usable inside and sealed outside dimensions in centimetres (for example, 12.0 × 10.0 × 6.0 cm). Save an existing name to update it for future orders.</p>
+				<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>
 					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 					<input type="hidden" name="phase" value="save_carton"/>
-					<label>Box name<input name="carton_name" maxlength="80" value={ p.Value("carton_name") } required/></label>
+					<label class="seller-form-wide">Box name<input name="carton_name" maxlength="80" value={ p.Value("carton_name") } required/></label>
 					@SellerPackingPickup(p)
 					@SellerPackingDimensions(p, "inner", "Inside", true)
 					@SellerPackingDimensions(p, "outer", "Outside", true)
-					<div class="guided-field-grid">
+					<div class="guided-field-grid seller-form-wide">
 						@SellerParcelMeasurement(p,"tare","Empty box (g)","1","50000")
 						@SellerParcelMeasurement(p,"filler","Filler and tape (g)","0","50000")
 						@SellerParcelMeasurement(p,"gross","Maximum loaded weight (g)","1","50000")
-						<label>Cost per box (paise)<input name="material_cents" type="number" min="0" max="10000000" value={ p.Value("material_cents") }/></label>
+						<label>Cost per box (₹)<input name="material_rupees" type="number" min="0" max="100000" step="0.01" inputmode="decimal" value={ p.Value("material_rupees") }/></label>
 						<label>Available box stock (optional)<input name="stock" type="number" min="0" max="1000000" value={ p.Value("stock") }/><small>Leave blank if you replenish this box as needed.</small></label>
 					</div>
-					<label><input type="checkbox" name="verified" value="yes" required/>I measured this box and stock it at this pickup location.</label>
-					<button type="submit">Save box</button>
+					<label class="seller-form-wide"><input type="checkbox" name="verified" value="yes" required/>I measured this box and stock it at this pickup location.</label>
+					<div class="seller-form-wide"><button type="submit" class="seller-button primary">Save box</button></div>
 				</form>
 			</details>
 		}
 	</section>
 	if len(p.Setup.Options) > 0 {
-		<section class="commerce-panel" id="wrapped-products">
+		<section class="commerce-panel seller-panel" id="wrapped-products">
 			<h2>Wrapped product measurements</h2>
 			<details open?={ p.Value("phase") == "save_wrap" || p.Value("variant_id") != "" }>
 				<summary>Measure a product option</summary>
-				<p>Measure one unit before and after its individual wrapping. Include protection around fragile pieces. Use the actual weight in grams.</p>
-				<form class="marketplace-form" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>
+				<p>Measure one unit before and after individual wrapping in centimetres and grams, including protection for fragile pieces.</p>
+				<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>
 					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 					<input type="hidden" name="phase" value="save_wrap"/>
-					<label>Product option<select name="variant_id" required>
+					<label class="seller-form-wide">Product option<select name="variant_id" required>
 						<option value="">Choose an option</option>
 						for _, option := range p.Setup.Options {
 							<option value={ fmt.Sprint(option.ID) } selected?={ p.Value("variant_id")==fmt.Sprint(option.ID) }>{ option.Product } · { option.SKU }</option>
@@ -157,36 +157,36 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 					@SellerPackingPickup(p)
 					@SellerPackingDimensions(p,"raw","Unwrapped product",true)
 					@SellerParcelMeasurement(p,"raw_weight","Unwrapped weight (g)","1","50000")
-					<label><input type="checkbox" name="same_as_raw" value="yes" checked?={ p.Value("same_as_raw")=="yes" }/>Reuse the unwrapped measurements. This option needs no individual wrapping.</label>
+					<label class="seller-form-wide"><input type="checkbox" name="same_as_raw" value="yes" checked?={ p.Value("same_as_raw")=="yes" }/>Reuse the unwrapped measurements. This option needs no individual wrapping.</label>
 					@SellerPackingDimensions(p,"wrap","Wrapped product",false)
 					<label>Wrapped weight (g)<input name="wrap_weight" type="number" min="1" max="50000" value={ p.Value("wrap_weight") }/></label>
-					<label>Working days before pickup<input name="preparation_days" type="number" min="1" max="14" value={ p.Value("preparation_days") }/><small>Count Monday to Friday. Leave blank to estimate two working days.</small></label>
+					<label>Working days before pickup<input name="preparation_days" type="number" min="0" max="14" value={ p.Value("preparation_days") }/><small>0 = same working day (Mon–Fri). Leave blank to estimate 2 working days.</small></label>
 					<label>Allowed rotation<select name="rotation">
 						<option value="fixed" selected?={ p.Value("rotation")=="fixed" }>Fixed orientation</option>
 						<option value="upright" selected?={ p.Value("rotation")=="upright" }>Keep upright. Turning on the base is safe.</option>
 						<option value="any" selected?={ p.Value("rotation")=="any" }>Any side</option>
 					</select></label>
-					<label><input name="separate" value="yes" type="checkbox" checked?={ p.Value("separate")=="yes" }/>Ship each unit in its own box</label>
-					<label><input name="fragile" value="yes" type="checkbox" checked?={ p.Value("fragile")=="yes" }/>Fragile. Keep weight off this item.</label>
+					<label class="seller-form-wide"><input name="separate" value="yes" type="checkbox" checked?={ p.Value("separate")=="yes" }/>Ship each unit in its own box</label>
+					<label class="seller-form-wide"><input name="fragile" value="yes" type="checkbox" checked?={ p.Value("fragile")=="yes" }/>Fragile. Keep weight off this item.</label>
 					<label>Maximum safe load on top (g)<input name="top_load" type="number" min="0" max="50000" value={ p.Value("top_load") }/><small>Leave blank if nothing can sit on top.</small></label>
-					<label><input type="checkbox" name="verified" value="yes" required/>I measured this option and checked its packing restrictions.</label>
-					<button type="submit">Save measurements</button>
+					<label class="seller-form-wide"><input type="checkbox" name="verified" value="yes" required/>I measured this option and checked its packing restrictions.</label>
+					<div class="seller-form-wide"><button type="submit" class="seller-button primary">Save measurements</button></div>
 				</form>
 			</details>
 		</section>
 	}
 	if len(p.Setup.Options) > 0 && len(p.Setup.PackingPickups) > 0 {
-		<section class="commerce-panel" id="box-fit">
+		<section class="commerce-panel seller-panel" id="box-fit">
 			<h2>Check what fits in one box</h2>
 			<p>Choose two measured options from the same pickup, or select the same option twice to test two units.</p>
-			<form class="marketplace-form" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath+"#box-fit") }>
+			<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath+"#box-fit") }>
 				<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 				<input type="hidden" name="phase" value="check_box_fit"/>
-				<div class="guided-field-grid">
+				<div class="guided-field-grid seller-form-wide">
 					@SellerFitOption(p, "first_option", "First product option")
 					@SellerFitOption(p, "second_option", "Second product option")
 				</div>
-				<button type="submit">Find a box</button>
+				<div class="seller-form-wide"><button type="submit" class="seller-button outline">Find a box</button></div>
 			</form>
 			if p.BoxFit != nil {
 				<div role="status">
@@ -198,7 +198,7 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 						<p>No available box fits these options together under their saved packing rules.</p>
 					} else {
 						<p><strong>{ p.BoxFit.Box.CartonName }</strong> is the smallest available box that fits both items at { p.BoxFit.Pickup }.</p>
-						<p>{ fmt.Sprintf("%d × %d × %d mm outside · estimated packed weight %d g", p.BoxFit.Box.Outside.L, p.BoxFit.Box.Outside.W, p.BoxFit.Box.Outside.H, p.BoxFit.Box.Weight) }</p>
+						<p>{ fmt.Sprintf("%.1f × %.1f × %.1f cm (%d × %d × %d mm outside) · estimated packed weight %d g", float64(p.BoxFit.Box.Outside.L)/10.0, float64(p.BoxFit.Box.Outside.W)/10.0, float64(p.BoxFit.Box.Outside.H)/10.0, p.BoxFit.Box.Outside.L, p.BoxFit.Box.Outside.W, p.BoxFit.Box.Outside.H, p.BoxFit.Box.Weight) }</p>
 						<p>Use the checkout packing plan for the final carton and courier.</p>
 					}
 				</div>
@@ -228,11 +228,11 @@ templ SellerPackingPickup(p viewmodels.SellerParcelPage) {
 }
 
 templ SellerPackingDimensions(p viewmodels.SellerParcelPage, prefix, name string, required bool) {
-	<fieldset class="guided-field-grid">
-		<legend>{ name } (mm)</legend>
-		<label>Length<input name={ prefix+"_l" } type="number" min="1" max="2000" value={ p.Value(prefix+"_l") } required?={ required }/></label>
-		<label>Width<input name={ prefix+"_w" } type="number" min="1" max="2000" value={ p.Value(prefix+"_w") } required?={ required }/></label>
-		<label>Height<input name={ prefix+"_h" } type="number" min="1" max="2000" value={ p.Value(prefix+"_h") } required?={ required }/></label>
+	<fieldset class="guided-field-grid seller-form-wide">
+		<legend>{ name } (cm)</legend>
+		<label>Length (cm)<input name={ prefix+"_l_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_l_cm") } required?={ required }/></label>
+		<label>Width (cm)<input name={ prefix+"_w_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_w_cm") } required?={ required }/></label>
+		<label>Height (cm)<input name={ prefix+"_h_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_h_cm") } required?={ required }/></label>
 	</fieldset>
 }
 

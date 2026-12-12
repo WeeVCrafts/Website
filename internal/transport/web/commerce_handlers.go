@@ -727,6 +727,13 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Preparation time invalid", "Choose a preparation time from same working day to 14 working days.")
 		return
 	}
+	returnable, returnWindowDays, returnOK := readSellerReturnPolicy(w, r)
+	if !returnOK {
+		h.renderError(w, http.StatusUnprocessableEntity, "Return window invalid", "Choose a return window between 7 and 30 days for returnable items.")
+		return
+	}
+	input.Returnable = returnable
+	input.ReturnWindowDays = returnWindowDays
 	saved, updateErr := h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, productID, input)
 	if updateErr != nil {
 		if errors.Is(updateErr, ports.ErrDraftStockConflict) {
@@ -852,9 +859,15 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, http.StatusUnprocessableEntity, "Preparation time invalid", "Choose a preparation time from same working day to 14 working days.")
 		return
 	}
+	returnable, returnWindowDays, returnOK := readSellerReturnPolicy(w, r)
+	if !returnOK {
+		h.renderError(w, http.StatusUnprocessableEntity, "Return window invalid", "Choose a return window between 7 and 30 days for returnable items.")
+		return
+	}
 	productType, craftAttrs := craftAttributesFromForm(r)
 	product, err := h.commerceCatalog.CreateDraft(r.Context(), session.UserID, domaincommerce.ProductDraftInput{
 		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default", PreparationDays: preparationDays,
+		Returnable: returnable, ReturnWindowDays: returnWindowDays,
 		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL, ProductType: productType, CraftAttributes: craftAttrs,
 	})
 	if err != nil {
@@ -892,6 +905,24 @@ func readSellerPreparation(w http.ResponseWriter, r *http.Request, value **int) 
 	}
 	*value = &days
 	return true
+}
+
+func readSellerReturnPolicy(w http.ResponseWriter, r *http.Request) (bool, int, bool) {
+	rawReturnable := strings.ToLower(strings.TrimSpace(r.FormValue("returnable")))
+	returnable := rawReturnable == "1" || rawReturnable == "true" || rawReturnable == "yes" || rawReturnable == "on"
+	if !returnable {
+		return false, 0, true
+	}
+	rawDays := strings.TrimSpace(r.FormValue("return_window_days"))
+	if rawDays == "" {
+		return true, 7, true
+	}
+	days, err := strconv.Atoi(rawDays)
+	if err != nil || days < 7 || days > 30 {
+		w.Header().Set("X-Seller-Product-Field", "return_window_days")
+		return false, 0, false
+	}
+	return true, days, true
 }
 
 func productSlug(value string) string {
@@ -1401,9 +1432,18 @@ func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.Pr
 	}
 	useDefault := r.FormValue("listing_parcel") == "default"
 	productType, craftAttrs := craftAttributesFromForm(r)
+	returnable := strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "1") || strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "true")
+	returnWindowDays, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("return_window_days")))
+	if !returnable {
+		returnWindowDays = 0
+	} else if returnWindowDays < 7 || returnWindowDays > 30 {
+		returnWindowDays = 7
+	}
 	return domaincommerce.ProductDraftInput{
 		ShippingParcel:         parcel,
 		UseSellerParcelDefault: useDefault,
+		Returnable:             returnable,
+		ReturnWindowDays:       returnWindowDays,
 		SearchTags:             strings.Split(r.FormValue("search_tags"), ","),
 		Slug:                   slug, BrandSlug: brandSlug, BrandName: brandName,
 		CategorySlug: categorySlug, CategoryName: categoryName, Name: name,

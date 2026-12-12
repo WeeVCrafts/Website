@@ -21,6 +21,7 @@ templ StudioDashboard(p viewmodels.SellerAdminPage) {
 					</nav>
 				</section>
 			}
+			@StudioBankAlertBanner(p, false)
 			<section class="sr-hero-banner seller-panel">
 				<div class="sr-hero-copy">
 					<div class="sr-title-row">
@@ -105,15 +106,21 @@ templ StudioDashboard(p viewmodels.SellerAdminPage) {
 				<a class="sr-kpi-card" href="/seller-admin/earnings">
 					<span class="sr-kpi-icon"><span class="material-symbols-outlined" aria-hidden="true">account_balance_wallet</span></span>
 					<div>
-						<strong>{ p.PendingPayoutRupees }</strong>
-						<span>Next Payout · { p.NextPayoutDate }</span>
+						<strong>{ studioOrZero(p.EligiblePayoutRupees) }</strong>
+						<span>Eligible Now · Next Wed ({ p.NextPayoutDate })</span>
 						<small>
-							if p.ApprovedPayoutRupees != "₹0" && p.ApprovedPayoutRupees != "" {
-								{ p.ApprovedPayoutRupees } Approved for Payment
-							} else {
-								{ p.PaidPayoutRupees } paid lifetime
-							}
+							Hold/return window: { studioOrZero(p.OnHoldPayoutRupees) } · Approved: { studioOrZero(p.ApprovedPayoutRupees) }
 						</small>
+						if p.UnderReviewPayoutRupees != "" && p.UnderReviewPayoutRupees != "₹0" {
+							<small>Under dispute/case review: { p.UnderReviewPayoutRupees }</small>
+						}
+						if p.BankStatus == "missing" || p.BankStatus == "rejected" {
+							<div class="sr-payout-split"><span class="ui-status danger">Add bank account for payment</span></div>
+						} else if p.BankStatus == "pending" {
+							<div class="sr-payout-split"><span class="ui-status info">Bank verification pending</span></div>
+						} else {
+							<div class="sr-payout-split"><span>{ studioOrZero(p.PaidPayoutRupees) } paid lifetime</span></div>
+						}
 					</div>
 				</a>
 			</section>
@@ -628,6 +635,30 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 							</select>
 						</label>
 						<p class="sr-help" id="seller-preparation-help">Allow for packing or personalisation before courier pickup. Working days are Monday to Friday.</p>
+						<fieldset class="sr-radio-group seller-form-wide" data-returnable-group>
+							<legend>Return Policy for Buyers *</legend>
+							<p class="sr-help">Damaged, defective, or wrong items remain protected within 48 hours of delivery. Choose if buyers can also return for change of mind.</p>
+							<div class="sr-radio-row">
+								<label class="sr-return-choice">
+									<input type="radio" name="returnable" value="0" checked?={ !form.Returnable }/>
+									<span><strong>Non-returnable</strong> (final craft sale · payouts batch Wednesday after 7-day hold)</span>
+								</label>
+								<label class="sr-return-choice">
+									<input type="radio" name="returnable" value="1" checked?={ form.Returnable }/>
+									<span><strong>Returnable</strong> (allows buyer returns · payouts batch after return window closes)</span>
+								</label>
+							</div>
+						</fieldset>
+						<label class="seller-form-wide" data-return-window-row hidden?={ !form.Returnable }>
+							Return window after delivery *
+							<select name="return_window_days" disabled?={ !form.Returnable }>
+								<option value="7" selected?={ form.ReturnWindowDays == "" || form.ReturnWindowDays == "7" }>7 days after delivery</option>
+								<option value="10" selected?={ form.ReturnWindowDays == "10" }>10 days after delivery</option>
+								<option value="14" selected?={ form.ReturnWindowDays == "14" }>14 days after delivery</option>
+								<option value="21" selected?={ form.ReturnWindowDays == "21" }>21 days after delivery</option>
+								<option value="30" selected?={ form.ReturnWindowDays == "30" }>30 days after delivery</option>
+							</select>
+						</label>
 						<h2>Packed Parcel Measurements</h2>
 						<p class="sr-help">Accurate packed dimensions ensure correct Shiprocket courier calculation and prevent weight disputes.</p>
 						<label>
@@ -648,9 +679,9 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 						</label>
 						<div class="seller-form-grid" data-custom-parcel-fields>
 							<label>Packed Weight (grams, min 100g) *<input type="number" name="shipping_weight_g" min="100" max="50000" value={ form.Input["shipping_weight_g"] } placeholder="450"/></label>
-							<label>Length (cm) *<input type="number" name="shipping_length_cm" min="1" max="250" value={ form.Input["shipping_length_cm"] } placeholder="24"/></label>
-							<label>Width (cm) *<input type="number" name="shipping_width_cm" min="1" max="250" value={ form.Input["shipping_width_cm"] } placeholder="18"/></label>
-							<label>Height (cm) *<input type="number" name="shipping_height_cm" min="1" max="250" value={ form.Input["shipping_height_cm"] } placeholder="10"/></label>
+							<label>Length (cm) *<input type="number" name="shipping_length_cm" min="1" max="200" value={ form.Input["shipping_length_cm"] } placeholder="24"/></label>
+							<label>Width (cm) *<input type="number" name="shipping_width_cm" min="1" max="200" value={ form.Input["shipping_width_cm"] } placeholder="18"/></label>
+							<label>Height (cm) *<input type="number" name="shipping_height_cm" min="1" max="200" value={ form.Input["shipping_height_cm"] } placeholder="10"/></label>
 						</div>
 					</div>
 
@@ -671,6 +702,7 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 								<div><dt>Selling Price</dt><dd data-rev="price">{ rupeesValue(form.PriceCents, "") }</dd></div>
 								<div><dt>Stock</dt><dd data-rev="stock">{ form.InitialStock }</dd></div>
 								<div><dt>Ready to ship in</dt><dd data-rev="preparation">—</dd></div>
+								<div><dt>Return policy</dt><dd data-rev="returns">—</dd></div>
 								<div><dt>Parcel Weight</dt><dd data-rev="parcel">{ form.Input["shipping_weight_g"] }</dd></div>
 							</dl>
 						</div>
@@ -742,4 +774,43 @@ func rupeesValue(cents, fallback string) string {
 		return fallback
 	}
 	return rupeeInput(strings.TrimSpace(cents))
+}
+
+func studioOrZero(val string) string {
+	if strings.TrimSpace(val) == "" {
+		return "₹0"
+	}
+	return val
+}
+
+templ StudioBankAlertBanner(p viewmodels.SellerAdminPage, warnIfUnloaded bool) {
+	if p.BankStatus == "missing" || p.BankStatus == "rejected" || (warnIfUnloaded && p.BankAccount == nil && p.BankStatus == "") {
+		<div class="sr-bank-banner is-danger" role="status">
+			<div class="sr-bank-banner-copy">
+				<span class="material-symbols-outlined" aria-hidden="true">error</span>
+				<div>
+					<strong>
+						if p.BankStatus == "rejected" {
+							Bank account verification rejected — update details for payment
+						} else {
+							Add bank account details for payment
+						}
+					</strong>
+					<p>Your payouts wait on hold until you add an active Indian bank account and Ops completes verification.</p>
+				</div>
+			</div>
+			<a class="seller-button danger outline sr-btn-sm" href="/seller-admin/settings?tab=payments#seller-bank-form">Add Bank Account</a>
+		</div>
+	} else if p.BankStatus == "pending" {
+		<div class="sr-bank-banner is-info" role="status">
+			<div class="sr-bank-banner-copy">
+				<span class="material-symbols-outlined" aria-hidden="true">info</span>
+				<div>
+					<strong>Bank account verification pending</strong>
+					<p>We received your bank details. Eligible Wednesday batches wait until our finance team marks your account verified.</p>
+				</div>
+			</div>
+			<a class="seller-button outline sr-btn-sm" href="/seller-admin/settings?tab=payments#seller-bank-form">Review Bank Details</a>
+		</div>
+	}
 }

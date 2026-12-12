@@ -15,7 +15,11 @@ type WhatsAppProcessor struct {
 
 func (p *WhatsAppProcessor) Process(ctx context.Context, limit int) (int, error) {
 	if p.Sender == nil {
-		return 0, nil
+		if p.Store == nil {
+			return 0, nil
+		}
+		skipped, err := p.Store.SkipDisabledWhatsApp(ctx, 100)
+		return int(skipped), err
 	}
 	if p.Store == nil {
 		return 0, errors.New("WhatsApp delivery store unavailable")

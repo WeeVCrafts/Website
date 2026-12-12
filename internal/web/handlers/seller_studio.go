@@ -573,6 +573,7 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 		page.OwnContentHeading = true
 		h.loadSellerProductCounts(r, page, sellerID)
 		h.loadSellerOrderCounts(r, page, sellerID)
+		h.loadSellerBankAccount(r, page, studio, sellerID)
 		h.loadSellerControlMetrics(r, page, studio, sellerID)
 		page.TodayOrders = h.sellerTodayOrders(r, sellerID)
 		h.enrichOrdersMetadata(r, page.TodayOrders, sellerID)
@@ -588,8 +589,9 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 	case "earnings":
 		page.Title = "Earnings & Payouts"
 		page.Subtitle = "Track sales, transparent 9% marketplace fees, and payout settlements."
-		h.enrichEarningsPage(r, page, sellerID)
 		h.loadSellerBankAccount(r, page, studio, sellerID)
+		h.loadSellerControlMetrics(r, page, studio, sellerID)
+		h.enrichEarningsPage(r, page, sellerID)
 	case "analytics":
 		page.Title = "Analytics"
 		page.Subtitle = "Understand your performance and grow your craft sales."
@@ -661,10 +663,17 @@ func (h *LivePortalHandler) loadSellerControlMetrics(r *http.Request, page *view
 		page.ActionPackCount = metrics.PackCount
 		page.ActionPickupCount = metrics.PickupCount
 		page.OrdersTodayCount = metrics.OrdersTodayCount
+		page.EligiblePayoutRupees = formatIndianRupees(metrics.EligiblePayoutCents)
+		page.OnHoldPayoutRupees = formatIndianRupees(metrics.OnHoldPayoutCents)
+		page.UnderReviewPayoutRupees = formatIndianRupees(metrics.UnderReviewPayoutCents)
+		page.PendingBatchRupees = formatIndianRupees(metrics.PendingBatchCents)
 		page.PendingPayoutRupees = formatIndianRupees(metrics.PendingPayoutCents)
 		page.ApprovedPayoutRupees = formatIndianRupees(metrics.ApprovedPayoutCents)
 		page.PaidPayoutRupees = formatIndianRupees(metrics.PaidPayoutCents)
 		page.NextPayoutDate = metrics.NextPayoutDate
+		if metrics.BankStatus != "" {
+			page.BankStatus = metrics.BankStatus
+		}
 		if page.TotalSalesRupees == "" {
 			page.TotalSalesRupees = formatIndianRupees(metrics.WeeklySalesCents)
 		}
@@ -687,13 +696,19 @@ func (h *LivePortalHandler) loadSellerAddresses(r *http.Request, page *viewmodel
 }
 
 func (h *LivePortalHandler) loadSellerBankAccount(r *http.Request, page *viewmodels.SellerAdminPage, studio *postgres.SellerStudioRepository, sellerID int64) {
+	page.BankStatus = "missing"
 	if bank, err := studio.GetSellerBankAccount(r.Context(), sellerID); err == nil && bank != nil {
+		status := strings.TrimSpace(bank.VerificationStatus)
+		if status == "" {
+			status = "pending"
+		}
+		page.BankStatus = status
 		page.BankAccount = &viewmodels.SellerBankView{
 			ID: bank.ID, AccountHolderName: bank.AccountHolderName,
 			AccountNumberMask: "•••• " + bank.AccountNumberLast4, IFSCCode: bank.IFSCCode,
 			BankName: bank.BankName, BranchName: bank.BranchName, AccountType: bank.AccountType,
-			UPIID: bank.UPIID, VerificationStatus: bank.VerificationStatus,
-			Verified: bank.VerificationStatus == "verified",
+			UPIID: bank.UPIID, VerificationStatus: status,
+			Verified: status == "verified",
 		}
 	}
 }
@@ -1004,7 +1019,7 @@ func (h *LivePortalHandler) enrichStorefrontPage(r *http.Request, page *viewmode
 	if reviews > 0 {
 		page.StorefrontRating = fmt.Sprintf("%.1f", rating)
 	} else {
-		page.StorefrontRating = "4.9"
+		page.StorefrontRating = "New"
 	}
 	page.StorefrontReviewCount = reviews
 
@@ -1099,13 +1114,19 @@ func (h *LivePortalHandler) enrichSettingsPage(r *http.Request, page *viewmodels
 			UPIID              string `json:"upi_id"`
 			VerificationStatus string `json:"verification_status"`
 		}
+		page.BankStatus = "missing"
 		if len(bankRaw) > 0 && string(bankRaw) != "null" && json.Unmarshal(bankRaw, &b) == nil && b.ID > 0 {
+			status := strings.TrimSpace(b.VerificationStatus)
+			if status == "" {
+				status = "pending"
+			}
+			page.BankStatus = status
 			page.BankAccount = &viewmodels.SellerBankView{
 				ID: b.ID, AccountHolderName: b.AccountHolderName,
 				AccountNumberMask: "•••• " + b.AccountNumberLast4, IFSCCode: b.IFSCCode,
 				BankName: b.BankName, BranchName: b.BranchName, AccountType: b.AccountType,
-				UPIID: b.UPIID, VerificationStatus: b.VerificationStatus,
-				Verified: b.VerificationStatus == "verified",
+				UPIID: b.UPIID, VerificationStatus: status,
+				Verified: status == "verified",
 			}
 		}
 	}

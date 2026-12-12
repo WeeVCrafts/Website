@@ -71,7 +71,7 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 	stockConflict := response.status == http.StatusConflict && field == "initial_stock"
 	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable || stockConflict {
 		input := make(map[string]string)
-		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm"} {
+		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm", "returnable", "return_window_days"} {
 			input[name] = mutation.FormValue(name)
 		}
 		if _, present := mutation.Form["preparation_days"]; present {
@@ -101,6 +101,8 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 			message = "Enter a whole stock quantity between zero and 100,000."
 		case "preparation_days":
 			message = "Choose a preparation time from same working day to 14 working days."
+		case "return_window_days":
+			message = "Choose a return window between 7 and 30 days for returnable items."
 		case "image_file":
 			message = "Choose a JPEG, PNG or WebP image up to 25 MB."
 		case "listing_parcel":
@@ -157,6 +159,12 @@ func applySellerProductInput(r *http.Request, form *viewmodels.SellerProductForm
 	}
 	if days, exists := state.input["preparation_days"]; exists {
 		form.PreparationDays = days
+	}
+	if ret, exists := state.input["returnable"]; exists {
+		form.Returnable = ret == "1" || ret == "true" || ret == "yes" || ret == "on"
+	}
+	if rw, exists := state.input["return_window_days"]; exists {
+		form.ReturnWindowDays = rw
 	}
 	form.Description, form.Image = state.input["description"], state.input["image_url"]
 }

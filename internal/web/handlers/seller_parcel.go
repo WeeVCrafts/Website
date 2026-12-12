@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
@@ -21,8 +23,32 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 		phase := p.Values.Get("phase")
 		var err error
 		num := func(key string) int { n, _ := strconv.Atoi(p.Values.Get(key)); return n }
+		cmOrMM := func(keyCM, keyMM string) int {
+			if raw := strings.TrimSpace(p.Values.Get(keyCM)); raw != "" {
+				v, parseErr := strconv.ParseFloat(raw, 64)
+				if parseErr != nil || v <= 0 {
+					return -1
+				}
+				return int(math.Round(v * 10))
+			}
+			return num(keyMM)
+		}
+		rupeesOrCents := func(keyRupees, keyCents string) int {
+			if raw := strings.TrimSpace(p.Values.Get(keyRupees)); raw != "" {
+				v, parseErr := strconv.ParseFloat(raw, 64)
+				if parseErr != nil || v < 0 {
+					return -1
+				}
+				return int(math.Round(v * 100))
+			}
+			return num(keyCents)
+		}
 		dimensions := func(prefix string) packaging.Size {
-			return packaging.Size{L: num(prefix + "_l"), W: num(prefix + "_w"), H: num(prefix + "_h")}
+			return packaging.Size{
+				L: cmOrMM(prefix+"_l_cm", prefix+"_l"),
+				W: cmOrMM(prefix+"_w_cm", prefix+"_w"),
+				H: cmOrMM(prefix+"_h_cm", prefix+"_h"),
+			}
 		}
 		switch phase {
 		case "create":
@@ -35,7 +61,7 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 				break
 			}
 			carton := packaging.Carton{Name: p.Value("carton_name"), Pickup: p.Value("packing_pickup"), Inside: dimensions("inner"), Outside: dimensions("outer"),
-				Tare: num("tare"), Filler: num("filler"), MaxGross: num("gross"), MaterialCents: num("material_cents")}
+				Tare: num("tare"), Filler: num("filler"), MaxGross: num("gross"), MaterialCents: rupeesOrCents("material_rupees", "material_cents")}
 			if stock := p.Value("stock"); stock != "" {
 				count, parseErr := strconv.Atoi(stock)
 				if parseErr != nil {
@@ -65,7 +91,7 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 				TurnUpright: rotation == "upright", FullRotation: rotation == "any"}
 			if raw := p.Value("preparation_days"); raw != "" {
 				item.PreparationDays, err = strconv.Atoi(raw)
-				if err != nil || item.PreparationDays < 1 || item.PreparationDays > 14 {
+				if err != nil || item.PreparationDays < 0 || item.PreparationDays > 14 {
 					err = ports.ErrShippingInput
 					break
 				}

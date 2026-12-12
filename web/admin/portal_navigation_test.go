@@ -75,3 +75,31 @@ func TestSecurityDoesNotRepeatUserOrRoleEditors(t *testing.T) {
 		}
 	}
 }
+
+func TestSettlementTableShowsSellerBankVerificationHighlights(t *testing.T) {
+	page := viewmodels.AdminPage{
+		PortalRoot: "/admin", SettlementRoot: "/admin/finance", CanFinance: true, CSRFToken: "csrf-fin",
+		Settlements: []viewmodels.AdminSettlement{
+			{ID: "1", Seller: "No Bank Maker", Reference: "SETTLE-1", BankStatus: "missing", Status: "pending"},
+			{ID: "2", Seller: "Rejected Maker", Reference: "SETTLE-2", BankStatus: "rejected", Status: "pending"},
+			{ID: "3", Seller: "Pending Maker", Reference: "SETTLE-3", BankStatus: "pending", BankSummary: "SBI •••• 1234", Status: "pending"},
+			{ID: "4", Seller: "Verified Maker", Reference: "SETTLE-4", BankStatus: "verified", BankSummary: "HDFC •••• 9876", Status: "approved"},
+		},
+	}
+	recorder := httptest.NewRecorder()
+	if err := PortalSettlementTable(page).Render(t.Context(), recorder); err != nil {
+		t.Fatal(err)
+	}
+	body := recorder.Body.String()
+	for _, want := range []string{
+		`<span class="ui-status danger">Add bank account details</span>`,
+		`<span class="ui-status danger">Bank verification rejected</span>`,
+		`<span class="ui-status info">Bank verification pending</span>`,
+		`<span class="ui-status success">Bank verified</span>`,
+		"HDFC •••• 9876",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("PortalSettlementTable missing %q", want)
+		}
+	}
+}

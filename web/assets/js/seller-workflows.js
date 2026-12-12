@@ -324,6 +324,9 @@
       setRev('stock', wizard.elements.namedItem('initial_stock')?.value);
       const preparation = wizard.elements.namedItem('preparation_days');
       setRev('preparation', preparation?.value !== '' ? preparation?.selectedOptions[0]?.textContent : 'Not specified');
+      const retChoice = wizard.querySelector('input[name="returnable"]:checked')?.value === '1';
+      const retDays = wizard.elements.namedItem('return_window_days')?.value || '7';
+      setRev('returns', retChoice ? ('Returnable (' + retDays + ' days after delivery)') : 'Non-returnable (final sale)');
       const wt = wizard.elements.namedItem('shipping_weight_g')?.value;
       setRev('parcel', parcelSelect?.value === 'default' ? 'Studio default parcel' : (wt ? wt + ' g' : 'Custom measurements'));
     }
@@ -415,6 +418,15 @@
       });
     }
 
+    const returnWindowRow = wizard.querySelector('[data-return-window-row]');
+    function syncReturnPolicy() {
+      if (!returnWindowRow) return;
+      const retEnabled = wizard.querySelector('input[name="returnable"]:checked')?.value === '1';
+      returnWindowRow.hidden = !retEnabled;
+      const sel = returnWindowRow.querySelector('select[name="return_window_days"]');
+      if (sel) sel.disabled = !retEnabled;
+    }
+
     function showStep(n) {
       stepIndex = Math.max(1, Math.min(6, Number(n) || 1));
       panes.forEach(p => { p.hidden = Number(p.dataset.productStep) !== stepIndex; });
@@ -449,6 +461,7 @@
     });
     catSelect?.addEventListener('change', renderCategoryFields);
     parcelSelect?.addEventListener('change', syncParcelMode);
+    wizard.querySelectorAll('input[name="returnable"]').forEach(el => el.addEventListener('change', syncReturnPolicy));
 
     wizard.addEventListener('input', event => {
       if (event.target.type !== 'file') updateMarginCalc();
@@ -462,6 +475,7 @@
 
     renderCategoryFields();
     syncParcelMode();
+    syncReturnPolicy();
     updateMarginCalc();
     const step = new URLSearchParams(location.search).get('step');
     const steps = { details: 2, photos: 1, pricing: 4, shipping: 5, review: 6 };

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	"github.com/wecratfs/commerce/internal/ports"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
 )
@@ -141,47 +142,14 @@ func beginSettlement(ctx context.Context, h *LivePortalHandler, actorID int64) (
 	return tx, nil
 }
 
-type settlementBatch struct {
-	sellerID, gross, commission, net int64
-	start, end                       time.Time
-}
-
 func (h *LivePortalHandler) createSettlementBatches(r *http.Request, actorID int64) error {
 	tx, err := beginSettlement(r.Context(), h, actorID)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(r.Context())
-	rows, err := tx.Query(r.Context(), `SELECT seller_id,SUM(gross_cents)::BIGINT,SUM(commission_cents)::BIGINT,SUM(net_cents)::BIGINT,MIN(created_at)::date,MAX(created_at)::date FROM seller_ledger sl WHERE status='open' AND settlement_id IS NULL AND (sl.order_id IS NULL OR (sl.net_cents<=0 AND EXISTS(SELECT 1 FROM seller_ledger original WHERE original.order_id=sl.order_id AND original.seller_id=sl.seller_id AND original.entry_type='sale' AND original.status='settled')) OR marketplace_payout_eligible(sl.order_id,sl.seller_id)) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=sl.order_id AND o.payment_review_required) GROUP BY seller_id HAVING SUM(net_cents)>0 ORDER BY seller_id`)
-	if err != nil {
+	if _, err = postgres.CreateSettlementBatchesInTx(r.Context(), tx, actorID, r.Header.Get("X-Request-ID"), time.Now()); err != nil {
 		return err
-	}
-	batches := []settlementBatch{}
-	for rows.Next() {
-		var b settlementBatch
-		if err = rows.Scan(&b.sellerID, &b.gross, &b.commission, &b.net, &b.start, &b.end); err != nil {
-			rows.Close()
-			return err
-		}
-		batches = append(batches, b)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, b := range batches {
-		reference := fmt.Sprintf("SETTLE-%d-%s", b.sellerID, time.Now().UTC().Format("20060102T150405.000000000Z"))
-		var id int64
-		if err = tx.QueryRow(r.Context(), `INSERT INTO seller_settlements(seller_id,period_start,period_end,gross_cents,commission_cents,net_cents,status,reference,manual_controls_version,prepared_by) VALUES($1,$2,$3,$4,$5,$6,'pending',$7,1,$8) RETURNING id`, b.sellerID, b.start, b.end, b.gross, b.commission, b.net, reference, actorID).Scan(&id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(r.Context(), `UPDATE seller_ledger sl SET settlement_id=$1 WHERE seller_id=$2 AND status='open' AND settlement_id IS NULL AND (sl.order_id IS NULL OR (sl.net_cents<=0 AND EXISTS(SELECT 1 FROM seller_ledger original WHERE original.order_id=sl.order_id AND original.seller_id=sl.seller_id AND original.entry_type='sale' AND original.status='settled')) OR marketplace_payout_eligible(sl.order_id,sl.seller_id)) AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=sl.order_id AND o.payment_review_required)`, id, b.sellerID); err != nil {
-			return err
-		}
-		if err = auditSettlement(r, tx, actorID, id, "batch_created"); err != nil {
-			return err
-		}
 	}
 	return tx.Commit(r.Context())
 }
@@ -589,6 +557,7 @@ func (h *LivePortalHandler) adminSettlements(r *http.Request) []viewmodels.Admin
 	}
 	defer rows.Close()
 	result := []viewmodels.AdminSettlement{}
+	settlementIDs := []int64{}
 	for rows.Next() {
 		var item viewmodels.AdminSettlement
 		var id, gross, commission, amount, count, revision, version, transfer int64
@@ -613,7 +582,49 @@ func (h *LivePortalHandler) adminSettlements(r *http.Request) []viewmodels.Admin
 				item.EvidenceState = "Historical paid record: evidence requires reconciliation"
 			}
 			result = append(result, item)
+			settlementIDs = append(settlementIDs, id)
 		}
 	}
+	h.enrichAdminSettlementBankStatus(r.Context(), result, settlementIDs)
 	return result
+}
+
+// enrichAdminSettlementBankStatus queries seller_bank_accounts only when the table exists
+// so historical migration-v55 integration fixtures continue to scan cleanly.
+func (h *LivePortalHandler) enrichAdminSettlementBankStatus(ctx context.Context, items []viewmodels.AdminSettlement, ids []int64) {
+	if h.pool == nil || len(ids) == 0 {
+		return
+	}
+	var hasBankTable bool
+	if err := h.pool.QueryRow(ctx, `SELECT to_regclass('seller_bank_accounts') IS NOT NULL`).Scan(&hasBankTable); err != nil || !hasBankTable {
+		return
+	}
+	rows, err := h.pool.Query(ctx, `
+		SELECT ss.id, COALESCE(sb.verification_status, 'missing'),
+		       COALESCE(sb.bank_name, ''), COALESCE(sb.account_last4, ''), COALESCE(sb.ifsc, '')
+		FROM seller_settlements ss
+		LEFT JOIN seller_bank_accounts sb ON sb.seller_id = ss.seller_id
+		WHERE ss.id = ANY($1)`, ids)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	byID := make(map[string]struct{ status, summary string }, len(ids))
+	for rows.Next() {
+		var sid int64
+		var status, bankName, last4, ifsc string
+		if rows.Scan(&sid, &status, &bankName, &last4, &ifsc) == nil {
+			summary := ""
+			if bankName != "" && last4 != "" {
+				summary = fmt.Sprintf("%s •••• %s · %s", bankName, last4, ifsc)
+			}
+			byID[strconv.FormatInt(sid, 10)] = struct{ status, summary string }{status: status, summary: summary}
+		}
+	}
+	for i := range items {
+		if info, ok := byID[items[i].ID]; ok {
+			items[i].BankStatus = info.status
+			items[i].BankSummary = info.summary
+		}
+	}
 }

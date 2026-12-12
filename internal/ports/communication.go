@@ -21,6 +21,7 @@ type WhatsAppSender interface {
 type WhatsAppStore interface {
 	ClaimWhatsApp(context.Context) (WhatsAppJob, bool, error)
 	FinishWhatsApp(context.Context, int64, WhatsAppResult) error
+	SkipDisabledWhatsApp(context.Context, int) (int64, error)
 }
 
 type OpsAlert struct {

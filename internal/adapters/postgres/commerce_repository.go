@@ -189,9 +189,9 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 
 		var productID int64
 		if err := tx.QueryRow(transactionContext, `
-			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes, preparation_days)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12, $13)
-			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes), input.PreparationDays).Scan(&productID); err != nil {
+			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes, preparation_days, returnable, return_window_days)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12, $13, $14, $15)
+			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes), input.PreparationDays, input.Returnable, input.ReturnWindowDays).Scan(&productID); err != nil {
 			return mapCommerceError(err)
 		}
 		if err := tx.QueryRow(transactionContext, `
@@ -226,11 +226,13 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 			HasCompareAt:    input.CompareAtCents != nil,
 			Stock:           input.InitialStock,
 			Status:          "draft",
-			CategorySlug:    input.CategorySlug,
-			CategoryName:    input.CategoryName,
-			DeliveryLabel:   input.DeliveryLabel,
-			ProductType:     strings.TrimSpace(input.ProductType),
-			CraftAttributes: input.CraftAttributes,
+			CategorySlug:     input.CategorySlug,
+			CategoryName:     input.CategoryName,
+			DeliveryLabel:    input.DeliveryLabel,
+			ProductType:      strings.TrimSpace(input.ProductType),
+			CraftAttributes:  input.CraftAttributes,
+			Returnable:       input.Returnable,
+			ReturnWindowDays: input.ReturnWindowDays,
 		}
 		if input.CompareAtCents != nil {
 			product.CompareAtCents = *input.CompareAtCents
@@ -295,10 +297,10 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
 			price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
 			product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
-			preparation_days=COALESCE($13,preparation_days),updated_at=now()
+			preparation_days=COALESCE($13,preparation_days),returnable=$14,return_window_days=$15,updated_at=now()
 			WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
 			input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
-			marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays); err != nil {
+			marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
 			return mapCommerceError(err)
 		}
 		if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,price_cents=$2,compare_at_cents=$3,
@@ -348,6 +350,8 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		product.DeliveryLabel = input.DeliveryLabel
 		product.ProductType = strings.TrimSpace(input.ProductType)
 		product.CraftAttributes = input.CraftAttributes
+		product.Returnable = input.Returnable
+		product.ReturnWindowDays = input.ReturnWindowDays
 		payload, _ := json.Marshal(map[string]any{"product_id": productID, "status": product.Status})
 		if _, err := tx.Exec(transactionContext, `INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id, payload) VALUES ('ProductIndexRequested', 'Product', $1, $2)`, fmt.Sprint(productID), payload); err != nil {
 			return err
@@ -419,6 +423,8 @@ func (r *CommerceRepository) CreateAdminProduct(ctx context.Context, actorID, se
 		product.DeliveryLabel = input.DeliveryLabel
 		product.ProductType = strings.TrimSpace(input.ProductType)
 		product.CraftAttributes = input.CraftAttributes
+		product.Returnable = input.Returnable
+		product.ReturnWindowDays = input.ReturnWindowDays
 		product.HasCompareAt = input.CompareAtCents != nil
 		if input.CompareAtCents != nil {
 			product.CompareAtCents = *input.CompareAtCents
@@ -793,7 +799,7 @@ func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catal
 	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 AND p.listing_removed_at IS NULL ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw)
 	if err == nil {
 		product.CraftAttributes = scanCraftAttributes(craftRaw)
-		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned)
+		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays)
 	}
 	return product, err
 }
@@ -802,7 +808,7 @@ func (r *CommerceRepository) getAdminProduct(ctx context.Context, querier catalo
 	var product domaincommerce.ManagedProduct
 	err := querier.QueryRow(ctx, `SELECT p.id,s.id,s.display_name,p.slug,p.brand_slug,b.name,p.name,p.description,pv.sku,pv.price_cents,COALESCE(pv.compare_at_cents,0),pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),p.status,p.category_slug,c.name,p.delivery_label,pv.id FROM products p LEFT JOIN sellers s ON s.id=p.seller_id JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE LEFT JOIN inventory_stock i ON i.variant_id=pv.id WHERE p.id=$1 AND p.listing_removed_at IS NULL`, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID)
 	if err == nil {
-		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned)
+		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays)
 	}
 	return product, err
 }
@@ -1457,7 +1463,7 @@ func (r *CommerceRepository) GetOrder(ctx context.Context, userID int64, orderNu
 		return detail, err
 	}
 	detail.PaymentSummary = &financial
-	if err = r.pool.QueryRow(ctx, `SELECT CASE WHEN workflow_version=2 THEN lifecycle_status ELSE '' END FROM orders WHERE id=$1`, detail.ID).Scan(&detail.ProcessingStatus); err != nil {
+	if err = r.pool.QueryRow(ctx, `SELECT CASE WHEN workflow_version=2 THEN lifecycle_status ELSE '' END, workflow_version FROM orders WHERE id=$1`, detail.ID).Scan(&detail.ProcessingStatus, &detail.WorkflowVersion); err != nil {
 		return detail, err
 	}
 	if ports.OrderWorkspaceMetadataRequested(ctx) {

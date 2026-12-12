@@ -94,22 +94,27 @@ type CategoryAttributeSchema struct {
 
 // SellerControlMetrics aggregates live seller checklist, action cards, and weekly sales.
 type SellerControlMetrics struct {
-	ShopProfileDone     bool
-	AddressesDone       bool
-	BankDone            bool
-	FirstProductDone    bool
-	FirstOrderFulfilled bool
-	ConfirmCount        int
-	PackCount           int
-	PickupCount         int
-	OrdersTodayCount    int
-	ActiveProductsCount int
-	PendingPayoutCents  int64
-	ApprovedPayoutCents int64
-	PaidPayoutCents     int64
-	NextPayoutDate      string
-	WeeklySalesCents    int64
-	WeeklyPoints        []SellerSalesBucket
+	ShopProfileDone        bool
+	AddressesDone          bool
+	BankDone               bool
+	BankStatus             string
+	FirstProductDone       bool
+	FirstOrderFulfilled    bool
+	ConfirmCount           int
+	PackCount              int
+	PickupCount            int
+	OrdersTodayCount       int
+	ActiveProductsCount    int
+	PendingPayoutCents     int64
+	EligiblePayoutCents    int64
+	OnHoldPayoutCents      int64
+	UnderReviewPayoutCents int64
+	PendingBatchCents      int64
+	ApprovedPayoutCents    int64
+	PaidPayoutCents        int64
+	NextPayoutDate         string
+	WeeklySalesCents       int64
+	WeeklyPoints           []SellerSalesBucket
 }
 
 // SellerSalesBucket represents a time bucket of real paid/confirmed seller sales.

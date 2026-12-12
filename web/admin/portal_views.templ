@@ -587,7 +587,25 @@ templ PortalSettlementTable(p viewmodels.AdminPage) {
   <p class="admin-page-note">A preparer records the recipient. A different operator verifies and approves it. After the preparer makes the bank transfer and uploads proof, the approver verifies that proof and confirms paid.</p>
   <div class="ui-table-region" role="region" tabindex="0" aria-label="Seller settlements"><table class="ui-table ui-table--records"><thead><tr><th scope="col">Seller</th><th scope="col">Reference</th><th scope="col">Orders</th><th scope="col">Gross</th><th scope="col">Commission</th><th scope="col">Payable</th><th scope="col">Status and evidence</th><th scope="col">Period</th><th scope="col">Actions</th></tr></thead><tbody>
    for _, item := range p.Settlements {
-    <tr><th scope="row">{ item.Seller }</th><td data-label="Reference">{ item.Reference }</td><td data-label="Orders" class="numeric">{ item.Orders }</td><td data-label="Gross" class="numeric">{ item.Gross }</td><td data-label="Commission" class="numeric">{ item.Commission }</td><td data-label="Payable" class="numeric">{ item.Amount }</td><td data-label="Status and evidence"><span class={ "ui-status "+components.StatusTone(item.Status) }>{ components.StatusLabel(item.Status) }</span><p>{ item.EvidenceState }</p>
+    <tr><th scope="row">{ item.Seller }
+     if item.BankStatus == "verified" {
+      <p><span class="ui-status success">Bank verified</span>
+       if item.BankSummary != "" {
+        <small> · { item.BankSummary }</small>
+       }
+      </p>
+     } else if item.BankStatus == "pending" {
+      <p><span class="ui-status info">Bank verification pending</span>
+       if item.BankSummary != "" {
+        <small> · { item.BankSummary }</small>
+       }
+      </p>
+     } else if item.BankStatus == "rejected" {
+      <p><span class="ui-status danger">Bank verification rejected</span> <small>Seller must re-submit bank details</small></p>
+     } else if item.BankStatus == "missing" {
+      <p><span class="ui-status danger">Add bank account details</span> <small>Seller has no active payout bank account</small></p>
+     }
+    </th><td data-label="Reference">{ item.Reference }</td><td data-label="Orders" class="numeric">{ item.Orders }</td><td data-label="Gross" class="numeric">{ item.Gross }</td><td data-label="Commission" class="numeric">{ item.Commission }</td><td data-label="Payable" class="numeric">{ item.Amount }</td><td data-label="Status and evidence"><span class={ "ui-status "+components.StatusTone(item.Status) }>{ components.StatusLabel(item.Status) }</span><p>{ item.EvidenceState }</p>
      if item.HasPayee {
       <p>{ item.VerificationNote }</p><p>{ item.PayeeName } · { item.BankName } · account ending { item.AccountLast4 } · { item.RoutingCode } · version { item.PayeeVersion }</p>
       <a href={ p.SettlementRoot+"/settlements/evidence?kind=payee&settlement_id="+item.ID }>Download private recipient evidence</a>

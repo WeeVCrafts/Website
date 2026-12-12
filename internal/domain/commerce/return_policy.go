@@ -6,12 +6,20 @@ const ReturnPolicyVersion = "2026-11-23-v2"
 const ReversePickupFeeCents int64 = 20000
 
 func ClaimWithinWindow(kind string, delivered, submitted time.Time) bool {
+	return ClaimWithinReturnWindow(kind, delivered, submitted, false, 0)
+}
+
+func ClaimWithinReturnWindow(kind string, delivered, submitted time.Time, itemReturnable bool, itemReturnDays int) bool {
 	if delivered.IsZero() || submitted.Before(delivered) {
 		return false
 	}
 	window := 48 * time.Hour
 	if kind == "change_of_mind" {
-		window = 72 * time.Hour
+		if itemReturnable && itemReturnDays > 0 {
+			window = time.Duration(itemReturnDays) * 24 * time.Hour
+		} else {
+			window = 72 * time.Hour
+		}
 	}
 	return !submitted.After(delivered.Add(window))
 }

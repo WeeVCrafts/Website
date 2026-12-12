@@ -102,6 +102,8 @@ type ProductDraftInput struct {
 	SKU                    string
 	InitialStock           int
 	PreparationDays        *int
+	Returnable             bool
+	ReturnWindowDays       int
 	DraftStock             *DraftStockChange
 	DeliveryLabel          string
 	ImageURL               string
@@ -173,8 +175,10 @@ type ManagedProduct struct {
 	CategorySlug    string            `json:"category_slug"`
 	CategoryName    string            `json:"category_name"`
 	DeliveryLabel   string            `json:"delivery_label"`
-	ProductType     string            `json:"product_type,omitempty"`
-	CraftAttributes map[string]string `json:"craft_attributes,omitempty"`
+	ProductType      string            `json:"product_type,omitempty"`
+	CraftAttributes  map[string]string `json:"craft_attributes,omitempty"`
+	Returnable       bool              `json:"returnable,omitempty"`
+	ReturnWindowDays int               `json:"return_window_days,omitempty"`
 }
 
 // InventoryItem is the seller-scoped stock record used by the live seller
@@ -333,6 +337,7 @@ type OrderDetail struct {
 	PaymentSummary   *OrderFinancialSummary `json:"payment_summary,omitempty"`
 	ItemProgress     []OrderItemProgress    `json:"item_progress,omitempty"`
 	ProcessingStatus string                 `json:"processing_status,omitempty"`
+	WorkflowVersion  int                    `json:"workflow_version,omitempty"`
 	Order
 	PaymentExpired         bool               `json:"-"`
 	PaymentInProgress      bool               `json:"-"`

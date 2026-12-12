@@ -128,6 +128,7 @@ type AdminSettlement struct {
 	PreparedBy, ApprovedBy                                                                int64
 	Revision, PayeeVersion, PayeeName, BankName, AccountLast4, RoutingCode                string
 	BankReference, TransferDate, TransferAmount, EvidenceState                            string
+	BankStatus, BankSummary                                                               string
 	HasPayee, HasTransfer, LegacyPaid                                                     bool
 	ID, Seller, Reference, Orders, Gross, Commission, Amount, Status, Date, Period, Image string
 }
@@ -242,8 +243,10 @@ type SellerAdminPage struct {
 	ProductsOutCount, ProductsArchivedCount                                                                             int
 	InventoryVariantCount                                                                                               int
 	ViewMode, Period, EarningsTab, SettingsTab                                                                          string
-	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees                    string
-	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel                                     string
+	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees string
+	EligiblePayoutRupees, OnHoldPayoutRupees, UnderReviewPayoutRupees, PendingBatchRupees     string
+	BankStatus                                                                              string
+	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel         string
 	SalesTrend                                                                                                          []SellerSalesPoint
 	AnalyticsKPIs                                                                                                       []SellerAnalyticsKPI
 	SellerAddresses                                                                                                     []SellerAddressView
@@ -388,7 +391,8 @@ type WorkspacePage struct {
 }
 
 type SellerProductForm struct {
-	PreparationDays                                                                                          string
+	PreparationDays, ReturnWindowDays                                                                        string
+	Returnable                                                                                               bool
 	InitialStockBefore, InitialStockVariant                                                                  string
 	ParcelDefaultName, ParcelStep                                                                            string
 	ListingReviewState                                                                                       string
