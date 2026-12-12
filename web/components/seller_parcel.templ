@@ -230,9 +230,9 @@ templ SellerPackingPickup(p viewmodels.SellerParcelPage) {
 templ SellerPackingDimensions(p viewmodels.SellerParcelPage, prefix, name string, required bool) {
 	<fieldset class="guided-field-grid seller-form-wide">
 		<legend>{ name } (cm)</legend>
-		<label>Length (cm)<input name={ prefix+"_l_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_l_cm") } required?={ required }/></label>
-		<label>Width (cm)<input name={ prefix+"_w_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_w_cm") } required?={ required }/></label>
-		<label>Height (cm)<input name={ prefix+"_h_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_h_cm") } required?={ required }/></label>
+		<label>{ name } length<input name={ prefix+"_l_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_l_cm") } required?={ required }/></label>
+		<label>{ name } width<input name={ prefix+"_w_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_w_cm") } required?={ required }/></label>
+		<label>{ name } height<input name={ prefix+"_h_cm" } type="number" min="0.1" max="200" step="0.1" inputmode="decimal" value={ p.Value(prefix+"_h_cm") } required?={ required }/></label>
 	</fieldset>
 }
 

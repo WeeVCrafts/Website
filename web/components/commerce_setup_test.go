@@ -47,10 +47,13 @@ func TestSellerParcelWorkspaceUsesCMAndRupeesAndOrderedSections(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := out.String()
-	for _, want := range []string{`name="inner_l_cm"`, `name="material_rupees"`, `Cost per box (₹)`, `min="0"`, `220 × 180 × 140 mm outside`} {
+	for _, want := range []string{`name="inner_l_cm"`, `name="material_rupees"`, `Cost per box (₹)`, `min="0"`, `220 × 180 × 140 mm outside`, `Inside length`, `Outside length`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("SellerParcelWorkspace missing %q", want)
 		}
+	}
+	if count := strings.Count(html, ">Length (cm)<"); count != 1 {
+		t.Fatalf("expected unique 'Length (cm)' label for profile form, found %d", count)
 	}
 	idxProfile := strings.Index(html, "1. Create a profile")
 	idxBoxes := strings.Index(html, "My packaging boxes")
