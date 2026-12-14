@@ -24,6 +24,7 @@ import (
 	firebaseadapter "github.com/wecratfs/commerce/internal/adapters/firebase"
 	localpayment "github.com/wecratfs/commerce/internal/adapters/localpayment"
 	"github.com/wecratfs/commerce/internal/adapters/meilisearch"
+	metacloudadapter "github.com/wecratfs/commerce/internal/adapters/metacloud"
 	metricsadapter "github.com/wecratfs/commerce/internal/adapters/metrics"
 	msg91adapter "github.com/wecratfs/commerce/internal/adapters/msg91"
 	"github.com/wecratfs/commerce/internal/adapters/opsalert"
@@ -71,6 +72,39 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println("MSG91 local configuration complete. Provider KYC, DLT mappings and actual delivery require separate verification.")
+		return
+	}
+	if len(os.Args) == 2 && os.Args[1] == "check-whatsapp" {
+		check := cfg.WhatsApp
+		check.Enabled = true
+		if check.Mode == "" || check.Mode == "disabled" {
+			check.Mode = "metacloud"
+		}
+		if check.EffectiveMode() == "metacloud" {
+			check.Meta.Enabled = true
+		}
+		if err := check.Validate(cfg.Environment, cfg.Staging); err != nil {
+			logger.Error("WhatsApp configuration incomplete", "error", err)
+			os.Exit(1)
+		}
+		switch check.EffectiveMode() {
+		case "metacloud":
+			if _, err := check.Meta.ReadAccessToken(); err != nil {
+				logger.Error("Meta Cloud API token unavailable", "error", err)
+				os.Exit(1)
+			}
+			if _, err := check.Meta.ReadAppSecret(); err != nil {
+				logger.Error("Meta Cloud API app secret unavailable", "error", err)
+				os.Exit(1)
+			}
+			fmt.Printf("Meta Cloud API WhatsApp local configuration complete (%d template mappings loaded).\n", len(check.Meta.Templates))
+		default:
+			if _, err := check.ReadAuthKey(); err != nil {
+				logger.Error("MSG91 WhatsApp credential unavailable", "error", err)
+				os.Exit(1)
+			}
+			fmt.Println("MSG91 WhatsApp local configuration complete.")
+		}
 		return
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "check-shiprocket" {
@@ -325,21 +359,46 @@ func main() {
 			})
 		}
 	}
-	whatsappProcessor := &applicationcommunication.WhatsAppProcessor{Store: postgres.NewWhatsAppRepository(pool)}
+	whatsAppRepository := postgres.NewWhatsAppRepository(pool)
+	whatsappProcessor := &applicationcommunication.WhatsAppProcessor{Store: whatsAppRepository}
+	metaAppSecret, metaSecretErr := cfg.WhatsApp.Meta.ReadAppSecret()
 	if cfg.WhatsApp.Enabled {
 		if valErr := cfg.WhatsApp.Validate(cfg.Environment, cfg.Staging); valErr != nil {
 			logger.Error("WhatsApp configuration incomplete", "error", valErr)
 			os.Exit(1)
 		}
-		key, keyErr := cfg.WhatsApp.ReadAuthKey()
-		if keyErr != nil {
-			logger.Error("WhatsApp private credential unavailable")
-			os.Exit(1)
-		}
-		whatsappProcessor.Sender, err = msg91adapter.NewWhatsApp(key, cfg.WhatsApp.IntegratedNumber, cfg.WhatsApp.Templates)
-		if err != nil {
-			logger.Error("WhatsApp sender configuration invalid")
-			os.Exit(1)
+		switch cfg.WhatsApp.EffectiveMode() {
+		case "metacloud":
+			accessToken, tokenErr := cfg.WhatsApp.Meta.ReadAccessToken()
+			if tokenErr != nil {
+				logger.Error("Meta Cloud API WhatsApp credential unavailable")
+				os.Exit(1)
+			}
+			if metaSecretErr != nil {
+				logger.Error("Meta Cloud API webhook secret unavailable")
+				os.Exit(1)
+			}
+			whatsappProcessor.Sender, err = metacloudadapter.NewClient(metacloudadapter.ClientOptions{
+				APIVersion:    cfg.WhatsApp.Meta.APIVersion,
+				PhoneNumberID: cfg.WhatsApp.Meta.PhoneNumberID,
+				AccessToken:   accessToken,
+				Templates:     cfg.WhatsApp.Meta.Templates,
+			})
+			if err != nil {
+				logger.Error("Meta Cloud API WhatsApp sender configuration invalid")
+				os.Exit(1)
+			}
+		default:
+			key, keyErr := cfg.WhatsApp.ReadAuthKey()
+			if keyErr != nil {
+				logger.Error("WhatsApp private credential unavailable")
+				os.Exit(1)
+			}
+			whatsappProcessor.Sender, err = msg91adapter.NewWhatsApp(key, cfg.WhatsApp.IntegratedNumber, cfg.WhatsApp.Templates)
+			if err != nil {
+				logger.Error("WhatsApp sender configuration invalid")
+				os.Exit(1)
+			}
 		}
 	}
 	var opsAlertProcessor *applicationcommunication.OpsAlertProcessor
@@ -607,6 +666,10 @@ func main() {
 	}
 	mux.Handle("/webhooks/razorpay", webhookTransport.NewRazorpayHandler(paymentService))
 	mux.Handle(webhookTransport.ResendCallbackPath, webhookTransport.ResendCallback(cfg.ResendWebhookSecret, emailDeliveryRepository.RecordEmailDeliveryEvent))
+	if cfg.WhatsApp.Meta.WebhookVerifyToken != "" || metaAppSecret != "" {
+		mux.Handle(webhookTransport.MetaWhatsAppCallbackPath, webhookTransport.MetaWhatsAppCallback(cfg.WhatsApp.Meta.WebhookVerifyToken, metaAppSecret, whatsAppRepository.RecordWhatsAppDeliveryEvent))
+	}
+	mux.Handle("/go/", webHandlers.WhatsAppGoHandler())
 	if developmentPaymentHelpersEnabled(cfg) {
 		mux.HandleFunc("/dev/payments/", localPaymentHandler(pool, sessionService, paymentService, localGateway, paymentRepository))
 	}

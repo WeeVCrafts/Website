@@ -6,12 +6,29 @@ import (
 )
 
 type WhatsAppJob struct {
-	ID, UserID                                        int64
-	TemplateKey, Phone, Reference, Update, ActionPath string
+	ID, UserID                                                           int64
+	TemplateKey, Phone, Reference, Update, ActionPath, EventType, Details string
 }
 
 type WhatsAppResult struct {
-	Outcome, ProviderID string
+	Outcome, ProviderID, ProviderName string
+}
+
+type WhatsAppDeliveryEvent struct {
+	ProviderMessageID, State, ErrorCode string
+	At                                  time.Time
+}
+
+type WhatsAppDeliveryStore interface {
+	RecordWhatsAppDeliveryEvent(context.Context, WhatsAppDeliveryEvent) error
+}
+
+type MetaWhatsAppTemplate struct {
+	Name             string `json:"name"`
+	Language         string `json:"language"`
+	IncludeURLButton bool   `json:"include_url_button"`
+	URLButtonMode    string `json:"url_button_mode,omitempty"`
+	BodyParams       int    `json:"body_params,omitempty"`
 }
 
 type WhatsAppSender interface {

@@ -18,7 +18,7 @@ func TestStagingAccess(t *testing.T) {
 	}{
 		{"/", false, 401}, {"/assets/test.css", false, 401}, {"/", true, 204},
 		{"/health/live", false, 204}, {"/health/ready", false, 204},
-		{"/webhooks/razorpay", false, 204}, {"/health/metrics", true, 404},
+		{"/webhooks/razorpay", false, 204}, {"/webhooks/whatsapp/meta", false, 401}, {"/health/metrics", true, 404},
 	} {
 		r := httptest.NewRequest("GET", tc.path, nil)
 		if tc.authenticated {
@@ -32,6 +32,25 @@ func TestStagingAccess(t *testing.T) {
 		if w.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
 			t.Fatal("staging is indexable")
 		}
+	}
+}
+
+func TestStagingAllowsConfiguredMetaWhatsAppCallback(t *testing.T) {
+	cfg := config.Config{
+		Environment:     "production",
+		Staging:         true,
+		StagingUsername: "qa",
+		StagingPassword: "dedicated-staging-password-123",
+	}
+	cfg.WhatsApp.Meta.WebhookVerifyToken = "verify-token-long-enough-123"
+	cfg.WhatsApp.Meta.AppSecret = "meta-app-secret-long-enough-123"
+	h := releaseAccess(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }), cfg)
+
+	r := httptest.NewRequest(http.MethodGet, "/webhooks/whatsapp/meta?hub.mode=subscribe", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected configured Meta webhook to bypass staging Basic Auth, got %d", w.Code)
 	}
 }
 

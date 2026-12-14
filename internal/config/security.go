@@ -21,6 +21,9 @@ func (c Config) validateSecurity(reportCommerceSetup bool) error {
 	if err := c.SMS.Validate(c.Environment, c.Staging); err != nil {
 		return err
 	}
+	if err := c.WhatsApp.Validate(c.Environment, c.Staging); err != nil {
+		return err
+	}
 	if err := c.ValidateShipping(); err != nil && !reportCommerceSetup {
 		return err
 	}

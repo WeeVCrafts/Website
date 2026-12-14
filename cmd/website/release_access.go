@@ -32,7 +32,8 @@ func releaseAccess(next http.Handler, cfg config.Config) http.Handler {
 			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 			w.Header().Set("Cache-Control", "private, no-store")
 			deliveryCallback := (r.URL.Path == webhookTransport.DeliveryCallbackPath || r.URL.Path == "/webhooks/shiprocket") && len(cfg.Shipping.WebhookSecret) >= 16
-			if r.URL.Path != "/health/live" && r.URL.Path != "/health/ready" && r.URL.Path != "/webhooks/razorpay" && !deliveryCallback {
+			metaWhatsAppCallback := r.URL.Path == webhookTransport.MetaWhatsAppCallbackPath && len(strings.TrimSpace(cfg.WhatsApp.Meta.WebhookVerifyToken)) >= 16 && (len(strings.TrimSpace(cfg.WhatsApp.Meta.AppSecret)) >= 16 || strings.TrimSpace(cfg.WhatsApp.Meta.AppSecretFile) != "")
+			if r.URL.Path != "/health/live" && r.URL.Path != "/health/ready" && r.URL.Path != "/webhooks/razorpay" && !deliveryCallback && !metaWhatsAppCallback {
 				user, password, ok := r.BasicAuth()
 				actualUser, actualPassword := sha256.Sum256([]byte(user)), sha256.Sum256([]byte(password))
 				expectedUser, expectedPassword := sha256.Sum256([]byte(cfg.StagingUsername)), sha256.Sum256([]byte(cfg.StagingPassword))

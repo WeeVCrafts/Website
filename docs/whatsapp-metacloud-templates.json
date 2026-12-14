@@ -1,0 +1,30 @@
+{
+  "customer_order": {
+    "name": "weevcrafts_customer_order",
+    "language": "en",
+    "include_url_button": true,
+    "url_button_mode": "slug",
+    "body_params": 3
+  },
+  "seller_order": {
+    "name": "weevcrafts_seller_order",
+    "language": "en",
+    "include_url_button": true,
+    "url_button_mode": "slug",
+    "body_params": 3
+  },
+  "customer_support": {
+    "name": "weevcrafts_customer_support",
+    "language": "en",
+    "include_url_button": true,
+    "url_button_mode": "slug",
+    "body_params": 3
+  },
+  "seller_support": {
+    "name": "weevcrafts_seller_support",
+    "language": "en",
+    "include_url_button": true,
+    "url_button_mode": "slug",
+    "body_params": 3
+  }
+}
