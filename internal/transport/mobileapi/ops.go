@@ -764,12 +764,12 @@ func (h *Handler) opsInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := h.deps.Pool.Query(r.Context(), `
-		SELECT pv.id, p.id, p.name, pv.name, pv.sku, s.display_name, COALESCE(ist.available_qty,0), COALESCE(ist.reserved_qty,0), p.status
+		SELECT pv.id, p.id, p.name, pv.name, pv.sku, s.display_name, COALESCE(ist.available_quantity,0), COALESCE(ist.reserved_quantity,0), p.status
 		FROM product_variants pv
 		JOIN products p ON p.id=pv.product_id
 		JOIN sellers s ON s.id=p.seller_id
 		LEFT JOIN inventory_stock ist ON ist.variant_id=pv.id
-		ORDER BY COALESCE(ist.available_qty,0) ASC, pv.id DESC LIMIT 150`)
+		ORDER BY COALESCE(ist.available_quantity,0) ASC, pv.id DESC LIMIT 150`)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "INVENTORY_UNAVAILABLE", "Inventory unavailable.")
 		return

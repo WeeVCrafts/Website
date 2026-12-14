@@ -598,6 +598,15 @@ func main() {
 	feedHandler := merchantFeedHandler(pool, cfg.PublicURL)
 	mux.HandleFunc("/robots.txt", robotsHandler)
 	mux.HandleFunc("/sitemap.xml", sitemapHandler)
+	mux.HandleFunc("/.well-known/apple-app-site-association", func(w http.ResponseWriter, r *http.Request) {
+		teamID := strings.TrimSpace(os.Getenv("WECRATFS_APPLE_TEAM_ID"))
+		if teamID == "" {
+			teamID = "44D45HM49Z"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = fmt.Fprintf(w, `{"applinks":{"apps":[],"details":[{"appID":"%s.com.weevcrafts.mobile","paths":["/products/*","/makers/*","/orders/*","/verify-email","/reset-password"]}]}}`, teamID)
+	})
 	registerRoleGuide(mux)
 	mux.HandleFunc("/feeds/google-merchant.xml", feedHandler)
 	mux.HandleFunc("/api/v1/products", apiHandler.Products)
