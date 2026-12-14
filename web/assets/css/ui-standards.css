@@ -669,7 +669,10 @@ button.primary-button.ui-busy::after { border-color: white; border-right-color: 
 .marketplace-form label{display:grid;gap:6px}.marketplace-form input:not([type=checkbox]),.marketplace-form select,.marketplace-form textarea{width:100%;min-width:0;max-width:100%;min-height:44px;padding:10px;border:1px solid #8e7d6b;border-radius:6px;font:inherit;font-size:16px;background:var(--surface,#fffdf8);color:inherit}
 .marketplace-form textarea{resize:none;min-height:96px}.marketplace-form button{min-height:44px;padding:10px 16px;border-radius:6px;border:1px solid #8e7d6b;background:var(--brand-primary,#123f32);color:#fff;font:inherit;cursor:pointer}
 .marketplace-form button:disabled{opacity:.6;cursor:wait}.marketplace-workspace a{text-decoration:underline;text-underline-offset:3px}.marketplace-workspace summary{cursor:pointer;min-height:44px;padding-block:12px}
-@media(max-width:600px){.marketplace-workspace{padding:16px 8px}.marketplace-form{max-width:100%}.marketplace-form button{width:100%}}
+.marketplace-form label:has(> input[type=checkbox]){display:flex;align-items:flex-start;gap:10px;font-weight:500;line-height:1.45}
+.marketplace-form input[type=checkbox]{flex:0 0 20px;width:20px;height:20px;min-height:20px;margin:2px 0 0;accent-color:var(--brand-primary,#123f32)}
+.storefront-body .utility-card :is(.outline-button,.primary-button){max-width:100%;height:auto;min-height:44px;padding-block:10px;white-space:normal;text-align:center}
+@media(max-width:600px){.marketplace-workspace{padding:16px 8px}.marketplace-form{max-width:100%}.marketplace-form button{width:100%}.storefront-body .utility-card :is(.outline-button,.primary-button){width:100%}}
 
 .commerce-shipping-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-width:42rem;list-style:none;padding:0;margin:16px 0;color:var(--ui-muted)}
 .commerce-shipping-steps li{padding:10px 4px;border-top:3px solid var(--ui-line);text-align:center;font-size:.875rem}

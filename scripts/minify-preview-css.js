@@ -48,6 +48,7 @@ function collectHomeReachableTokens(root) {
     "web/components/storefront.templ",
     "web/components/icons.templ",
     "web/pages/storefront.templ",
+    "web/pages/home.templ",
     "web/pages/storefront_reference.templ",
     "web/pages/home_products.templ",
     "web/pages/experience.templ",
