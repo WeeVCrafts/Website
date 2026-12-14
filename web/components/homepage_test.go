@@ -26,7 +26,7 @@ func TestHomepageShippingUsesPublishedPolicy(t *testing.T) {
 
 func TestStorefrontLogoUsesImmutableAssetsWithoutChangingCustomMedia(t *testing.T) {
 	logo := storefrontLogo(viewmodels.CustomerPage{})
-	if !strings.HasPrefix(logo, "/assets/images/brand/weevcrafts-logo.png?v=") {
+	if !strings.HasPrefix(logo, "/assets/images/brand/weevcrafts-logo.webp?v=") {
 		t.Fatal("maintained logo must use content-versioned delivery")
 	}
 	for _, source := range []string{"/media/storefront/41", "https://example.com/logo.png", "/assets/images/custom.png?signature=retained"} {

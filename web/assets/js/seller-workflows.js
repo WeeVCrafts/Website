@@ -149,7 +149,9 @@
     function previewStockChange(event) {
       const adjustment = event.target.closest('[data-stock-adjustment]');
       if (!adjustment) return;
-      const quantity = adjustment.elements.namedItem('quantity'), direction = adjustment.elements.namedItem('adjustment_type');
+      const quantity = adjustment.elements ? adjustment.elements.namedItem('quantity') : adjustment.querySelector('[name="quantity"]');
+      const direction = adjustment.elements ? adjustment.elements.namedItem('adjustment_type') : adjustment.querySelector('[name="adjustment_type"]');
+      if (!quantity || !direction) return;
       const preview = adjustment.querySelector('[data-stock-preview]'), available = Number(adjustment.dataset.available);
       const count = Number(quantity.value), removing = direction.value === 'remove';
       const tooMany = removing && count > available;
@@ -288,7 +290,7 @@
       if (!pane) return true;
       let firstInvalid = null;
       Array.from(pane.querySelectorAll('input, select, textarea')).forEach(field => {
-        if (!field.willValidate || field.disabled) return;
+        if (field.form !== wizard || !field.willValidate || field.disabled) return;
         clearStepError(field);
         if (field.checkValidity()) return;
         const msg = document.createElement('span');
@@ -427,9 +429,14 @@
       if (sel) sel.disabled = !retEnabled;
     }
 
+    const stepExtras = Array.from(wizard.parentElement?.querySelectorAll('[data-product-step-extra]') || []);
+
     function showStep(n) {
       stepIndex = Math.max(1, Math.min(6, Number(n) || 1));
       panes.forEach(p => { p.hidden = Number(p.dataset.productStep) !== stepIndex; });
+      stepExtras.forEach(extra => {
+        extra.hidden = Number(extra.dataset.productStepExtra) !== stepIndex;
+      });
       tabs.forEach(t => {
         const active = Number(t.dataset.productStepTab) === stepIndex;
         t.classList.toggle('is-active', active);
@@ -478,11 +485,17 @@
     syncReturnPolicy();
     updateMarginCalc();
     const step = new URLSearchParams(location.search).get('step');
-    const steps = { details: 2, photos: 1, pricing: 4, shipping: 5, review: 6 };
+    const steps = { basics: 1, photos: 1, details: 2, variants: 3, pricing: 4, shipping: 5, review: 6 };
+    const hashStep = location.hash === '#product-variants' ? 3 : 0;
     const errorField = wizard.querySelector('[data-server-product-field]');
     const invalid = errorField && wizard.elements.namedItem(errorField.dataset.serverProductField);
     const errorStep = invalid?.closest('[data-product-step]')?.dataset.productStep;
-    showStep(errorStep || (wizard.dataset.savedProduct && (steps[step] || Number(step))) || 1);
+    showStep(errorStep || hashStep || (wizard.dataset.savedProduct && (steps[step] || Number(step))) || 1);
+    window.addEventListener('hashchange', () => {
+      if (location.hash === '#product-variants' && wizard.dataset.savedProduct) {
+        showStep(3);
+      }
+    });
   }
 
   // Interactive SVG Chart Hover & Focus Readout

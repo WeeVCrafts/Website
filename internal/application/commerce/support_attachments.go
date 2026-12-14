@@ -19,8 +19,10 @@ import (
 )
 
 const (
-	maxSupportAttachments    = 3
-	maxSupportAttachmentSize = 10 << 20
+	maxSupportAttachments      = 3
+	maxSupportImageSize        = 10 << 20
+	maxSupportVideoSize        = 200 << 20
+	maxSupportAttachmentSniff  = 4096
 )
 
 var ErrInvalidSupportAttachment = errors.New("support attachment is invalid")
@@ -43,20 +45,39 @@ func (s *SupportAttachmentService) Validate(headers []*multipart.FileHeader) err
 		return ErrInvalidSupportAttachment
 	}
 	for _, header := range headers {
-		if header == nil || header.Size <= 0 || header.Size > maxSupportAttachmentSize {
+		if header == nil || header.Size <= 0 || header.Size > maxSupportVideoSize {
 			return ErrInvalidSupportAttachment
 		}
 		file, err := header.Open()
 		if err != nil {
 			return ErrInvalidSupportAttachment
 		}
-		_, _, readErr := readSupportAttachment(file, header.Size)
+		_, _, readErr := sniffSupportAttachment(file, header.Size)
 		_ = file.Close()
 		if readErr != nil {
 			return readErr
 		}
 	}
 	return nil
+}
+
+// HasVideo reports whether headers include at least one validated MP4, MOV, or WebM video attachment.
+func (s *SupportAttachmentService) HasVideo(headers []*multipart.FileHeader) bool {
+	if err := s.Validate(headers); err != nil {
+		return false
+	}
+	for _, header := range headers {
+		file, err := header.Open()
+		if err != nil {
+			return false
+		}
+		_, contentType, readErr := sniffSupportAttachment(file, header.Size)
+		_ = file.Close()
+		if readErr == nil && strings.HasPrefix(contentType, "video/") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *SupportAttachmentService) Store(ctx context.Context, actorID, ticketID, messageID int64, headers []*multipart.FileHeader) error {
@@ -78,19 +99,23 @@ func (s *SupportAttachmentService) Store(ctx context.Context, actorID, ticketID,
 		if err != nil {
 			return ErrInvalidSupportAttachment
 		}
-		body, contentType, readErr := readSupportAttachment(file, header.Size)
-		_ = file.Close()
+		head, contentType, readErr := sniffSupportAttachment(file, header.Size)
 		if readErr != nil {
+			_ = file.Close()
 			return readErr
 		}
 		key, keyErr := supportAttachmentKey(actorID)
 		if keyErr != nil {
+			_ = file.Close()
 			return keyErr
 		}
-		if err := writer.PutObject(ctx, key, contentType, int64(len(body)), bytes.NewReader(body)); err != nil {
-			return fmt.Errorf("store support attachment: %w", err)
+		stream := io.LimitReader(io.MultiReader(bytes.NewReader(head), file), header.Size)
+		putErr := writer.PutObject(ctx, key, contentType, header.Size, stream)
+		_ = file.Close()
+		if putErr != nil {
+			return fmt.Errorf("store support attachment: %w", putErr)
 		}
-		if _, err := s.repository.CreateSupportAttachment(ctx, ticketID, messageID, actorID, filepath.Base(header.Filename), contentType, int64(len(body)), key); err != nil {
+		if _, err := s.repository.CreateSupportAttachment(ctx, ticketID, messageID, actorID, filepath.Base(header.Filename), contentType, header.Size, key); err != nil {
 			if reader, ok := s.storage.(ports.ObjectStorageReader); ok {
 				_ = reader.DeleteObject(ctx, key)
 			}
@@ -149,22 +174,48 @@ func (s *SupportAttachmentService) authorizeTicket(ctx context.Context, actorID,
 	return ports.ErrForbidden
 }
 
-func readSupportAttachment(file multipart.File, declaredSize int64) ([]byte, string, error) {
-	if declaredSize <= 0 || declaredSize > maxSupportAttachmentSize {
+func sniffSupportAttachment(file multipart.File, declaredSize int64) ([]byte, string, error) {
+	if declaredSize <= 0 || declaredSize > maxSupportVideoSize {
 		return nil, "", ErrInvalidSupportAttachment
 	}
-	body, err := io.ReadAll(io.LimitReader(file, maxSupportAttachmentSize+1))
-	if err != nil || len(body) == 0 || len(body) > maxSupportAttachmentSize {
+	head := make([]byte, int(min(declaredSize, maxSupportAttachmentSniff)))
+	n, err := io.ReadFull(file, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		return nil, "", ErrInvalidSupportAttachment
 	}
-	contentType := http.DetectContentType(body)
-	if strings.HasPrefix(contentType, "application/octet-stream") && len(body) >= 12 && string(body[0:4]) == "RIFF" && string(body[8:12]) == "WEBP" {
-		contentType = "image/webp"
-	}
-	if contentType != "image/jpeg" && contentType != "image/png" && contentType != "image/webp" {
+	head = head[:n]
+	if len(head) == 0 {
 		return nil, "", ErrInvalidSupportAttachment
 	}
-	return body, contentType, nil
+	contentType := detectSupportMediaType(head)
+	switch contentType {
+	case "image/jpeg", "image/png", "image/webp":
+		if declaredSize > maxSupportImageSize {
+			return nil, "", ErrInvalidSupportAttachment
+		}
+		return head, contentType, nil
+	case "video/mp4", "video/quicktime", "video/webm":
+		return head, contentType, nil
+	default:
+		return nil, "", ErrInvalidSupportAttachment
+	}
+}
+
+func detectSupportMediaType(sample []byte) string {
+	kind := http.DetectContentType(sample)
+	if len(sample) >= 12 && string(sample[4:8]) == "ftyp" {
+		kind = "video/mp4"
+		if string(sample[8:12]) == "qt  " {
+			kind = "video/quicktime"
+		}
+	}
+	if len(sample) >= 4 && string(sample[:4]) == "\x1a\x45\xdf\xa3" && strings.Contains(string(sample), "webm") {
+		kind = "video/webm"
+	}
+	if len(sample) >= 12 && string(sample[:4]) == "RIFF" && string(sample[8:12]) == "WEBP" {
+		kind = "image/webp"
+	}
+	return kind
 }
 
 func supportAttachmentKey(actorID int64) (string, error) {

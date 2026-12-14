@@ -219,6 +219,9 @@ document.addEventListener("DOMContentLoaded", function () {
         });
       }
       var ptypeEl = form && form.querySelector('input[name="product_type"]:checked');
+      var prepRaw = form?.elements.namedItem("preparation_days")?.value;
+      var retChecked = form?.querySelector('input[name="returnable"]:checked');
+      var retWinRaw = form?.elements.namedItem("return_window_days")?.value;
       var payload = {
         product_id: 0,
         name: form?.elements.namedItem("name")?.value || "",
@@ -230,6 +233,15 @@ document.addEventListener("DOMContentLoaded", function () {
         price_rupees: form?.elements.namedItem("price_rupees")?.value || "1",
         initial_stock: form?.elements.namedItem("initial_stock")?.value || "0"
       };
+      if (prepRaw !== undefined && prepRaw !== "" && Number.isInteger(Number(prepRaw))) {
+        payload.preparation_days = Number(prepRaw);
+      }
+      if (retChecked) {
+        payload.returnable = retChecked.value === "1";
+        if (payload.returnable && retWinRaw && Number.isInteger(Number(retWinRaw))) {
+          payload.return_window_days = Number(retWinRaw);
+        }
+      }
       draftPromise = (async function () {
         var res = await fetch(autosaveUrl, {
           method: "POST",

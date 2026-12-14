@@ -85,7 +85,7 @@ func (s *S3) InspectObject(ctx context.Context, objectKey string) (ports.ObjectI
 
 func (s *S3) PutObject(ctx context.Context, objectKey, contentType string, byteSize int64, body io.Reader) error {
 	limit := int64(25 << 20)
-	if claimEvidenceKeyPattern.MatchString(objectKey) {
+	if isExtendedMediaObjectKey(objectKey) {
 		limit = 200 << 20
 	}
 	if s == nil || s.client == nil || s.bucket == "" || !validStoredObjectKey(objectKey) || !allowedStoredObjectType(objectKey, contentType, byteSize) || byteSize <= 0 || byteSize > limit || body == nil {
@@ -183,9 +183,21 @@ func validProductObjectKey(value string) bool {
 
 var financeObjectKeyPattern = regexp.MustCompile(`^finance/settlements/[1-9][0-9]*/[a-f0-9]{48}$`)
 
+func isExtendedMediaObjectKey(key string) bool {
+	return claimEvidenceKeyPattern.MatchString(key) ||
+		openingVideoKeyPattern.MatchString(key) ||
+		packingVideoKeyPattern.MatchString(key) ||
+		supportObjectKeyPattern.MatchString(key)
+}
+
 func allowedStoredObjectType(key, contentType string, size int64) bool {
-	if claimEvidenceKeyPattern.MatchString(key) {
-		return size > 0 && ((size <= 200<<20 && (contentType == "video/mp4" || contentType == "video/quicktime" || contentType == "video/webm")) || (size <= 10<<20 && (contentType == "image/png" || contentType == "image/jpeg" || contentType == "image/webp")))
+	isVideo := contentType == "video/mp4" || contentType == "video/quicktime" || contentType == "video/webm"
+	isImage := contentType == "image/png" || contentType == "image/jpeg" || contentType == "image/webp"
+	if claimEvidenceKeyPattern.MatchString(key) || supportObjectKeyPattern.MatchString(key) {
+		return size > 0 && ((size <= 200<<20 && isVideo) || (size <= 10<<20 && isImage))
+	}
+	if openingVideoKeyPattern.MatchString(key) || packingVideoKeyPattern.MatchString(key) {
+		return size > 0 && size <= 200<<20 && isVideo
 	}
 	if financeObjectKeyPattern.MatchString(key) {
 		return size <= 5<<20 && (contentType == "application/pdf" || contentType == "image/png" || contentType == "image/jpeg")
@@ -195,6 +207,8 @@ func allowedStoredObjectType(key, contentType string, size int64) bool {
 
 var supportObjectKeyPattern = regexp.MustCompile(`^support/[1-9][0-9]*/[a-f0-9]{32}$`)
 var claimEvidenceKeyPattern = regexp.MustCompile(`^private/claim-evidence/[a-f0-9]{48}$`)
+var openingVideoKeyPattern = regexp.MustCompile(`^private/opening-videos/[a-f0-9]{48}$`)
+var packingVideoKeyPattern = regexp.MustCompile(`^private/packing-videos/[a-f0-9]{48}$`)
 var avatarObjectKeyPattern = regexp.MustCompile(`^avatars/[1-9][0-9]*/[a-f0-9]{32}$`)
 var categoryObjectKeyPattern = regexp.MustCompile(`^categories/[a-f0-9]{32}\.jpg$`)
 var storefrontObjectKeyPattern = regexp.MustCompile(`^storefront/item-[a-f0-9]{24}(-(480|960))?\.jpg$`)
@@ -202,5 +216,5 @@ var storefrontObjectKeyPattern = regexp.MustCompile(`^storefront/item-[a-f0-9]{2
 // Private support files are streamed through an ownership-checked application
 // endpoint. Product presigned upload/download endpoints remain product-only.
 func validStoredObjectKey(value string) bool {
-	return claimEvidenceKeyPattern.MatchString(value) || financeObjectKeyPattern.MatchString(value) || validProductObjectKey(value) || supportObjectKeyPattern.MatchString(value) || avatarObjectKeyPattern.MatchString(value) || categoryObjectKeyPattern.MatchString(value) || storefrontObjectKeyPattern.MatchString(value)
+	return isExtendedMediaObjectKey(value) || financeObjectKeyPattern.MatchString(value) || validProductObjectKey(value) || avatarObjectKeyPattern.MatchString(value) || categoryObjectKeyPattern.MatchString(value) || storefrontObjectKeyPattern.MatchString(value)
 }

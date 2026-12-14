@@ -7,7 +7,7 @@ test('product PIN check uses the current option and quantity and announces carri
   await page.route('**/api/v1/products/layout-mug/delivery?*', async route => {
     const query = new URL(route.request().url()).searchParams;
     requests.push(Object.fromEntries(query));
-    await route.fulfill({ json: { state: 'available', transit_days: 4 } });
+    await route.fulfill({ json: { state: 'available', transit_days: 4, preparation_days: 2 } });
   });
   await page.goto('/products/layout-mug');
   const form = page.locator('[data-product-delivery]');
@@ -23,7 +23,7 @@ test('product PIN check uses the current option and quantity and announces carri
   await pin.fill('500079');
   await page.getByRole('button', { name: /Increase.*quantity/ }).press('Enter');
   await form.getByRole('button', { name: 'Check PIN' }).press('Enter');
-  await expect(status).toContainText('Estimated transit after dispatch: 4 days.');
+  await expect(status).toContainText('Delivery available to 500079: Product estimation making 2 days + shipping 4 days (estimated).');
   expect(requests).toEqual([{ postal_code: '500079', variant_id: '102', quantity: '2' }]);
   await page.getByRole('button', { name: /Decrease.*quantity/ }).press('Enter');
   await expect(status).toBeEmpty();

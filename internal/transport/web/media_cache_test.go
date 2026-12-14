@@ -187,3 +187,74 @@ func TestPublicPhotographCachesSmallOriginalAtResponsiveWidth(t *testing.T) {
 		t.Fatalf("storage opened %d times and visibility checked %d times", store.opens, repo.checks)
 	}
 }
+
+func TestPublicPhotographV3Uses30DaySharedCacheHeaders(t *testing.T) {
+	const id = int64(991883)
+	data := cachePhotograph(t, 64)
+	repo := &publicCacheRepository{public: true, coverRepository: coverRepository{record: domaincommerce.MediaRecord{ID: id, ObjectKey: "products/7/v3", ContentType: "image/jpeg", ByteSize: int64(len(data)), Status: "ready", Visibility: "public", CreatedAt: time.Now()}}}
+	storage := &countedMediaStorage{coverStorage: coverStorage{data: data, info: ports.ObjectInfo{ContentType: "image/jpeg", ByteSize: int64(len(data))}}}
+	handler := &Handler{mediaService: applicationcommerce.NewMediaService(storage, repo)}
+
+	response := httptest.NewRecorder()
+	handler.publicMedia(response, httptest.NewRequest(http.MethodGet, "/media/products/991883?v=3&w=320", nil), strconv.FormatInt(id, 10))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d", response.Code)
+	}
+	if got := response.Header().Get("Cache-Control"); got != "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400" {
+		t.Fatalf("unexpected v=3 Cache-Control: %q", got)
+	}
+	if got := response.Header().Get("Cloudflare-CDN-Cache-Control"); got != "max-age=2592000" {
+		t.Fatalf("unexpected v=3 Cloudflare-CDN-Cache-Control: %q", got)
+	}
+}
+
+type webpDerivativeRepository struct {
+	publicCacheRepository
+	derivative []byte
+}
+
+func (r *webpDerivativeRepository) PublicDerivative(_ context.Context, record domaincommerce.MediaRecord, width int) (ports.MediaDerivative, error) {
+	return ports.MediaDerivative{MediaID: record.ID, Width: width, ObjectKey: "products/derived/v2/sample/320", ContentType: "image/webp", ByteSize: int64(len(r.derivative))}, nil
+}
+
+func (r *webpDerivativeRepository) SaveDerivative(context.Context, ports.MediaDerivative) error {
+	return nil
+}
+
+func (r *webpDerivativeRepository) DerivativeCandidates(context.Context, int) ([]domaincommerce.MediaRecord, error) {
+	return nil, nil
+}
+
+type webpDerivativeStorage struct {
+	coverStorage
+	orig       []byte
+	derivative []byte
+}
+
+func (s *webpDerivativeStorage) OpenObject(_ context.Context, key string) (io.ReadCloser, ports.ObjectInfo, error) {
+	if strings.Contains(key, "derived/") {
+		return io.NopCloser(bytes.NewReader(s.derivative)), ports.ObjectInfo{ContentType: "image/webp", ByteSize: int64(len(s.derivative))}, nil
+	}
+	return io.NopCloser(bytes.NewReader(s.orig)), ports.ObjectInfo{ContentType: "image/jpeg", ByteSize: int64(len(s.orig))}, nil
+}
+
+func TestPublicPhotographJPEGFallbackIgnoresWebPDerivative(t *testing.T) {
+	const id = int64(991884)
+	orig := cachePhotograph(t, 128)
+	derivative := []byte("RIFF\x00\x00\x00\x00WEBPVP8 ")
+	repo := &webpDerivativeRepository{
+		publicCacheRepository: publicCacheRepository{public: true, coverRepository: coverRepository{record: domaincommerce.MediaRecord{ID: id, ObjectKey: "products/7/v3fallback", ContentType: "image/jpeg", ByteSize: int64(len(orig)), Status: "ready", Visibility: "public", CreatedAt: time.Now()}}},
+		derivative:            derivative,
+	}
+	store := &webpDerivativeStorage{orig: orig, derivative: derivative}
+	handler := &Handler{mediaService: applicationcommerce.NewMediaService(store, repo)}
+
+	response := httptest.NewRecorder()
+	handler.publicMedia(response, httptest.NewRequest(http.MethodGet, "/media/products/991884?v=3&w=320&fmt=jpeg", nil), strconv.FormatInt(id, 10))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d", response.Code)
+	}
+	if got := response.Header().Get("Content-Type"); got != "image/jpeg" {
+		t.Fatalf("expected JPEG fallback when fmt=jpeg, got %q", got)
+	}
+}

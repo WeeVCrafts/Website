@@ -1,7 +1,9 @@
 package components
 
 import "fmt"
+import "net/url"
 import "strings"
+import "github.com/wecratfs/commerce/internal/ports"
 import "github.com/wecratfs/commerce/internal/web/viewmodels"
 
 templ MarketplacePolicyControls(p viewmodels.MarketplacePage) {
@@ -66,24 +68,70 @@ templ MarketplacePolicyControls(p viewmodels.MarketplacePage) {
 	}
 }
 
+func deliveredPackagesForItem(p viewmodels.MarketplacePage, itemSKU string) []ports.MarketplacePackage {
+	var out []ports.MarketplacePackage
+	for _, pkg := range p.Packages {
+		if pkg.Status != "delivered" || strings.HasPrefix(pkg.Reference, "WC-RPL-") {
+			continue
+		}
+		for _, piece := range pkg.Items {
+			if piece.SKU == itemSKU {
+				out = append(out, pkg)
+				break
+			}
+		}
+	}
+	return out
+}
+
 templ MarketplacePolicyClaims(p viewmodels.MarketplacePage) {
 	if p.NewReturnPolicy {
 		if p.Role=="customer" {
 			for _,item:=range p.Lines {
-				if item.CanReturn {
-					<form class="marketplace-form" method="post" action={templ.SafeURL(p.ActionPath)} novalidate>
+				{{ deliveredPkgs := deliveredPackagesForItem(p, item.SKU) }}
+				if item.OpeningStatus == "confirmed_ok" {
+					<article class="utility-card">
+						<h3>Opening confirmed OK: { item.Name }</h3>
+						if item.OpeningConfirmedAt != nil {
+							<p>Confirmed in good condition on { item.OpeningConfirmedAt.Format("2 Jan 2006, 15:04") }.</p>
+						} else {
+							<p>Confirmed received in good condition.</p>
+						}
+						if item.OpeningVideoName != "" {
+							<p><a href={ templ.SafeURL(fmt.Sprintf("%s?order=%s&opening_video=%d", p.Root, p.Number, item.ID)) }>Download opening video ({ item.OpeningVideoName })</a></p>
+						}
+						if item.Returnable {
+							<p><strong>Returns are disabled for this item</strong> because you selected OK on opening confirmation.</p>
+						} else {
+							<p>This non-returnable item was confirmed received in good condition.</p>
+						}
+					</article>
+				} else if len(deliveredPkgs) > 0 && item.CanConfirmOpening {
+					<article class="utility-card">
+						<h3>Product opening confirmation: { item.Name }</h3>
+						<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) } enctype="multipart/form-data" novalidate>
+							@MarketplaceFields(p, "confirm_opening_ok")
+							<input type="hidden" name="item_id" value={ fmt.Sprint(item.ID) }/>
+							<label>Unboxing video (optional MP4/MOV/WebM up to 200 MB)<input type="file" name="opening_video" accept="video/mp4,video/quicktime,video/webm"/></label>
+							<label><input type="checkbox" name="confirmed" value="yes" required/> I opened { item.Name } and confirm it is OK. Selecting OK disables returning this item.</label>
+							<button type="submit">Confirm Everything is OK</button>
+						</form>
+						if !item.Returnable && !item.HasActiveClaim {
+							<div style="margin-top:.85rem;padding-top:.85rem;border-top:1px solid #dfd8ca;">
+								<p><strong>Non-returnable craft item:</strong> Standard returns are not available. If your item arrived damaged, defective, or incorrect, record a valid unedited unboxing video proof and contact <a href="mailto:support@weevcrafts.com">support@weevcrafts.com</a> or submit a video-proof refund request within 48 hours of delivery.</p>
+								<a class="outline-button" href={ templ.SafeURL("/contact?order=" + url.QueryEscape(p.Number) + "&issue=non_returnable_video_refund&item=" + url.QueryEscape(item.Name)) }>Contact Support with Video Proof for Refund</a>
+							</div>
+						}
+					</article>
+				}
+				if item.CanReturn && len(deliveredPkgs) > 0 {
+					<form class="marketplace-form" method="post" action={ templ.SafeURL(p.ActionPath) } novalidate>
 @MarketplaceFields(p,"submit_claim")
-<h3>Request help: {item.Name}</h3><input type="hidden" name="item_id" value={fmt.Sprint(item.ID)}/><label>Delivered package<select name="package_id" required>
-for _,pkg:=range p.Packages {
- if pkg.Status=="delivered" && !strings.HasPrefix(pkg.Reference,"WC-RPL-") {
-  for _,piece:=range pkg.Items {
-   if piece.SKU==item.SKU {
+<h3>Request return / replacement: {item.Name}</h3><input type="hidden" name="item_id" value={fmt.Sprint(item.ID)}/><label>Delivered package<select name="package_id" required>
+for _,pkg:=range deliveredPkgs {
 <option value={fmt.Sprint(pkg.ID)}>Package #{fmt.Sprint(pkg.ID)} · {pkg.Courier} · {pkg.AWB}</option>
-   }
-  }
- }
 }
-</select></label><label>Reason for claim<select name="claim_kind"><option value="damage">Transit damage</option><option value="defect">Manufacturing or weaving defect</option><option value="wrong_item">Wrong item or design</option><option value="change_of_mind">Change of mind (non-handmade items only)</option></select></label><label>Quantity<input type="number" name="quantity" min="1" max={fmt.Sprint(item.Quantity-item.Cancelled)} value="1" required/></label><label>What happened?<textarea name="reason" minlength="10" maxlength="1000" style="resize:none" rows="4" required></textarea></label><p>Report damaged, defective, incorrect or incomplete products preferably within 48 hours of delivery. Handmade crafts and handlooms are generally not eligible for change-of-mind returns. Upload unboxing photos or video evidence after saving this claim.</p><button type="submit">Submit claim for review</button></form>
+</select></label><label>Reason for claim<select name="claim_kind"><option value="damage">Transit damage</option><option value="defect">Manufacturing or weaving defect</option><option value="wrong_item">Wrong item or design</option><option value="change_of_mind">Change of mind ({ fmt.Sprint(max(item.ReturnWindowDays, 7)) }-day return window)</option></select></label><label>Quantity<input type="number" name="quantity" min="1" max={fmt.Sprint(item.Quantity-item.Cancelled)} value="1" required/></label><label>What happened?<textarea name="reason" minlength="10" maxlength="1000" style="resize:none" rows="4" required></textarea></label><p>Report damaged, defective, or incorrect items within 48 hours of delivery, or request a change-of-mind return within { fmt.Sprint(max(item.ReturnWindowDays, 7)) } days while opening status is still pending. Upload unboxing video/photo evidence after saving.</p><button type="submit">Submit claim for review</button></form>
 				}
 			}
 		}

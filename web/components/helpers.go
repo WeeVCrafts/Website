@@ -21,7 +21,7 @@ func MediaDeliveryURL(src string) string {
 		return src
 	}
 	q := u.Query()
-	q.Set("v", "2")
+	q.Set("v", "3")
 	u.RawQuery = q.Encode()
 	return u.String()
 }
@@ -50,12 +50,14 @@ func ResponsiveImageSrcSet(src, existing string) string {
 		}
 		original := u.String()
 		q := u.Query()
-		q.Set("w", "480")
-		u.RawQuery = q.Encode()
-		small := u.String()
-		q.Set("w", "960")
-		u.RawQuery = q.Encode()
-		return small + " 480w, " + u.String() + " 960w, " + original + " 1920w"
+		candidates := make([]string, 0, 5)
+		for _, width := range []string{"240", "320", "480", "960"} {
+			q.Set("w", width)
+			u.RawQuery = q.Encode()
+			candidates = append(candidates, u.String()+" "+width+"w")
+		}
+		candidates = append(candidates, original+" 1920w")
+		return strings.Join(candidates, ", ")
 	}
 	variants, ok := maintainedImageVariants[strings.Split(src, "?")[0]]
 	if !ok {
@@ -203,8 +205,8 @@ func LegacyCategoryLabel(category string) string {
 }
 
 func storefrontLogo(p viewmodels.CustomerPage) string {
-	logo := "/assets/images/brand/weevcrafts-logo.png"
-	if p.Storefront != nil && p.Storefront.Theme.Logo != "" {
+	logo := "/assets/images/brand/weevcrafts-logo.webp"
+	if p.Storefront != nil && p.Storefront.Theme.Logo != "" && p.Storefront.Theme.Logo != "/assets/images/brand/weevcrafts-logo.png" {
 		logo = p.Storefront.Theme.Logo
 	}
 	// Use the existing content-versioned asset delivery for maintained logos.

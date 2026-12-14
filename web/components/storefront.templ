@@ -24,7 +24,7 @@ templ StorefrontTrust(items []storefront.Tile) {
 				if item.Image!="" {
 					<img src={ item.Image } alt={ item.Alt } width="32" height="32" loading="lazy"/>
 				} else {
-					<span class="material-symbols-outlined" aria-hidden="true">{ storefrontTrustIcon(item.Title) }</span>
+					@Icon(storefrontTrustIcon(item.Title))
 				}
 				<b>{ identity.DisplayName(item.Title) }</b><small>{ identity.DisplayName(item.Text) }</small>
 				if item.URL!="" {

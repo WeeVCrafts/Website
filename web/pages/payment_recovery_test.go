@@ -55,7 +55,16 @@ func TestLivePaymentStatusOmitsMockReferencesAndV2OrderLinksFulfillment(t *testi
 	if err := ProductDetail(viewmodels.CustomerPage{Product: viewmodels.Product{Slug: "handloom-shawl", Name: "Handloom Shawl", Returnable: true, ReturnWindowDays: 14, PreparationDays: 3}}).Render(t.Context(), &prodRet); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(prodRet.String(), "14 days of delivery") || !strings.Contains(prodRet.String(), "3 working days") {
-		t.Fatal("ProductDetail must reflect live product returnability and preparation days")
+	prodHTML := prodRet.String()
+	if !strings.Contains(prodHTML, "14 days of delivery") || !strings.Contains(prodHTML, "3 working days") || strings.Contains(prodHTML, "at least 2 working days") {
+		t.Fatal("ProductDetail must reflect live product returnability and dynamic preparation days")
+	}
+	var prodZero bytes.Buffer
+	if err := ProductDetail(viewmodels.CustomerPage{Product: viewmodels.Product{Slug: "ready-bowl", Name: "Ready Bowl", PreparationDays: 0, Variants: []viewmodels.ProductVariant{{ID: "1", Name: "Default", InStock: true}}}}).Render(t.Context(), &prodZero); err != nil {
+		t.Fatal(err)
+	}
+	zeroHTML := prodZero.String()
+	if !strings.Contains(zeroHTML, "Same working day") || !strings.Contains(zeroHTML, `data-preparation-days="0"`) {
+		t.Fatal("ProductDetail must show Same working day when preparation_days is 0")
 	}
 }

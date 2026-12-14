@@ -30,8 +30,8 @@ type productPhotograph struct {
 var photographLoads = make(chan struct{}, 4)
 var photographRequests singleflight.Group
 
-func responsivePhotograph(ctx context.Context, media applicationcommerce.PublicMedia, width int) (productPhotograph, error) {
-	key := fmt.Sprintf("%s/%d", media.CacheKey(), width)
+func responsivePhotograph(ctx context.Context, media applicationcommerce.PublicMedia, width int, preferWebP bool) (productPhotograph, error) {
+	key := fmt.Sprintf("%s/%d/%t", media.CacheKey(), width, preferWebP)
 	if photo, ok := cachedProductPhotograph(key); ok {
 		return photo, nil
 	}
@@ -49,9 +49,9 @@ func responsivePhotograph(ctx context.Context, media applicationcommerce.PublicM
 		}
 		body, info, err := media.OpenDerivative(loadCtx, width)
 		if err == nil {
-			defer body.Close()
 			data, readErr := io.ReadAll(io.LimitReader(body, info.ByteSize+1))
-			if readErr == nil && int64(len(data)) == info.ByteSize {
+			_ = body.Close()
+			if readErr == nil && int64(len(data)) == info.ByteSize && (preferWebP == (info.ContentType == "image/webp")) {
 				photo := productPhotograph{data: data, contentType: info.ContentType}
 				rememberProductPhotograph(key, photo)
 				return photo, nil
@@ -67,10 +67,10 @@ func responsivePhotograph(ctx context.Context, media applicationcommerce.PublicM
 			return nil, fmt.Errorf("invalid photograph size")
 		}
 		photo := productPhotograph{data: data, contentType: info.ContentType}
-		resized, err := productPhotographVariant(data, width)
+		resized, resizedType, err := productPhotographVariantWithFormat(data, width, preferWebP)
 		if err == nil {
-			if len(resized) < len(data) {
-				photo.data, photo.contentType = resized, "image/jpeg"
+			if len(resized) < len(data) || (preferWebP && resizedType == "image/webp" && info.ContentType != "image/webp") || (!preferWebP && info.ContentType == "image/webp" && resizedType != info.ContentType) {
+				photo.data, photo.contentType = resized, resizedType
 			}
 			rememberProductPhotograph(key, photo)
 		}
@@ -120,6 +120,13 @@ func rememberProductPhotograph(key string, photo productPhotograph) {
 	productPhotographs.bytes += len(photo.data)
 }
 
+var productPhotographVariantWithFormat = func(data []byte, width int, preferWebP bool) ([]byte, string, error) {
+	if !preferWebP {
+		out, err := productPhotographVariant(data, width)
+		return out, "image/jpeg", err
+	}
+	return photograph.ResizeVariant(data, width, 80, true)
+}
 var productPhotographVariant = photograph.Resize
 var jpegOrientation = photograph.JPEGOrientation
 var orientPhotograph = photograph.Orient

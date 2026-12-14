@@ -1,15 +1,20 @@
 package pages
 
 import (
+	"encoding/json"
 	"fmt"
-	"github.com/wecratfs/commerce/internal/domain/storefront"
-	"github.com/wecratfs/commerce/internal/identity"
-	"github.com/wecratfs/commerce/internal/web/viewmodels"
 	"html"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/a-h/templ"
+	"github.com/wecratfs/commerce/internal/domain/storefront"
+	"github.com/wecratfs/commerce/internal/identity"
+	"github.com/wecratfs/commerce/internal/web/viewmodels"
+	"github.com/wecratfs/commerce/web/assets"
+	"github.com/wecratfs/commerce/web/components"
 )
 
 func storefrontThemeStyle(p viewmodels.CustomerPage) string {
@@ -220,4 +225,58 @@ func storefrontNativeDescription(p viewmodels.CustomerPage, fallback string) str
 		return identity.DisplayName(p.StorefrontTemplate.Description)
 	}
 	return identity.DisplayName(html.UnescapeString(fallback))
+}
+
+type heroPreload struct {
+	DesktopSrc, DesktopSrcSet, DesktopMedia string
+	MobileSrc, MobileSrcSet, MobileMedia    string
+}
+
+func heroPreloadImages(p viewmodels.CustomerPage) heroPreload {
+	if p.Route != "/" {
+		return heroPreload{}
+	}
+	if p.Storefront != nil {
+		slides := p.Storefront.OrderedSlides()
+		if len(slides) == 0 || slides[0].Image == "" {
+			return heroPreload{}
+		}
+		s := slides[0]
+		out := heroPreload{
+			DesktopSrc:    components.MediaDeliveryURL(s.Image),
+			DesktopSrcSet: components.ResponsiveImageSrcSet(s.Image, ""),
+		}
+		if s.MobileImage != "" {
+			out.DesktopMedia = "(min-width:801px)"
+			out.MobileSrc = components.MediaDeliveryURL(s.MobileImage)
+			out.MobileSrcSet = components.ResponsiveImageSrcSet(s.MobileImage, "")
+			out.MobileMedia = "(max-width:800px)"
+		}
+		return out
+	}
+	return heroPreload{
+		DesktopSrc:    "/assets/images/customer/craft-banner.webp",
+		DesktopSrcSet: components.ResponsiveImageSrcSet("/assets/images/customer/craft-banner.webp", ""),
+		DesktopMedia:  "(min-width:600px)",
+		MobileSrc:     "/assets/images/customer/craft-mobile-banner.webp",
+		MobileSrcSet:  components.ResponsiveImageSrcSet("/assets/images/customer/craft-mobile-banner.webp", ""),
+		MobileMedia:   "(max-width:599px)",
+	}
+}
+
+func needsFirebaseUpfront(route string) bool {
+	return isAuthPage(route) || route == "/forgot-password" || route == "/reset-password" || route == "/verify-email" || strings.HasPrefix(route, "/account")
+}
+
+func cfAnalyticsTokenJSON(token string) string {
+	encoded, _ := json.Marshal(token)
+	return string(encoded)
+}
+
+func inlineStyleAsset(asset, includes string) templ.Component {
+	rawCSS := strings.ReplaceAll(string(assets.CSS("css/"+asset)), "</style", `<\/style`)
+	if includes != "" {
+		return templ.Raw(fmt.Sprintf(`<style data-asset="%s" data-includes="%s">%s</style>`, html.EscapeString(asset), html.EscapeString(includes), rawCSS))
+	}
+	return templ.Raw(fmt.Sprintf(`<style data-asset="%s">%s</style>`, html.EscapeString(asset), rawCSS))
 }

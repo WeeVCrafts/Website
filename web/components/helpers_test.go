@@ -8,7 +8,7 @@ import (
 func TestUploadedProductPhotographsHaveResponsiveDelivery(t *testing.T) {
 	src := "/media/products/17"
 	got := ResponsiveImageSrcSet(src, "")
-	for _, part := range []string{"v=2&w=320 320w", "v=2&w=480 480w", "v=2&w=640 640w", "v=2&w=960 960w"} {
+	for _, part := range []string{"v=3&w=320 320w", "v=3&w=480 480w", "v=3&w=640 640w", "v=3&w=960 960w"} {
 		if !strings.Contains(got, part) {
 			t.Fatalf("missing %s in %s", part, got)
 		}
@@ -23,7 +23,7 @@ func TestUploadedProductPhotographsHaveResponsiveDelivery(t *testing.T) {
 func TestStorefrontDeliveryURLsPreserveQueriesAndInvalidateOldFailures(t *testing.T) {
 	src := "/media/storefront/item-0123456789abcdef01234567?existing=yes"
 	got := ResponsiveImageSrcSet(src, "")
-	for _, part := range []string{"existing=yes&v=2&w=480 480w", "existing=yes&v=2&w=960 960w", "existing=yes&v=2 1920w"} {
+	for _, part := range []string{"existing=yes&v=3&w=240 240w", "existing=yes&v=3&w=320 320w", "existing=yes&v=3&w=480 480w", "existing=yes&v=3&w=960 960w", "existing=yes&v=3 1920w"} {
 		if !strings.Contains(got, part) {
 			t.Fatalf("missing %q in %q", part, got)
 		}

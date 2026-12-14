@@ -21,10 +21,20 @@ var ErrMediaNotReady = errors.New("media upload is not ready")
 var ErrMediaRemovalInReview = errors.New("media removal was submitted for review")
 
 type MediaService struct {
-	storage     ports.ObjectStorage
-	repository  ports.MediaRepository
-	roles       ports.RoleChecker
-	permissions ports.SellerPermissionChecker
+	storage      ports.ObjectStorage
+	repository   ports.MediaRepository
+	roles        ports.RoleChecker
+	permissions  ports.SellerPermissionChecker
+	onFinalize   func(domaincommerce.MediaRecord)
+	onInvalidate func(int64)
+}
+
+func (s *MediaService) SetOnMediaFinalized(fn func(domaincommerce.MediaRecord)) {
+	s.onFinalize = fn
+}
+
+func (s *MediaService) SetOnMediaInvalidated(fn func(int64)) {
+	s.onInvalidate = fn
 }
 
 func NewMediaService(storage ports.ObjectStorage, repository ports.MediaRepository, roleCheckers ...ports.RoleChecker) *MediaService {
@@ -119,7 +129,11 @@ func (s *MediaService) FinalizeUpload(ctx context.Context, sellerOwnerID, mediaI
 	if _, err := io.ReadFull(body, prefix); err != nil || !matchesMediaSignature(record.ContentType, prefix) {
 		return domaincommerce.MediaRecord{}, ErrInvalidMedia
 	}
-	return lifecycle.FinalizeMedia(ctx, sellerOwnerID, mediaID, fmt.Sprintf("/media/products/%d", mediaID), info.ContentType, info.ByteSize)
+	finalized, err := lifecycle.FinalizeMedia(ctx, sellerOwnerID, mediaID, fmt.Sprintf("/media/products/%d", mediaID), info.ContentType, info.ByteSize)
+	if err == nil && s.onFinalize != nil && finalized.Status == "ready" && strings.HasPrefix(finalized.ContentType, "image/") {
+		s.onFinalize(finalized)
+	}
+	return finalized, err
 }
 
 func (s *MediaService) ResolvePublicURL(ctx context.Context, mediaID int64) (string, error) {
@@ -257,7 +271,13 @@ func (s *MediaService) DeleteUpload(ctx context.Context, sellerOwnerID, mediaID 
 		_ = lifecycle.RestoreMedia(ctx, record.ID)
 		return err
 	}
-	return lifecycle.MarkMediaDeleted(ctx, mediaID)
+	if err := lifecycle.MarkMediaDeleted(ctx, mediaID); err != nil {
+		return err
+	}
+	if s.onInvalidate != nil {
+		s.onInvalidate(mediaID)
+	}
+	return nil
 }
 
 func (s *MediaService) ReorderMedia(ctx context.Context, sellerOwnerID, productID int64, mediaIDs []int64) error {

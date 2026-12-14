@@ -2,49 +2,128 @@ package handlers
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
-	"image/jpeg"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
-	"context"
 	"github.com/jackc/pgx/v5"
+	"github.com/wecratfs/commerce/internal/adapters/photograph"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	"github.com/wecratfs/commerce/internal/ports"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
-	"golang.org/x/image/draw"
+	"golang.org/x/sync/singleflight"
 )
 
+type storefrontMediaVariant struct {
+	data        []byte
+	contentType string
+	expires     time.Time
+}
+
+var storefrontMediaCache = struct {
+	sync.Mutex
+	entries map[string]storefrontMediaVariant
+	bytes   int
+}{entries: make(map[string]storefrontMediaVariant)}
+
+var storefrontMediaRequests singleflight.Group
+
+func cachedStorefrontVariant(key string) (storefrontMediaVariant, bool) {
+	storefrontMediaCache.Lock()
+	defer storefrontMediaCache.Unlock()
+	entry, ok := storefrontMediaCache.entries[key]
+	if ok && time.Now().Before(entry.expires) {
+		return entry, true
+	}
+	if ok {
+		delete(storefrontMediaCache.entries, key)
+		storefrontMediaCache.bytes -= len(entry.data)
+	}
+	return storefrontMediaVariant{}, false
+}
+
+func rememberStorefrontVariant(key string, item storefrontMediaVariant) {
+	if len(item.data) > 2<<20 {
+		return
+	}
+	storefrontMediaCache.Lock()
+	defer storefrontMediaCache.Unlock()
+	if _, ok := storefrontMediaCache.entries[key]; ok {
+		return
+	}
+	for k, v := range storefrontMediaCache.entries {
+		if time.Now().After(v.expires) || len(storefrontMediaCache.entries) >= 64 || storefrontMediaCache.bytes+len(item.data) > 24<<20 {
+			delete(storefrontMediaCache.entries, k)
+			storefrontMediaCache.bytes -= len(v.data)
+		}
+	}
+	item.expires = time.Now().Add(10 * time.Minute)
+	storefrontMediaCache.entries[key] = item
+	storefrontMediaCache.bytes += len(item.data)
+}
+
 func normalizeStorefrontImage(input []byte, width int) ([]byte, error) {
+	out, _, err := normalizeStorefrontImageVariant(input, width, false)
+	return out, err
+}
+
+func normalizeStorefrontImageVariant(input []byte, width int, preferWebP bool) ([]byte, string, error) {
 	c, format, e := image.DecodeConfig(bytes.NewReader(input))
 	if e != nil || len(input) > 8<<20 || c.Width < 1 || c.Height < 1 || c.Width > 8192 || c.Height > 8192 || int64(c.Width)*int64(c.Height) > 16000000 || (format != "jpeg" && format != "png" && format != "webp") {
-		return nil, fmt.Errorf("Choose a JPEG, PNG or WebP image up to 8 MiB and 16 megapixels.")
+		return nil, "", fmt.Errorf("Choose a JPEG, PNG or WebP image up to 8 MiB and 16 megapixels.")
 	}
-	source, _, e := image.Decode(bytes.NewReader(input))
-	if e != nil {
-		return nil, fmt.Errorf("This photograph could not be read. Choose a different image.")
+	quality := 84
+	if width >= 1200 {
+		quality = 88
 	}
-	w, h := c.Width, c.Height
-	if w > width {
-		h = max(1, h*width/w)
-		w = width
+	return photograph.ResizeVariant(input, width, quality, preferWebP)
+}
+
+func writeStorefrontMediaVariants(ctx context.Context, writer ports.ObjectStorageWriter, reader ports.ObjectStorageReader, id string, input []byte) (variants map[string]string, originalKey string, storedBytes int, keys []string, err error) {
+	originalKey = "storefront/" + id + ".jpg"
+	variants = map[string]string{}
+	preferWebP := photograph.SupportsWebP()
+	for _, width := range []int{1920, 960, 480, 320, 240} {
+		output, contentType, e := normalizeStorefrontImageVariant(input, width, width != 1920 && preferWebP)
+		if e != nil {
+			return nil, "", 0, keys, e
+		}
+		variantKey := originalKey
+		if width == 1920 {
+			storedBytes = len(output)
+		} else {
+			ext := ".jpg"
+			if contentType == "image/webp" {
+				ext = ".webp"
+			}
+			variantKey = "storefront/" + id + "-" + strconv.Itoa(width) + ext
+		}
+		if e = writer.PutObject(ctx, variantKey, contentType, int64(len(output)), bytes.NewReader(output)); e != nil {
+			if reader != nil {
+				cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				for _, k := range keys {
+					_ = reader.DeleteObject(cleanCtx, k)
+				}
+				cancel()
+			}
+			return nil, "", 0, nil, e
+		}
+		keys = append(keys, variantKey)
+		variants[strconv.Itoa(width)] = variantKey
 	}
-	output := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(output, output.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
-	draw.CatmullRom.Scale(output, output.Bounds(), source, source.Bounds(), draw.Over, nil)
-	var b bytes.Buffer
-	e = jpeg.Encode(&b, output, &jpeg.Options{Quality: 88})
-	return b.Bytes(), e
+	return variants, originalKey, storedBytes, keys, nil
 }
 func (h *LivePortalHandler) storefrontUpload(w http.ResponseWriter, r *http.Request, actor int64, csrf, root string) {
 	r.Body = http.MaxBytesReader(w, r.Body, 9<<20)
@@ -94,27 +173,20 @@ func (h *LivePortalHandler) storefrontUpload(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	id := editorID()
-	key := "storefront/" + id + ".jpg"
-	variants := map[string]string{}
-	var storedBytes int
-	for _, width := range []int{1920, 960, 480} {
-		output, e := normalizeStorefrontImage(input, width)
-		if e != nil {
-			http.Error(w, e.Error(), 422)
-			return
+	var objReader ports.ObjectStorageReader
+	if rdr, ok := h.categoryStorage.(ports.ObjectStorageReader); ok {
+		objReader = rdr
+	}
+	variants, key, storedBytes, _, e := writeStorefrontMediaVariants(r.Context(), writer, objReader, id, input)
+	if e != nil {
+		msg := e.Error()
+		code := 422
+		if !strings.Contains(msg, "Choose a ") {
+			msg = "The photograph could not be stored. Check object storage and retry this upload."
+			code = 503
 		}
-		variantKey := key
-		if width == 1920 {
-			storedBytes = len(output)
-		}
-		if width != 1920 {
-			variantKey = "storefront/" + id + "-" + strconv.Itoa(width) + ".jpg"
-		}
-		if e = writer.PutObject(r.Context(), variantKey, "image/jpeg", int64(len(output)), bytes.NewReader(output)); e != nil {
-			http.Error(w, "The photograph could not be stored. Check object storage and retry this upload.", 503)
-			return
-		}
-		variants[strconv.Itoa(width)] = variantKey
+		http.Error(w, msg, code)
+		return
 	}
 	data, _ := json.Marshal(variants)
 	// Retain media: drafts and immutable releases may reference any upload.
@@ -222,9 +294,13 @@ func (h *LivePortalHandler) StorefrontMedia(w http.ResponseWriter, r *http.Reque
 	originalKey := key
 	var variants map[string]string
 	_ = json.Unmarshal(variantsData, &variants)
-	if width := r.URL.Query().Get("w"); width == "480" || width == "960" {
+	if width := r.URL.Query().Get("w"); width == "240" || width == "320" || width == "480" || width == "960" {
 		if v := variants[width]; v != "" {
 			key = v
+		} else if width == "240" || width == "320" {
+			if v := variants["480"]; v != "" {
+				key = v
+			}
 		}
 	}
 	reader, ok := h.categoryStorage.(ports.ObjectStorageContentReader)
@@ -238,13 +314,64 @@ func (h *LivePortalHandler) StorefrontMedia(w http.ResponseWriter, r *http.Reque
 // Authorization stays in StorefrontMedia; this shared delivery path never caches errors.
 func serveStorefrontPhotograph(w http.ResponseWriter, r *http.Request, reader ports.ObjectStorageContentReader, id, key, originalKey string, published bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	body, info, e := reader.OpenObject(ctx, key)
-	if e != nil && key != originalKey {
-		slog.Warn("storefront media variant read failed", "media_id", id, "width", r.URL.Query().Get("w"))
-		body, info, e = reader.OpenObject(ctx, originalKey)
+	widthParam := r.URL.Query().Get("w")
+	versionParam := r.URL.Query().Get("v")
+	wantWidth := 0
+	if widthParam == "240" || widthParam == "320" || widthParam == "480" || widthParam == "960" {
+		wantWidth, _ = strconv.Atoi(widthParam)
 	}
+	preferWebP := published && wantWidth > 0 && versionParam != "" && versionParam != "2" && r.URL.Query().Get("fmt") != "jpeg" && photograph.SupportsWebP()
+	if wantWidth > 0 && !preferWebP && strings.HasSuffix(key, ".webp") && originalKey != "" {
+		key = originalKey
+	}
+
+	loadVariant := func() (storefrontMediaVariant, error) {
+		cacheKey := fmt.Sprintf("%s/%s/%s/%t", id, key, widthParam, preferWebP)
+		if published && wantWidth > 0 && versionParam != "" && versionParam != "2" {
+			if cached, ok := cachedStorefrontVariant(cacheKey); ok {
+				return cached, nil
+			}
+		}
+		result, err, _ := storefrontMediaRequests.Do(cacheKey, func() (any, error) {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+			defer cancel()
+			body, info, e := reader.OpenObject(ctx, key)
+			if e != nil && key != originalKey {
+				slog.Warn("storefront media variant read failed", "media_id", id, "width", widthParam)
+				body, info, e = reader.OpenObject(ctx, originalKey)
+			}
+			if e != nil {
+				return nil, e
+			}
+			defer body.Close()
+			data, readErr := io.ReadAll(io.LimitReader(body, 16<<20))
+			if readErr != nil {
+				return nil, readErr
+			}
+			contentType := info.ContentType
+			if contentType == "" {
+				contentType = "image/jpeg"
+			}
+			if wantWidth > 0 && versionParam != "" && versionParam != "2" && (preferWebP && contentType != "image/webp" || !preferWebP && contentType == "image/webp" || !strings.Contains(key, "-"+widthParam+".")) {
+				if resized, resizedType, rErr := photograph.ResizeVariant(data, wantWidth, 84, preferWebP); rErr == nil {
+					if len(resized) < len(data) || (preferWebP && resizedType == "image/webp" && contentType != "image/webp") || (!preferWebP && contentType == "image/webp" && resizedType != contentType) {
+						data, contentType = resized, resizedType
+					}
+				}
+			}
+			variant := storefrontMediaVariant{data: data, contentType: contentType}
+			if published && wantWidth > 0 && versionParam != "" && versionParam != "2" {
+				rememberStorefrontVariant(cacheKey, variant)
+			}
+			return variant, nil
+		})
+		if err != nil {
+			return storefrontMediaVariant{}, err
+		}
+		return result.(storefrontMediaVariant), nil
+	}
+
+	loaded, e := loadVariant()
 	if e != nil {
 		var facts interface {
 			StorageErrorCode() string
@@ -258,21 +385,19 @@ func serveStorefrontPhotograph(w http.ResponseWriter, r *http.Request, reader po
 		http.Error(w, "Photograph temporarily unavailable", 503)
 		return
 	}
-	defer body.Close()
 	if published {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		if width := r.URL.Query().Get("w"); r.URL.Query().Get("v") == "2" && (width == "480" || width == "960") {
+		if versionParam == "2" && wantWidth > 0 {
 			w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
+		} else if versionParam != "" && wantWidth > 0 {
+			w.Header().Set("Cache-Control", "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400")
+			w.Header().Set("CDN-Cache-Control", "max-age=2592000")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=2592000")
 		}
+		w.Header().Set("Cache-Tag", "storefront-media,storefront-media-"+id)
+		w.Header().Set("ETag", fmt.Sprintf(`"%x"`, sha256.Sum256(loaded.data)))
 	}
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", loaded.contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if info.ByteSize > 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(info.ByteSize))
-	}
-	if r.Method == "GET" {
-		if _, err := io.Copy(w, io.LimitReader(body, 16<<20)); err != nil {
-			slog.Warn("storefront media transfer interrupted", "media_id", id)
-		}
-	}
+	http.ServeContent(w, r, "storefront-media-"+id, time.Time{}, bytes.NewReader(loaded.data))
 }

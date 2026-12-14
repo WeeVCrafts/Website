@@ -26,4 +26,15 @@ func TestClaimEvidenceStorageIsPrivateAndUsesSeparateSizeLimits(t *testing.T) {
 	if allowedStoredObjectType("products/fixture", "video/quicktime", 30<<20) {
 		t.Fatal("claim video rules escaped namespace")
 	}
+	openKey := "private/opening-videos/" + strings.Repeat("b", 48)
+	if !validStoredObjectKey(openKey) || validProductObjectKey(openKey) {
+		t.Fatal("opening video key is not private")
+	}
+	if !allowedStoredObjectType(openKey, "video/mp4", 200<<20) || allowedStoredObjectType(openKey, "image/png", 1024) {
+		t.Fatal("opening video content policy wrong")
+	}
+	supportKey := "support/12/" + strings.Repeat("c", 32)
+	if !validStoredObjectKey(supportKey) || !allowedStoredObjectType(supportKey, "video/quicktime", 200<<20) || !allowedStoredObjectType(supportKey, "image/webp", 10<<20) || allowedStoredObjectType(supportKey, "image/webp", (10<<20)+1) {
+		t.Fatal("support attachment video/image policy wrong")
+	}
 }

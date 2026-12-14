@@ -17,8 +17,8 @@ templ SupportLive(p viewmodels.SellerSupportPage) {
     <label><span id="seller-support-order-label">Seller order number (optional)</span><input name="order_number" maxlength="120" placeholder="Order containing your products" aria-labelledby="seller-support-order-label"/></label>
     <label><span id="seller-support-subject-label">Subject</span><input name="subject" minlength="4" maxlength="160" required aria-labelledby="seller-support-subject-label"/></label>
     <label class="seller-form-wide"><span id="seller-support-message-label">Message</span><textarea name="message" class="resize-none" minlength="10" maxlength="4000" rows="5" required aria-labelledby="seller-support-message-label"></textarea></label>
-    <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images here</span><input type="file" name="attachments" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="seller-support-upload-help"/></label>
-    <p id="seller-support-upload-help" class="seller-form-wide seller-form-note">Up to three JPG, PNG or WebP images, each up to 10 MB.</p>
+    <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images/videos here</span><input type="file" name="attachments" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp" multiple aria-describedby="seller-support-upload-help"/></label>
+    <p id="seller-support-upload-help" class="seller-form-wide seller-form-note">Up to three JPG/PNG/WebP images (10 MB max) or MP4/MOV/WebM videos (200 MB max).</p>
     <p class="seller-form-wide seller-form-note">Your request is shared privately with marketplace support.</p>
     <div class="seller-form-wide seller-support-actions"><button class="seller-button primary" type="submit">Send request</button></div>
    </form>
@@ -66,8 +66,8 @@ templ SupportLive(p viewmodels.SellerSupportPage) {
       <form class="seller-form-grid seller-support-form seller-support-reply" action="/seller-admin/support/reply" method="post" enctype="multipart/form-data" novalidate>
        <input type="hidden" name="csrf_token" value={ p.Portal.CSRFToken }/><input type="hidden" name="ticket_id" value={ strconv.FormatInt(ticket.ID,10) }/>
        <label class="seller-form-wide"><span id={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }>Reply</span><textarea name="message" class="resize-none" rows="4" maxlength="4000" required aria-labelledby={ "seller-reply-label-" + strconv.FormatInt(ticket.ID,10) }></textarea></label>
-       <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images here</span><input type="file" name="attachments" accept="image/jpeg,image/png,image/webp" multiple aria-describedby={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) }/></label>
-       <p id={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) } class="seller-form-wide seller-form-note">Up to three JPG, PNG or WebP images, each up to 10 MB.</p>
+       <label class="seller-form-wide seller-upload" data-dropzone>Attachments (optional)<span class="seller-upload-instruction">Browse files or drag images/videos here</span><input type="file" name="attachments" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp" multiple aria-describedby={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) }/></label>
+       <p id={ "seller-reply-upload-help-" + strconv.FormatInt(ticket.ID,10) } class="seller-form-wide seller-form-note">Up to three JPG/PNG/WebP images (10 MB max) or MP4/MOV/WebM videos (200 MB max).</p>
        <div class="seller-form-wide seller-support-actions"><button type="submit" class="seller-button primary">Send reply</button></div>
       </form>
      } else {

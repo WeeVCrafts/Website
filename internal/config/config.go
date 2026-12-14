@@ -52,22 +52,35 @@ type Config struct {
 	S3SecretKey             string
 	S3Bucket                string
 	S3Secure                bool
-	OpsAlertWebhookURL      string
-	Shipping                ShippingConfig
-	SMS                     SMSConfig
-	WhatsApp                WhatsAppConfig
+	OpsAlertWebhookURL       string
+	CloudflareAnalyticsToken string
+	CloudflareZoneID         string
+	CloudflareAPIToken       string
+	Shipping                 ShippingConfig
+	SMS                      SMSConfig
+	WhatsApp                 WhatsAppConfig
 }
 
 func FromEnv() Config {
 	environment := strings.ToLower(strings.TrimSpace(env("WECRATFS_ENV", "development")))
+	cfAnalyticsToken := strings.TrimSpace(env("WECRATFS_CF_ANALYTICS_TOKEN", ""))
+	if cfAnalyticsToken == "" && strings.EqualFold(environment, "production") {
+		cfAnalyticsToken = "7e7ed33ecc854e72bab9730137cbcd1d"
+	}
+	if strings.EqualFold(cfAnalyticsToken, "none") || strings.EqualFold(cfAnalyticsToken, "off") || strings.EqualFold(cfAnalyticsToken, "disabled") {
+		cfAnalyticsToken = ""
+	}
 	port := env("PORT", "8080")
 	publicURL := env("WECRATFS_PUBLIC_URL", "")
 	if publicURL == "" && !strings.EqualFold(environment, "production") {
 		publicURL = "http://localhost:8080"
 	}
 	return Config{
-		CheckoutRecoveryEmails:  boolEnv("WECRATFS_CHECKOUT_RECOVERY_EMAILS", false),
-		OpsAlertWebhookURL:      strings.TrimSpace(env("WECRATFS_OPS_ALERT_WEBHOOK_URL", "")),
+		CheckoutRecoveryEmails:   boolEnv("WECRATFS_CHECKOUT_RECOVERY_EMAILS", false),
+		OpsAlertWebhookURL:       strings.TrimSpace(env("WECRATFS_OPS_ALERT_WEBHOOK_URL", "")),
+		CloudflareAnalyticsToken: cfAnalyticsToken,
+		CloudflareZoneID:         strings.TrimSpace(env("CLOUDFLARE_ZONE_ID", "")),
+		CloudflareAPIToken:       strings.TrimSpace(env("CLOUDFLARE_API_TOKEN", "")),
 		Shipping:                parseShippingConfig(),
 		SMS:                     parseSMSConfig(),
 		WhatsApp:                parseWhatsAppConfig(),

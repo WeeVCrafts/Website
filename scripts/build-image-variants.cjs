@@ -3,27 +3,32 @@
 const fs=require('node:fs/promises');const path=require('node:path');
 const sharp=require('sharp');
 const heroWidths = {
-  'craft-mobile-banner.webp': 1200,
-  'craft-banner.webp': 1440,
+  'craft-mobile-banner.webp': [720, 1200],
+  'craft-banner.webp': [1440],
 };
 async function main(){
   const root=path.resolve(__dirname,'..');
+  const brandDir=path.join(root,'web/assets/images/brand');
+  const logoPng=path.join(brandDir,'weevcrafts-logo.png');
+  await sharp(logoPng).resize({width:128,height:128,fit:'contain',background:{r:248,g:245,b:237,alpha:0}}).webp({quality:84,effort:6}).toFile(path.join(brandDir,'weevcrafts-logo.webp'));
   const directory=path.join(root,'web/assets/images/customer');
   const output=path.join(directory,'responsive');await fs.mkdir(output,{recursive:true});
   const variants={};
   for(const name of (await fs.readdir(directory)).filter(name=>name.endsWith('.webp')&&!name.endsWith('-480.webp')).sort()){
     const source=path.join(directory,name);const metadata=await sharp(source).metadata();const candidates=[];
-    const widths = [320, 640, 960];
-    if (heroWidths[name]) widths.push(heroWidths[name]);
+    const widths = [240, 320, 640, 960];
+    if (heroWidths[name]) widths.push(...heroWidths[name]);
+    widths.sort((a,b)=>a-b);
     for(const width of widths){
       if(width>=metadata.width)continue;
       const target=name.replace('.webp','-'+width+'.webp');
-      const quality = width === heroWidths[name] ? 78 : 82;
+      const isHeroMax = heroWidths[name] && width === heroWidths[name][heroWidths[name].length - 1];
+      const quality = isHeroMax ? 78 : (width <= 320 ? 76 : 80);
       await sharp(source).resize({width,withoutEnlargement:true}).webp({quality,effort:6}).toFile(path.join(output,target));
       candidates.push('/assets/images/customer/responsive/'+target+' '+width+'w');
     }
     const existing480=name.replace('.webp','-480.webp');
-    if((await fs.readdir(directory)).includes(existing480))candidates.splice(1,0,'/assets/images/customer/'+existing480+' 480w');
+    if((await fs.readdir(directory)).includes(existing480))candidates.splice(2,0,'/assets/images/customer/'+existing480+' 480w');
     candidates.push('/assets/images/customer/'+name+' '+metadata.width+'w');
     variants['/assets/images/customer/'+name]=candidates.join(', ');
   }

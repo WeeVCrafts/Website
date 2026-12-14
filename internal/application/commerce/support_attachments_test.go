@@ -13,6 +13,21 @@ func TestSupportAttachmentValidation(t *testing.T) {
 	if err := service.Validate([]*multipart.FileHeader{supportAttachmentHeader(t, "proof.png", validPNG)}); err != nil {
 		t.Fatalf("valid PNG rejected: %v", err)
 	}
+	if service.HasVideo([]*multipart.FileHeader{supportAttachmentHeader(t, "proof.png", validPNG)}) {
+		t.Fatal("PNG image should not satisfy HasVideo")
+	}
+	validMP4 := []byte{0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0x00, 0x00, 0x00, 0x00}
+	mp4Header := supportAttachmentHeader(t, "unboxing.mp4", validMP4)
+	if err := service.Validate([]*multipart.FileHeader{mp4Header}); err != nil {
+		t.Fatalf("valid MP4 rejected: %v", err)
+	}
+	if !service.HasVideo([]*multipart.FileHeader{mp4Header}) {
+		t.Fatal("valid MP4 must satisfy HasVideo")
+	}
+	validWebM := append([]byte{0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x82, 0x88}, []byte("webm-payload")...)
+	if err := service.Validate([]*multipart.FileHeader{supportAttachmentHeader(t, "unboxing.webm", validWebM)}); err != nil {
+		t.Fatalf("valid WebM rejected: %v", err)
+	}
 	if err := service.Validate([]*multipart.FileHeader{supportAttachmentHeader(t, "proof.gif", []byte("GIF89a"))}); err == nil {
 		t.Fatal("unsupported GIF accepted")
 	}

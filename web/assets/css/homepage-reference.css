@@ -109,7 +109,7 @@
  .storefront-body.homepage-reference .reference-hero .hero {height:auto;min-height:0;background:var(--brand-paper,#fffdf8);}
  .storefront-body.homepage-reference .reference-hero .hero-image {position:relative;inset:auto;order:-1;height:auto;aspect-ratio:3 / 2;}
  .storefront-body.homepage-reference .reference-hero .hero-image picture {display:block;height:100%;}
- .storefront-body.homepage-reference .reference-hero .hero-copy {width:100%;padding:20px;background:none;}
+ .storefront-body.homepage-reference .reference-hero .hero-copy {width:100%;padding:20px;background-color:var(--brand-paper,#fffdf8);background-image:none;}
  .storefront-body.homepage-reference .reference-hero .hero-copy h1,
  .storefront-body.homepage-reference .reference-hero .hero-copy > .hero-kicker {color:var(--brand-primary) !important;}
  .storefront-body.homepage-reference .reference-hero .hero-actions {flex-direction:row;align-items:center;}
@@ -122,7 +122,7 @@
 @media(min-width:1024px){.storefront-body.homepage-reference .reference-hero .hero {height:420px;min-height:420px;}}
 
 /* Explicit homepage composition overrides older shared header layouts. */
-.storefront-body.homepage-reference .reference-hero .hero-actions .outline-button {border:1px solid var(--brand-primary);padding:12px 28px;background:transparent;}
+.storefront-body.homepage-reference .reference-hero .hero-actions .outline-button {border:1px solid var(--brand-primary);padding:12px 28px;background:rgba(255,253,248,.92);color:var(--brand-primary);}
 .storefront-body.homepage-reference .reference-hero .hero-copy h1 {overflow-wrap:normal;}
 @media(max-width:800px){
  .storefront-body.homepage-reference .reference-hero .hero-actions .outline-button {padding:10px 18px;}

@@ -30,6 +30,18 @@ func (h *MarketplaceHandler) uploadPackingVideo(ctx context.Context, actor, orde
 	})
 }
 
+func (h *MarketplaceHandler) confirmOpeningWithVideo(ctx context.Context, actor int64, cmd ports.MarketplaceCommand, header *multipart.FileHeader) error {
+	return h.uploadPrivateMedia(ctx, header, false, "private/opening-videos/", func() error {
+		return h.Repository.AuthorizeOpeningVideo(ctx, actor, cmd.ItemID)
+	}, func(key, name, kind string, size int64) error {
+		cmd.MediaKey = key
+		cmd.MediaFilename = name
+		cmd.MediaContentType = kind
+		cmd.MediaSizeBytes = size
+		return h.Repository.Act(ctx, actor, cmd)
+	})
+}
+
 func (h *MarketplaceHandler) uploadPrivateMedia(
 	ctx context.Context,
 	header *multipart.FileHeader,
@@ -114,6 +126,11 @@ func (h *MarketplaceHandler) serveClaimEvidence(w http.ResponseWriter, r *http.R
 
 func (h *MarketplaceHandler) servePackingVideo(w http.ResponseWriter, r *http.Request, actor, id int64) {
 	key, name, kind, err := h.Repository.PackingVideoObject(r.Context(), actor, id)
+	h.servePrivateObject(w, r, key, name, kind, err)
+}
+
+func (h *MarketplaceHandler) serveOpeningVideo(w http.ResponseWriter, r *http.Request, actor, itemID int64) {
+	key, name, kind, err := h.Repository.OpeningVideoObject(r.Context(), actor, itemID)
 	h.servePrivateObject(w, r, key, name, kind, err)
 }
 

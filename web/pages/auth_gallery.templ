@@ -10,7 +10,7 @@ templ LoginGalleryHeader(p ...viewmodels.CustomerPage) {
   <header class="gallery-header">
     <div class="container gallery-header-inner">
       <a class="gallery-wordmark" href="/" aria-label="Weevcrafts home"><img src={ galleryStorefrontLogo(p) } alt="" width="64" height="64"/><span>Weevcrafts</span></a>
-      <a class="gallery-browse" href="/"><span>Continue browsing</span><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+      <a class="gallery-browse" href="/"><span>Continue browsing</span>@components.Icon("arrow_forward")</a>
     </div>
   </header>
 }
@@ -26,7 +26,8 @@ templ LoginGallery(p viewmodels.CustomerPage) {
         if p.AuthError != "" {
           <p class="auth-feedback is-error" role="alert">{ p.AuthError }</p>
         }
-        <a class="gallery-browse" href="/">Continue browsing <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+        <a class="gallery-browse" href="/">Continue browsing 
+        	@components.Icon("arrow_forward")</a>
         <h1 id="login-title">{ storefrontNativeHeading(p,"Sign in") }</h1>
         <p class="gallery-lead">{ storefrontNativeDescription(p,"Your saved pieces and orders, in one place.") }</p>
         if authNext(p.Filters) != "" {
@@ -85,7 +86,7 @@ templ GoogleMark() {
 templ GuestLoginDialog(p viewmodels.CustomerPage) {
   <dialog id="guest-login-dialog" class="auth-dialog" data-auth-dialog aria-labelledby="guest-login-title" aria-describedby="guest-login-copy">
     <div class="auth-dialog-content" data-auth-surface>
-      <button class="auth-dialog-close" type="button" data-auth-close aria-label="Close sign-in prompt"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+      <button class="auth-dialog-close" type="button" data-auth-close aria-label="Close sign-in prompt">@components.Icon("close")</button>
       <div class="auth-dialog-heading"><img src="/assets/images/customer/woven-gallery-auth.webp" alt="" width="1086" height="1448" loading="lazy" decoding="async"/><h2 id="guest-login-title">Sign in to continue</h2></div>
       <p id="guest-login-copy" class="gallery-lead">Save your favourite pieces and keep your orders together.</p>
       @LoginFields(p.CSRFToken, "", "guest-login")

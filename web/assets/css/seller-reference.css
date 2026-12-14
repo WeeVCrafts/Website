@@ -234,6 +234,14 @@
 .sr-wizard-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid #dfd8ca;margin-top:16px}
 .sr-wizard-nav-btns,.sr-wizard-submit-btns{display:flex;flex-wrap:wrap;gap:10px}
 .sr-variants-section{margin-top:24px;padding-top:20px;border-top:1px solid #dfd8ca}
+.sr-variants-section[hidden],[data-product-step-extra][hidden]{display:none!important}
+.sr-basic-stock-box{border:1px solid #dfd8ca;border-radius:10px;background:#fbf9f4;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.sr-basic-stock-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sr-basic-stock-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.sr-basic-stock-controls .ui-labelled-field,.sr-basic-stock-controls>label{display:grid;gap:4px;margin:0;min-width:110px;flex:0 1 auto;font-size:13px;font-weight:600}
+.sr-basic-stock-controls .ui-labelled-field:has(input[type="text"]),.sr-basic-stock-controls>label:has(input[type="text"]){flex:1 1 190px;min-width:160px}
+.sr-basic-stock-controls select,.sr-basic-stock-controls input[type="number"]{width:auto;min-width:110px;height:44px;flex:0 0 auto}
+.sr-basic-stock-controls input[type="text"]{width:100%;min-width:140px;height:44px;flex:0 0 auto}
 .sr-variant-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px;border:1px solid #dfd8ca;border-radius:10px;background:#fffdf8;margin-bottom:10px}
 
 .sr-stage-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}

@@ -115,10 +115,11 @@ type PackingMeasurementReview struct {
 }
 
 type ProductDeliveryResult struct {
-	State         string     `json:"state"`
-	TransitDays   int        `json:"transit_days,omitempty"`
-	RateCents     int64      `json:"rate_cents,omitempty"`
-	RateExpiresAt *time.Time `json:"rate_expires_at,omitempty"`
+	State           string     `json:"state"`
+	PreparationDays *int       `json:"preparation_days,omitempty"`
+	TransitDays     int        `json:"transit_days,omitempty"`
+	RateCents       int64      `json:"rate_cents,omitempty"`
+	RateExpiresAt   *time.Time `json:"rate_expires_at,omitempty"`
 }
 
 type ProductDeliveryReader interface {

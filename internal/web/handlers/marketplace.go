@@ -113,7 +113,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		var setupValues url.Values
-		if number != "" && (r.Method == "GET" || r.Method == "HEAD") && r.URL.Query().Get("invoice") == "" && r.URL.Query().Get("packing_slip") == "" && r.URL.Query().Get("evidence") == "" && r.URL.Query().Get("packing_video") == "" {
+		if number != "" && (r.Method == "GET" || r.Method == "HEAD") && r.URL.Query().Get("invoice") == "" && r.URL.Query().Get("packing_slip") == "" && r.URL.Query().Get("evidence") == "" && r.URL.Query().Get("packing_video") == "" && r.URL.Query().Get("opening_video") == "" {
 			tab := r.URL.Query().Get("tab")
 			if tab == "" {
 				tab = "packages"
@@ -196,7 +196,7 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 					}
 				}
 			}
-			for _, action := range []string{"cancel", "reject", "ready", "quick_pack", "confirm_packing_plan", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement"} {
+			for _, action := range []string{"cancel", "reject", "ready", "quick_pack", "confirm_packing_plan", "approve_refund", "reject_refund", "retry_failed_refund", "claim_status", "prepare_replacement", "confirm_opening_ok"} {
 				if c.Action == action && f.Get("confirmed") != "yes" {
 					http.Error(w, "Confirm the action before submitting", 422)
 					return
@@ -214,6 +214,20 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			c.PreferredDate = f.Get("preferred_date")
 			if len(setupErrors) == 0 {
 				switch c.Action {
+				case "confirm_opening_ok":
+					var filesCount int
+					if r.MultipartForm != nil {
+						filesCount = len(r.MultipartForm.File["opening_video"])
+					}
+					if filesCount > 1 {
+						http.Error(w, "Choose at most one unboxing video", 422)
+						return
+					}
+					if filesCount == 1 {
+						e = h.confirmOpeningWithVideo(r.Context(), session.UserID, c, r.MultipartForm.File["opening_video"][0])
+					} else {
+						e = h.Repository.Act(r.Context(), session.UserID, c)
+					}
 				case "upload_claim_evidence":
 					if r.MultipartForm == nil || len(r.MultipartForm.File["evidence"]) != 1 {
 						http.Error(w, "Choose one video or photo", 422)
@@ -338,6 +352,10 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 					http.Error(w, "Choose an MP4, MOV or WebM file up to 200 MB and check that the package is still available.", http.StatusUnprocessableEntity)
 					return
 				}
+				if c.Action == "confirm_opening_ok" && errors.Is(e, ports.ErrInvalidState) {
+					http.Error(w, "Confirm delivery of this item with no open claims. Optional unboxing videos must be MP4, MOV, or WebM up to 200 MB.", http.StatusUnprocessableEntity)
+					return
+				}
 				marketplaceHTTPError(w, e)
 				return
 			} else {
@@ -393,6 +411,10 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 		}
 		if packingVideo, _ := strconv.ParseInt(r.URL.Query().Get("packing_video"), 10, 64); packingVideo > 0 {
 			h.servePackingVideo(w, r, session.UserID, packingVideo)
+			return
+		}
+		if openingItem, _ := strconv.ParseInt(r.URL.Query().Get("opening_video"), 10, 64); openingItem > 0 {
+			h.serveOpeningVideo(w, r, session.UserID, openingItem)
 			return
 		}
 		if slip := r.URL.Query().Get("packing_slip"); slip != "" {

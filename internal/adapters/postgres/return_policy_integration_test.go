@@ -19,6 +19,9 @@ func policyFixture(t *testing.T) (marketplaceFixture, int64, int64) {
 	t.Cleanup(func() {
 		_, _ = x.pool.Exec(context.Background(), `UPDATE marketplace_policy_settings SET published_at=NULL,shipping_mode='off',pilot_user_id=NULL,pilot_variant_id=NULL,pilot_order_id=NULL WHERE id`)
 	})
+	if _, err := x.pool.Exec(ctx, `UPDATE products SET returnable=true,return_window_days=7 WHERE id=$1`, x.f.productID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := x.pool.Exec(ctx, `UPDATE product_variants SET price_cents=30000,return_class='textile_craft' WHERE id=$1`, x.f.variantID); err != nil {
 		t.Fatal(err)
 	}
@@ -203,5 +206,92 @@ func TestPolicyEvidenceStaysPrivateUntilExplicitSellerSharing(t *testing.T) {
 	}
 	if _, _, _, err := x.repo.ClaimEvidenceObject(ctx, x.f.userIDs[1], evidence); err == nil {
 		t.Fatal("sharing exposed evidence to other buyer")
+	}
+}
+
+func TestOpeningConfirmationDisablesReturnsAndBlocksNonReturnableClaims(t *testing.T) {
+	x, item, parcel := policyFixture(t)
+	ctx := context.Background()
+
+	viewBefore, err := x.repo.ViewPage(ctx, x.f.userIDs[0], x.order.OrderNumber, 0, 0, "")
+	if err != nil || len(viewBefore.Lines) != 1 || !viewBefore.Lines[0].CanConfirmOpening || !viewBefore.Lines[0].CanReturn || !viewBefore.Lines[0].Returnable {
+		t.Fatalf("unexpected initial line view: %+v err=%v", viewBefore.Lines, err)
+	}
+
+	okCmd := ports.MarketplaceCommand{
+		Action:           "confirm_opening_ok",
+		Number:           x.order.OrderNumber,
+		ItemID:           item,
+		MediaKey:         fmt.Sprintf("private/opening-videos/test-%d", item),
+		MediaFilename:    "unbox-ok.mp4",
+		MediaContentType: "video/mp4",
+		MediaSizeBytes:   2048,
+	}
+	if err := x.repo.Act(ctx, x.f.userIDs[0], okCmd); err != nil {
+		t.Fatalf("confirm_opening_ok failed: %v", err)
+	}
+	viewAfter, err := x.repo.ViewPage(ctx, x.f.userIDs[0], x.order.OrderNumber, 0, 0, "")
+	if err != nil || len(viewAfter.Lines) != 1 || viewAfter.Lines[0].CanConfirmOpening || viewAfter.Lines[0].CanReturn || viewAfter.Lines[0].OpeningStatus != "confirmed_ok" || viewAfter.Lines[0].OpeningVideoName != "unbox-ok.mp4" {
+		t.Fatalf("expected opening confirmed and returns disabled, got %+v err=%v", viewAfter.Lines, err)
+	}
+	if _, _, _, err := x.repo.OpeningVideoObject(ctx, x.f.userIDs[0], item); err != nil {
+		t.Fatalf("buyer could not access own opening video: %v", err)
+	}
+	if _, _, _, err := x.repo.OpeningVideoObject(ctx, x.f.ownerID, item); err == nil {
+		t.Fatal("seller should not access private buyer opening video")
+	}
+	for _, kind := range []string{"change_of_mind", "damage"} {
+		claimCmd := ports.MarketplaceCommand{
+			Action: "submit_claim", Number: x.order.OrderNumber, SellerID: x.seller, ItemID: item, PackageID: parcel,
+			Quantity: 1, Kind: kind, Reason: "Attempt claim after customer selected opening OK", Key: fmt.Sprintf("after-ok-%d-%s", x.order.ID, kind),
+		}
+		if err := x.repo.Act(ctx, x.f.userIDs[0], claimCmd); err == nil {
+			t.Fatalf("submit_claim %s succeeded after confirm_opening_ok", kind)
+		}
+	}
+
+	// Non-returnable item must never permit self-serve submit_claim and exposes CanReturn=false.
+	x2 := newMarketplaceFixture(t)
+	if _, err := x2.pool.Exec(ctx, `UPDATE marketplace_policy_settings SET published_at=now(),shipping_mode='off',pilot_user_id=NULL,pilot_variant_id=NULL,pilot_order_id=NULL WHERE id`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x2.pool.Exec(ctx, `UPDATE products SET returnable=false,return_window_days=0 WHERE id=$1`, x2.f.productID); err != nil {
+		t.Fatal(err)
+	}
+	var cart2 int64
+	if err := x2.pool.QueryRow(ctx, `INSERT INTO carts(user_id,expires_at) VALUES($1,now()+interval '1 day') RETURNING id`, x2.f.userIDs[0]).Scan(&cart2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x2.pool.Exec(ctx, `INSERT INTO cart_items(cart_id,variant_id,quantity) VALUES($1,$2,1)`, cart2, x2.f.variantID); err != nil {
+		t.Fatal(err)
+	}
+	x2.order, err = x2.commerce.CreateOrder(ctx, x2.f.userIDs[0], cart2, fmt.Sprintf("nonret-checkout-%d", time.Now().UnixNano()), domain.AddressInput{RecipientName: "Fixture buyer", Phone: "9000000000", Line1: "Fixture lane", City: "Pune", State: "MH", PostalCode: "411001", CountryCode: "IN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x2.capture(t)
+	var item2, parcel2 int64
+	if err = x2.pool.QueryRow(ctx, `SELECT id FROM order_items WHERE order_id=$1`, x2.order.ID).Scan(&item2); err != nil {
+		t.Fatal(err)
+	}
+	if err = x2.pool.QueryRow(ctx, `INSERT INTO marketplace_packages(order_id,seller_id,reference,pickup_location,weight_grams,length_cm,width_cm,height_cm,requested_by,status,delivered_at) VALUES($1,$2,$3,'Fixture Depot',500,15,12,8,$4,'delivered',now()-interval '1 hour') RETURNING id`, x2.order.ID, x2.seller, fmt.Sprintf("nonret-delivered-%d", x2.order.ID), x2.f.ownerID).Scan(&parcel2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x2.pool.Exec(ctx, `INSERT INTO marketplace_package_items(package_id,order_item_id,quantity) VALUES($1,$2,1)`, parcel2, item2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = x2.pool.Exec(ctx, `UPDATE seller_fulfillments SET status='delivered',lifecycle_status='delivered',delivered_at=now()-interval '1 hour' WHERE order_id=$1`, x2.order.ID); err != nil {
+		t.Fatal(err)
+	}
+	viewNonRet, err := x2.repo.ViewPage(ctx, x2.f.userIDs[0], x2.order.OrderNumber, 0, 0, "")
+	if err != nil || len(viewNonRet.Lines) != 1 || viewNonRet.Lines[0].Returnable || viewNonRet.Lines[0].CanReturn || !viewNonRet.Lines[0].CanConfirmOpening {
+		t.Fatalf("unexpected non-returnable line state: %+v err=%v", viewNonRet.Lines, err)
+	}
+	nonRetClaim := ports.MarketplaceCommand{
+		Action: "submit_claim", Number: x2.order.OrderNumber, SellerID: x2.seller, ItemID: item2, PackageID: parcel2,
+		Quantity: 1, Kind: "damage", Reason: "Attempt direct claim on non-returnable craft item", Key: fmt.Sprintf("nonret-claim-%d", x2.order.ID),
+	}
+	if err := x2.repo.Act(ctx, x2.f.userIDs[0], nonRetClaim); err == nil {
+		t.Fatal("non-returnable item must direct buyer to Support with video proof instead of self-serve claim")
 	}
 }

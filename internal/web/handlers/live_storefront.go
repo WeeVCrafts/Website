@@ -32,6 +32,7 @@ import (
 	"github.com/wecratfs/commerce/internal/identity"
 	"github.com/wecratfs/commerce/internal/ports"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
+	"github.com/wecratfs/commerce/web/assets"
 	"github.com/wecratfs/commerce/web/components"
 	"github.com/wecratfs/commerce/web/pages"
 )
@@ -56,6 +57,7 @@ type LiveStorefrontHandler struct {
 	checkoutEnabled    bool
 	noPaymentDemo      bool
 	publicURL          string
+	cfAnalyticsToken   string
 	supportAttachments *applicationcommerce.SupportAttachmentService
 	profileStorage     ports.ObjectStorage
 	fallback           http.Handler
@@ -63,6 +65,10 @@ type LiveStorefrontHandler struct {
 
 func (h *LiveStorefrontHandler) SetCheckoutAvailability(policyCheckout, enabled bool) {
 	h.policyCheckout, h.checkoutEnabled = policyCheckout, enabled
+}
+
+func (h *LiveStorefrontHandler) SetCloudflareAnalyticsToken(token string) {
+	h.cfAnalyticsToken = strings.TrimSpace(token)
 }
 
 func NewLiveStorefrontHandler(catalog *applicationcatalog.Service, search *applicationcatalog.SearchService, cart *applicationcommerce.CartService, orders *applicationcommerce.OrderService, sessions *applicationauth.SessionService, pool *pgxpool.Pool, paymentMode, paymentPublicKey string, paymentConfigured bool, fallback http.Handler, noPaymentDemo ...interface{}) *LiveStorefrontHandler {
@@ -243,6 +249,9 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(http.StatusServiceUnavailable)
 		h.render(w, r, pages.Empty(page))
 		return
+	}
+	if !isDraftPreview(r) {
+		page.CloudflareAnalyticsToken = h.cfAnalyticsToken
 	}
 	if !authenticated {
 		page.CSRFToken = csrf
@@ -1108,6 +1117,16 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 				return viewmodels.CustomerPage{}, err
 			}
 			page.SupportOrderNumber = detail.OrderNumber
+		}
+		if r.URL.Query().Get("issue") == "non_returnable_video_refund" {
+			page.SupportProofMode = "non_returnable_video_refund"
+			itemName := strings.TrimSpace(r.URL.Query().Get("item"))
+			page.SupportItemName = itemName
+			if itemName != "" {
+				page.SupportSubject = "Non-returnable refund request with unboxing video: " + itemName
+			} else {
+				page.SupportSubject = "Non-returnable refund request with unboxing video"
+			}
 		}
 	}
 	if r.URL.Path == "/register" {
@@ -2474,10 +2493,25 @@ func (h *LiveStorefrontHandler) productsForSeller(ctx context.Context, slug, csr
 	return result, nil
 }
 
+func isPublicEarlyHintRoute(path string) bool {
+	if path == "/" || path == "/products" || path == "/categories" || path == "/brands" || path == "/makers" || path == "/deals" || path == "/featured-products" || path == "/search" {
+		return true
+	}
+	return strings.HasPrefix(path, "/products/") || strings.HasPrefix(path, "/categories/") || strings.HasPrefix(path, "/brands/") || strings.HasPrefix(path, "/makers/")
+}
+
 func (h *LiveStorefrontHandler) render(w http.ResponseWriter, r *http.Request, component templ.Component) {
 	// Storefront HTML contains per-browser CSRF tokens, even before sign-in.
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	// Expose Early Hints only for public essential font assets on anonymous public pages.
+	if r.Method == http.MethodGet && !isDraftPreview(r) && !strings.EqualFold(r.Header.Get("HX-Request"), "true") && isPublicEarlyHintRoute(r.URL.Path) {
+		if _, _, authenticated := h.session(r); !authenticated {
+			w.Header().Add("Link", "<"+assets.URL("fonts/dm-sans-400.woff2")+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
+			w.Header().Add("Link", "<"+assets.URL("fonts/playfair-display-500.woff2")+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
+			w.Header().Add("Link", "<"+assets.URL("fonts/playfair-display-600.woff2")+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
+		}
+	}
 	if err := component.Render(r.Context(), w); err != nil {
 		h.renderError(w, http.StatusInternalServerError, "The page could not be rendered.")
 	}

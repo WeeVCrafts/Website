@@ -67,6 +67,7 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 	line := deliveryLine{variant: variant, quantity: quantity}
 	var pickup string
 	var availableStock int
+	prepDays := 2
 	metaLoaded := false
 	metaKey := fmt.Sprintf("product:delivery:meta:v2:%s:%d", slug, variant)
 	if r.sharedCache != nil {
@@ -78,13 +79,14 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 				availableStock = meta.AvailableStock
 				line.parcel = meta.Parcel
 				line.pickupLocation, line.wrapped, line.cartons, line.explicitPickup = meta.Location, meta.Wrapped, meta.Cartons, meta.ExplicitPickup
+				_ = r.pool.QueryRow(ctx, `SELECT COALESCE(preparation_days,2) FROM products WHERE slug=$1 AND status='approved'`, slug).Scan(&prepDays)
 				metaLoaded = true
 			}
 		}
 	}
 	if !metaLoaded {
 		err := r.pool.QueryRow(ctx, `
-			SELECT p.seller_id,COALESCE(i.available_quantity,0),
+			SELECT p.seller_id,COALESCE(i.available_quantity,0),COALESCE(p.preparation_days,2),
 				parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,`+cartPackingFields+`
 			FROM products p JOIN sellers s ON s.id=p.seller_id AND s.status='active'
 			JOIN product_variants v ON v.product_id=p.id AND v.status='active'
@@ -92,7 +94,7 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 			`+cartPackingJoins+`
 			LEFT JOIN inventory_stock i ON i.variant_id=v.id
 			WHERE p.slug=$1 AND p.status='approved' AND v.id=$2
-		`, slug, variant).Scan(&line.seller, &availableStock, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM,
+		`, slug, variant).Scan(&line.seller, &availableStock, &prepDays, &line.parcel.WeightGrams, &line.parcel.LengthCM, &line.parcel.WidthCM, &line.parcel.HeightCM,
 			&pickup, &line.pickupLocation, &line.wrapped, &line.cartons, &line.explicitPickup)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ProductDeliveryResult{}, ports.ErrNotFound
@@ -129,13 +131,19 @@ func (r *ProductDeliveryRepository) ProductDelivery(ctx context.Context, slug st
 			return ports.ProductDeliveryResult{}, err
 		}
 		expires := time.Now().Add(time.Minute)
-		return ports.ProductDeliveryResult{State: "available", RateCents: selected[0].rate.RateCents, TransitDays: selected[0].days, RateExpiresAt: &expires}, nil
+		prepCopy := prepDays
+		return ports.ProductDeliveryResult{State: "available", PreparationDays: &prepCopy, RateCents: selected[0].rate.RateCents, TransitDays: selected[0].days, RateExpiresAt: &expires}, nil
 	}
 	decisions, err := estimateCheckoutParcels([]deliveryLine{line}, map[int64]DeliveryProfile{line.seller: profile})
 	if err != nil {
 		return unavailable, nil
 	}
-	return r.estimate(ctx, deliveryRoute{pickup, pin, decisions[0].estimate})
+	result, err := r.estimate(ctx, deliveryRoute{pickup, pin, decisions[0].estimate})
+	if err == nil && result.State == "available" {
+		prepCopy := prepDays
+		result.PreparationDays = &prepCopy
+	}
+	return result, err
 }
 
 func (r *ProductDeliveryRepository) estimate(ctx context.Context, route deliveryRoute) (ports.ProductDeliveryResult, error) {

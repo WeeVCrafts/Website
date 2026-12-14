@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wecratfs/commerce/internal/adapters/photograph"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -36,7 +37,8 @@ func (h *Handler) publicMedia(w http.ResponseWriter, r *http.Request, mediaID st
 	}
 	info := media.Info()
 	if width := photographWidth(r, info, true); width != 0 {
-		photo, err := responsivePhotograph(r.Context(), media, width)
+		preferWebP := photograph.SupportsWebP() && r.URL.Query().Get("fmt") != "jpeg" && r.URL.Query().Get("v") != "2" && r.URL.Query().Get("v") != ""
+		photo, err := responsivePhotograph(r.Context(), media, width, preferWebP)
 		if err != nil {
 			h.renderError(w, http.StatusServiceUnavailable, "Media unavailable", "This product image is temporarily unavailable.")
 			return
@@ -139,12 +141,20 @@ func mediaHeaders(w http.ResponseWriter, r *http.Request, contentType string, pu
 		w.Header().Set("Cache-Control", "private, no-store")
 	case query.Get("v") == "2" && query.Get("w") != "":
 		if resized {
-			// Catalog visibility can change even though the image bytes are versioned.
+			// Legacy v=2 delivery preserves the 5m shared TTL expectation.
 			w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=300")
 			w.Header().Set("CDN-Cache-Control", "max-age=300")
 			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=300")
 		} else {
 			// A thumbnail URL can also be requested for an original-only media type.
+			w.Header().Set("Cache-Control", "no-store")
+		}
+	case query.Get("v") != "" && query.Get("w") != "":
+		if resized {
+			w.Header().Set("Cache-Control", "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400")
+			w.Header().Set("CDN-Cache-Control", "max-age=2592000")
+			w.Header().Set("Cloudflare-CDN-Cache-Control", "max-age=2592000")
+		} else {
 			w.Header().Set("Cache-Control", "no-store")
 		}
 	case query.Get("v") != "":

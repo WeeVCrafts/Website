@@ -110,4 +110,36 @@ func TestStudioBankAlertsAndProductReturnabilityFields(t *testing.T) {
 			t.Errorf("StudioProductForm missing %q", want)
 		}
 	}
+	// Stock input must appear inside Step 1 Basics, not Step 3 Variants.
+	step1Idx := strings.Index(formHTML, `id="sr-panel-1"`)
+	step2Idx := strings.Index(formHTML, `id="sr-panel-2"`)
+	step3Idx := strings.Index(formHTML, `id="sr-panel-3"`)
+	step4Idx := strings.Index(formHTML, `id="sr-panel-4"`)
+	stockIdx := strings.Index(formHTML, `name="initial_stock"`)
+	if step1Idx < 0 || step2Idx <= step1Idx || stockIdx < step1Idx || stockIdx > step2Idx {
+		t.Errorf("expected initial_stock in Step 1 Basics (%d..%d), found at %d", step1Idx, step2Idx, stockIdx)
+	}
+	if step3Idx > 0 && step4Idx > step3Idx && strings.Contains(formHTML[step3Idx:step4Idx], `Stock Managed in Inventory`) {
+		t.Errorf("Step 3 Variants should not contain stock management card")
+	}
+
+	var editBuf bytes.Buffer
+	editForm := viewmodels.SellerProductForm{
+		ID: "42", Status: "approved", Action: "/seller-admin/products/42/edit",
+		InitialStock: "7", InitialStockVariant: "101",
+		Variants: []viewmodels.ProductVariant{{ID: "101", Name: "Default", SKU: "WC-42", PriceCents: "99900", Status: "active"}},
+	}
+	if err := StudioProductForm(base, editForm).Render(t.Context(), &editBuf); err != nil {
+		t.Fatal(err)
+	}
+	editHTML := editBuf.String()
+	for _, want := range []string{
+		`id="basic-stock-adjust"`,
+		`form="basic-stock-adjust"`,
+		`data-product-step-extra="3" hidden`,
+	} {
+		if !strings.Contains(editHTML, want) {
+			t.Errorf("approved StudioProductForm missing %q", want)
+		}
+	}
 }

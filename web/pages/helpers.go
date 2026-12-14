@@ -1016,6 +1016,16 @@ func productReturnDays(p viewmodels.Product) int {
 	return 7
 }
 
+func productPreparationText(days int) string {
+	if days <= 0 {
+		return "Same working day"
+	}
+	if days == 1 {
+		return "1 working day"
+	}
+	return fmt.Sprintf("%d working days", days)
+}
+
 func listingTitle(p viewmodels.CustomerPage) string {
 	if p.Route == "/featured-products" {
 		return "Featured products"

@@ -164,9 +164,9 @@ templ StorefrontHero(p viewmodels.CustomerPage, slides []storefront.Slide) {
 									}
 								}
 								if i==0 {
-									<img src={ s.Image } srcset={ components.ResponsiveImageSrcSet(s.Image, "") } sizes="100vw" alt={ storefrontImageAlt(p, s.Image, s.Alt) } style={ storefrontResponsivePosition(p, s.Image, s.MobileImage) } width="1536" height="1024" loading="eager" fetchpriority="high"/>
+									<img src={ components.MediaDeliveryURL(s.Image) } srcset={ components.ResponsiveImageSrcSet(s.Image, "") } sizes="100vw" alt={ storefrontImageAlt(p, s.Image, s.Alt) } style={ storefrontResponsivePosition(p, s.Image, s.MobileImage) } width="1536" height="1024" loading="eager" fetchpriority="high"/>
 								} else {
-									<img data-src={ s.Image } data-srcset={ components.ResponsiveImageSrcSet(s.Image, "") } sizes="100vw" alt={ storefrontImageAlt(p, s.Image, s.Alt) } style={ storefrontResponsivePosition(p, s.Image, s.MobileImage) } width="1536" height="1024" loading="lazy" decoding="async"/>
+									<img data-src={ components.MediaDeliveryURL(s.Image) } data-srcset={ components.ResponsiveImageSrcSet(s.Image, "") } sizes="100vw" alt={ storefrontImageAlt(p, s.Image, s.Alt) } style={ storefrontResponsivePosition(p, s.Image, s.MobileImage) } width="1536" height="1024" loading="lazy" decoding="async"/>
 								}
 							</picture>
 						</div>
@@ -174,8 +174,8 @@ templ StorefrontHero(p viewmodels.CustomerPage, slides []storefront.Slide) {
 				}
 			</div>
 			<div class="hero-controls" data-hero-controls hidden>
-    <button class="hero-arrow hero-prev" type="button" data-hero-prev aria-label="Previous collection"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button>
-    <button class="hero-arrow hero-next" type="button" data-hero-next aria-label="Next collection"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+    <button class="hero-arrow hero-prev" type="button" data-hero-prev aria-label="Previous collection">@components.Icon("chevron_left")</button>
+    <button class="hero-arrow hero-next" type="button" data-hero-next aria-label="Next collection">@components.Icon("chevron_right")</button>
 				<div class="hero-slide-selectors" role="group" aria-label="Choose a collection">
 					for i,s:=range slides {
 						<button type="button" data-hero-select={ fmt.Sprint(i) } aria-label={ "Show " + s.Title } aria-pressed={ fmt.Sprint(i == 0) }></button>

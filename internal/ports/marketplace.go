@@ -7,13 +7,20 @@ import (
 )
 
 type MarketplaceLine struct {
-	ID, SellerID                  int64
-	Name, SKU                     string
-	VariantID                     int64
-	Quantity, Cancelled, Refunded int
-	PaidCents                     int64
-	CanCancel, CanReturn          bool
-	ParcelHint                    Parcel
+	ID, SellerID                        int64
+	Name, SKU                           string
+	VariantID                           int64
+	Quantity, Cancelled, Refunded       int
+	PaidCents                           int64
+	CanCancel, CanReturn                bool
+	Returnable                          bool
+	ReturnWindowDays                    int
+	OpeningStatus                       string
+	OpeningConfirmedAt                  *time.Time
+	OpeningVideoName                    string
+	CanConfirmOpening                   bool
+	HasActiveClaim                      bool
+	ParcelHint                          Parcel
 }
 type MarketplacePackage struct {
 	ID int64
@@ -152,6 +159,8 @@ type MarketplaceCommand struct {
 	PackingReviewKey                                             string
 	InspectionPassed                                             bool
 	Kind, Resolution, EvidenceException, ReturnClass, QCEvidence string
+	MediaKey, MediaFilename, MediaContentType                    string
+	MediaSizeBytes                                               int64
 	Action, Number, Reason, Key, Status                          string
 	SellerID, ItemID, PackageID, RefundID, CaseID, Revision      int64
 	Quantity                                                     int

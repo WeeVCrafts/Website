@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -33,43 +32,33 @@ func (h *LivePortalHandler) prepareCategoryImage(r *http.Request) (*postgres.Cat
 		return nil, func() {}, err
 	}
 	// Validate before writing any objects.
-	output, err := normalizeStorefrontImage(input, 1920)
-	if err != nil {
+	if _, err := normalizeStorefrontImage(input, 1920); err != nil {
 		return nil, func() {}, err
 	}
 	writer, ok := h.categoryStorage.(ports.ObjectStorageWriter)
 	if !ok {
 		return nil, func() {}, errors.New("Image storage is unavailable. Your category has not been saved.")
 	}
-	asset := &postgres.CategoryImage{ID: editorID(), Variants: map[string]string{}}
-	asset.ObjectKey = "storefront/" + asset.ID + ".jpg"
-	asset.ByteSize = int64(len(output))
-	keys := []string{}
+	var objReader ports.ObjectStorageReader
+	if storage, ok := h.categoryStorage.(ports.ObjectStorageReader); ok {
+		objReader = storage
+	}
+	asset := &postgres.CategoryImage{ID: editorID()}
+	variants, originalKey, storedBytes, keys, err := writeStorefrontMediaVariants(r.Context(), writer, objReader, asset.ID, input)
+	if err != nil {
+		return nil, func() {}, errors.New("The photograph could not be stored. Your published category is unchanged. Keep this selection and retry when storage is available.")
+	}
+	asset.Variants = variants
+	asset.ObjectKey = originalKey
+	asset.ByteSize = int64(storedBytes)
 	cleanup := func() {
-		if storage, ok := h.categoryStorage.(ports.ObjectStorageReader); ok {
+		if objReader != nil {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 			defer cancel()
 			for _, key := range keys {
-				_ = storage.DeleteObject(ctx, key)
+				_ = objReader.DeleteObject(ctx, key)
 			}
 		}
-	}
-	for _, width := range []int{1920, 960, 480} {
-		key := asset.ObjectKey
-		if width != 1920 {
-			key = "storefront/" + asset.ID + "-" + strconv.Itoa(width) + ".jpg"
-			output, err = normalizeStorefrontImage(input, width)
-			if err != nil {
-				cleanup()
-				return nil, func() {}, err
-			}
-		}
-		keys = append(keys, key)
-		if err = writer.PutObject(r.Context(), key, "image/jpeg", int64(len(output)), bytes.NewReader(output)); err != nil {
-			cleanup()
-			return nil, func() {}, errors.New("The photograph could not be stored. Your published category is unchanged. Keep this selection and retry when storage is available.")
-		}
-		asset.Variants[strconv.Itoa(width)] = key
 	}
 	return asset, cleanup, nil
 }

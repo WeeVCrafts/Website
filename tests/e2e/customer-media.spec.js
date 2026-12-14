@@ -21,7 +21,7 @@ test.beforeAll(async({baseURL})=>{
 test('uploaded photographs are resized, ranged video remains playable and errors never cache',async({page})=>{
  await page.goto('/products/blue-tote');
  const image=page.locator('[data-gallery-media]').first();await image.evaluate(i=>i.decode());
- const src=await image.getAttribute('src');expect(src).toMatch(/\/media\/products\/\d+\?v=2/);
+ const src=await image.getAttribute('src');expect(src).toMatch(/\/media\/products\/\d+\?v=(?:2|3)/);
  const originalURL=new URL(src,'http://127.0.0.1:18088');originalURL.searchParams.delete('w');const smallURL=new URL(originalURL);smallURL.searchParams.set('w','320');
  const original=await page.request.get(originalURL.href);const small=await page.request.get(smallURL.href);expect(small.status()).toBe(200);
  const originalBytes=await original.body(),smallBytes=await small.body();expect(smallBytes.length).toBeLessThan(originalBytes.length/2);expect((await sharp(smallBytes).metadata()).width).toBe(320);

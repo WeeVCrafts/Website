@@ -79,16 +79,22 @@ func (h *Handler) supportCreate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if err := parseSupportMultipart(r); err != nil {
-		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits.")
+	if err := parseSupportMultipart(w, r); err != nil {
+		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits (up to 10 MB per image or 200 MB per unboxing video).")
 		return
 	}
 	files := supportAttachmentFiles(r)
 	if len(files) > 0 && (h.supportAttachments == nil || h.supportAttachments.Validate(files) != nil) {
-		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, or WebP images, with each file no larger than 10 MB.")
+		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, WebP images (10 MB max) or MP4, MOV, WebM videos (200 MB max).")
 		return
 	}
 	seller := r.URL.Path == "/seller/support/create"
+	if !seller && r.FormValue("proof_mode") == "non_returnable_video_refund" {
+		if strings.TrimSpace(r.FormValue("order_number")) == "" || h.supportAttachments == nil || !h.supportAttachments.HasVideo(files) {
+			h.renderError(w, http.StatusUnprocessableEntity, "Valid unboxing video proof required", "For non-returnable items, refund reviews require the order number and a valid unboxing video (MP4, MOV, or WebM up to 200 MB). You can also write to support@weevcrafts.com.")
+			return
+		}
+	}
 	var createErr error
 	var ticket domaincommerce.SupportTicket
 	if seller {
@@ -177,13 +183,13 @@ func (h *Handler) supportReply(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if err := parseSupportMultipart(r); err != nil {
-		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits.")
+	if err := parseSupportMultipart(w, r); err != nil {
+		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits (up to 10 MB per image or 200 MB per video).")
 		return
 	}
 	files := supportAttachmentFiles(r)
 	if len(files) > 0 && (h.supportAttachments == nil || h.supportAttachments.Validate(files) != nil) {
-		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, or WebP images, with each file no larger than 10 MB.")
+		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, WebP images (10 MB max) or MP4, MOV, WebM videos (200 MB max).")
 		return
 	}
 	ticketID, err := strconv.ParseInt(r.FormValue("ticket_id"), 10, 64)
@@ -226,13 +232,13 @@ func (h *Handler) supportCustomerReply(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	if err := parseSupportMultipart(r); err != nil {
-		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits.")
+	if err := parseSupportMultipart(w, r); err != nil {
+		h.renderError(w, http.StatusRequestEntityTooLarge, "Support upload too large", "Please keep support attachments within the allowed file limits (up to 10 MB per image or 200 MB per video).")
 		return
 	}
 	files := supportAttachmentFiles(r)
 	if len(files) > 0 && (h.supportAttachments == nil || h.supportAttachments.Validate(files) != nil) {
-		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, or WebP images, with each file no larger than 10 MB.")
+		h.renderError(w, http.StatusUnprocessableEntity, "Support upload invalid", "Use up to three JPG, PNG, WebP images (10 MB max) or MP4, MOV, WebM videos (200 MB max).")
 		return
 	}
 	ticketID, err := strconv.ParseInt(r.FormValue("ticket_id"), 10, 64)
@@ -274,9 +280,10 @@ func supportAttachmentFiles(r *http.Request) []*multipart.FileHeader {
 	return files
 }
 
-func parseSupportMultipart(r *http.Request) error {
+func parseSupportMultipart(w http.ResponseWriter, r *http.Request) error {
 	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
 		return nil
 	}
-	return r.ParseMultipartForm(32 << 20)
+	r.Body = http.MaxBytesReader(w, r.Body, 205<<20)
+	return r.ParseMultipartForm(2 << 20)
 }

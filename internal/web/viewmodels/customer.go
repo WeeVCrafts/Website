@@ -154,6 +154,7 @@ type CustomerPage struct {
 	OrderTotals                                      map[string]int
 	OrdersPageLoaded                                 bool
 	OrderListURL, SupportOrderNumber                 string
+	SupportSubject, SupportProofMode, SupportItemName string
 	MediaPositions                                   map[string]string
 	MediaAlt                                         map[string]string
 	Storefront                                       *storefront.Config
@@ -198,6 +199,7 @@ type CustomerPage struct {
 	UserName, UserEmail, MemberSince                 string
 	RoleLabel, PortalLabel                           string
 	PublicURL                                        string
+	CloudflareAnalyticsToken                         string
 	PaymentMode, PaymentPublicKey                    string
 	AccountUserID                                    int64
 	PaymentReady                                     bool

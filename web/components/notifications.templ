@@ -15,7 +15,7 @@ templ NotificationBell() {
 
 templ notificationBell(showLabel, active bool, unread int64) {
 	<a class={ "notification-bell", templ.KV("shopping-notification-bell", showLabel) } href="/notifications" data-notification-bell aria-label="Notifications" title="Notifications" aria-current={ notificationBellCurrent(active) }>
-		<span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+		@Icon("notifications")
 		<em data-notification-count hidden?={ unread == 0 }>{ NotificationCount(unread) }</em>
 		if showLabel {
 			<span class="header-action-label">Notifications</span>
@@ -28,7 +28,7 @@ templ NotificationList(items []viewmodels.CustomerNotification, csrf, filter str
 		if len(items) == 0 {
 			<div class="notification-empty-state">
 				<div class="notification-empty-icon">
-					<span class="material-symbols-outlined" aria-hidden="true">notifications_none</span>
+					@Icon("notifications_none")
 				</div>
 				if filter == "orders" || filter == "support" {
 					<h2>No matching updates</h2>
@@ -44,7 +44,7 @@ templ NotificationList(items []viewmodels.CustomerNotification, csrf, filter str
 				<h2 class="notification-day">{ notificationDay(item.CreatedAt, now) }</h2>
 			}
 			<article class="notification-card" data-unread={ strconv.FormatBool(item.Unread) }>
-				<span class="notification-type material-symbols-outlined" aria-hidden="true">{ notificationIcon(item.Title) }</span>
+				@IconClass("notification-type", notificationIcon(item.Title))
 				<div class="notification-copy">
 					<h3>{ identity.DisplayName(item.Title) }</h3>
 					<p>{ identity.DisplayName(item.Body) }</p>
@@ -63,7 +63,7 @@ templ NotificationList(items []viewmodels.CustomerNotification, csrf, filter str
 							<button class="notification-open" type="submit" aria-label={ notificationAction(item) + " — " + identity.DisplayName(item.Title) }>
 								{ notificationAction(item) }
 								if item.Link != "" {
-									<span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+									@Icon("arrow_forward")
 								}
 							</button>
 						</form>

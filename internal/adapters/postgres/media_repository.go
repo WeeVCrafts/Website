@@ -14,9 +14,23 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
-type MediaRepository struct{ pool *pgxpool.Pool }
+type MediaRepository struct {
+	pool                      *pgxpool.Pool
+	preferredDerivativePrefix string
+}
 
 func NewMediaRepository(pool *pgxpool.Pool) *MediaRepository { return &MediaRepository{pool: pool} }
+
+// WithWebPPreferred causes background derivative scans to upgrade older v1 JPEG
+// derivatives once when WebP encoding is available in the container runtime.
+func (r *MediaRepository) WithWebPPreferred(enabled bool) *MediaRepository {
+	if !enabled {
+		return r
+	}
+	copyRepo := *r
+	copyRepo.preferredDerivativePrefix = "products/derived/v2/%"
+	return &copyRepo
+}
 
 const mediaManageCondition = `((s.owner_user_id=$2 AND s.status='active' AND EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=$2 AND u.status='active' AND ur.role_slug='seller')) OR EXISTS(SELECT 1 FROM user_roles ur JOIN users admin ON admin.id=ur.user_id AND admin.status='active' WHERE ur.user_id=$2 AND ur.role_slug IN ('admin','super_admin')))`
 

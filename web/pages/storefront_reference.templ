@@ -22,7 +22,7 @@ templ HomeCategoryRail(p viewmodels.CustomerPage) {
     if category.ImageURL != "" {
      <img style={ "object-position:"+category.ImagePosition } src={ components.MediaDeliveryURL(category.ImageURL) } srcset={ components.ResponsiveImageSrcSet(category.ImageURL, "") } sizes="(max-width:800px) 76px, 140px" alt="" width="140" height="140" loading="lazy"/>
     } else {
-     <span class="category-no-image" aria-hidden="true"><span class="material-symbols-outlined">category</span></span>
+     <span class="category-no-image" aria-hidden="true">@components.Icon("category")</span>
     }
     <span>{ category.Name }</span>
    </a>
@@ -33,7 +33,7 @@ templ HomeCategoryRail(p viewmodels.CustomerPage) {
 }
 
 templ CollectionTile(href, image, title, copy string) {
-	<a class="reference-collection" href={ href }><img src={ storefrontCollectionImage(image) } srcset={ components.ResponsiveImageSrcSet(storefrontCollectionImage(image), "") } sizes="(max-width:720px) 240px, 260px" alt="" width="360" height="150" loading="lazy"/><span><strong>{ title }</strong><small>{ copy }</small></span><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+	<a class="reference-collection" href={ href }><img src={ storefrontCollectionImage(image) } srcset={ components.ResponsiveImageSrcSet(storefrontCollectionImage(image), "") } sizes="(max-width:720px) 240px, 260px" alt="" width="360" height="150" loading="lazy"/><span><strong>{ title }</strong><small>{ copy }</small></span>@components.Icon("arrow_forward")</a>
 }
 
 templ HomeMakers(p viewmodels.CustomerPage) {
@@ -50,7 +50,8 @@ templ HomeMakers(p viewmodels.CustomerPage) {
 					<div>
 						<h3><a href={ "/makers/" + seller.Slug }>{ seller.Name }</a></h3>
 						if seller.Location != "" {
-							<p class="maker-location"><span class="material-symbols-outlined" aria-hidden="true">location_on</span>{ seller.Location }</p>
+							<p class="maker-location">@components.Icon("location_on")
+								{ seller.Location }</p>
 						}
 						if seller.Technique != "" {
 							<p class="maker-technique">{ seller.Technique }</p>
@@ -84,13 +85,16 @@ templ ListingBanner(p viewmodels.CustomerPage) {
 	<section class="listing-banner">
 		<img class="listing-banner-art" src={ storefrontTemplateImage(p,"/assets/images/customer/living-banner.webp") } srcset={ components.ResponsiveImageSrcSet(storefrontTemplateImage(p,"/assets/images/customer/living-banner.webp"), "") } sizes="100vw" alt="" width="1983" height="793" fetchpriority="high"/>
 		<div class="container listing-banner-copy">@Breadcrumb("Home", listingTitle(p))
-<h1>{ listingTitle(p) }</h1><p>{ listingDescription(p) }</p><div class="listing-promises"><span><span class="material-symbols-outlined" aria-hidden="true">handyman</span>Authentic handmade<br/>pieces</span><span><span class="material-symbols-outlined" aria-hidden="true">verified_user</span>From independent<br/>Indian makers</span><span><span class="material-symbols-outlined" aria-hidden="true">home</span>Thoughtful designs<br/>{ "for everyday living" }</span></div></div>
+<h1>{ listingTitle(p) }</h1><p>{ listingDescription(p) }</p><div class="listing-promises"><span>@components.Icon("handyman")
+	 Authentic handmade<br/>pieces</span><span>@components.Icon("verified_user")
+	 From independent<br/>Indian makers</span><span>@components.Icon("home")
+	 Thoughtful designs<br/>{ "for everyday living" }</span></div></div>
 	</section>
 }
 
 templ ListingCollections() {
 	<nav class="listing-collections" aria-label="Discover more collections">
-		<div class="listing-gift-copy"><span class="material-symbols-outlined" aria-hidden="true">redeem</span><div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p></div></div>
+		<div class="listing-gift-copy">@components.Icon("redeem")<div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p></div></div>
 		@CollectionTile("/products?q=gift", "wooden-box.webp", "Thoughtful Gifts", "")
 		@CollectionTile("/products?q=brass", "brass-elephant.webp", "Festive Decor", "")
 		@CollectionTile("/products?q=ceramic", "ceramic-mugs.webp", "Tableware", "")
@@ -99,7 +103,7 @@ templ ListingCollections() {
 }
 
 templ QuickViewDialog() {
-	<dialog id="product-quick-view" class="quick-view-dialog" aria-labelledby="quick-view-title"><div class="quick-view-header"><h2 id="quick-view-title">Quick view</h2><button class="icon-button" type="button" data-quick-close aria-label="Close quick view"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div><div id="product-quick-view-content" aria-live="polite"></div></dialog>
+	<dialog id="product-quick-view" class="quick-view-dialog" aria-labelledby="quick-view-title"><div class="quick-view-header"><h2 id="quick-view-title">Quick view</h2><button class="icon-button" type="button" data-quick-close aria-label="Close quick view">@components.Icon("close")</button></div><div id="product-quick-view-content" aria-live="polite"></div></dialog>
 }
 
 templ QuickView(p viewmodels.CustomerPage) {
@@ -123,8 +127,10 @@ templ QuickView(p viewmodels.CustomerPage) {
 			}
 			<p class="stock" data-quick-stock>{ productStockMessage(p.Product) }</p>
 			<p class="quick-view-feedback" data-quick-feedback role="status"></p>
-			<button class="primary-button full" type="button" data-quick-add data-variant-id={ quickViewVariantID(p.Product) } hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#quick-view-variant" hx-headers={ "{\"X-CSRF-Token\":\"" + p.CSRFToken + "\"}" } hx-target="#cart-count" hx-swap="none" hx-disabled-elt="this" disabled?={ !components.ProductCardCanAdd(p.Product) }><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span>Add to cart</button>
-			<a class="text-link quick-view-detail" href={ "/products/" + p.Product.Slug }>View full product details <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+			<button class="primary-button full" type="button" data-quick-add data-variant-id={ quickViewVariantID(p.Product) } hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#quick-view-variant" hx-headers={ "{\"X-CSRF-Token\":\"" + p.CSRFToken + "\"}" } hx-target="#cart-count" hx-swap="none" hx-disabled-elt="this" disabled?={ !components.ProductCardCanAdd(p.Product) }>@components.Icon("shopping_bag")
+				 Add to cart</button>
+			<a class="text-link quick-view-detail" href={ "/products/" + p.Product.Slug }>View full product details 
+				@components.Icon("arrow_forward")</a>
 		</div>
 	</div>
 }

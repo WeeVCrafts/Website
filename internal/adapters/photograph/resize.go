@@ -2,12 +2,16 @@ package photograph
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	_ "image/png"
+	"os/exec"
+	"strconv"
+	"sync"
 	"time"
 
 	"golang.org/x/image/draw"
@@ -16,20 +20,51 @@ import (
 
 var photographWorkers = make(chan struct{}, 2)
 
+var (
+	cwebpOnce sync.Once
+	cwebpPath string
+)
+
+// SupportsWebP reports whether the runtime container has cwebp installed to
+// produce optimized WebP variants with automatic JPEG fallback when absent.
+func SupportsWebP() bool {
+	cwebpOnce.Do(func() {
+		if path, err := exec.LookPath("cwebp"); err == nil {
+			cwebpPath = path
+		}
+	})
+	return cwebpPath != ""
+}
+
 func Resize(input []byte, width int) ([]byte, error) {
+	data, _, err := ResizeVariant(input, width, 82, false)
+	return data, err
+}
+
+// ResizeVariant decodes, EXIF-orients, composites onto white background, and
+// scales input proportionally to width. When preferWebP is enabled and cwebp is
+// available, it encodes WebP while preserving a smaller JPEG or untouched
+// same-or-smaller WebP input without lossy re-encoding.
+func ResizeVariant(input []byte, width, quality int, preferWebP bool) ([]byte, string, error) {
 	select {
 	case photographWorkers <- struct{}{}:
 		defer func() { <-photographWorkers }()
 	case <-time.After(5 * time.Second):
-		return nil, fmt.Errorf("photograph workers busy")
+		return nil, "", fmt.Errorf("photograph workers busy")
 	}
-	config, _, err := image.DecodeConfig(bytes.NewReader(input))
+	if quality < 40 || quality > 95 {
+		quality = 80
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(input))
 	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > 8192 || config.Height > 8192 || int64(config.Width)*int64(config.Height) > 16000000 {
-		return nil, fmt.Errorf("photograph exceeds decode limits")
+		return nil, "", fmt.Errorf("photograph exceeds decode limits")
+	}
+	if preferWebP && format == "webp" && config.Width <= width {
+		return input, "image/webp", nil
 	}
 	source, _, err := image.Decode(bytes.NewReader(input))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	source = Orient(source, JPEGOrientation(input))
 	w, h := source.Bounds().Dx(), source.Bounds().Dy()
@@ -40,9 +75,45 @@ func Resize(input []byte, width int) ([]byte, error) {
 	output := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(output, output.Bounds(), &image.Uniform{C: color.White}, image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(output, output.Bounds(), source, source.Bounds(), draw.Over, nil)
+
+	if preferWebP && SupportsWebP() {
+		if webpBytes, err := encodeWebP(output, quality); err == nil && len(webpBytes) > 0 {
+			return webpBytes, "image/webp", nil
+		}
+	}
 	var b bytes.Buffer
-	err = jpeg.Encode(&b, output, &jpeg.Options{Quality: 82})
-	return b.Bytes(), err
+	if err := jpeg.Encode(&b, output, &jpeg.Options{Quality: quality}); err != nil {
+		return nil, "", err
+	}
+	return b.Bytes(), "image/jpeg", nil
+}
+
+func encodeWebP(img *image.RGBA, quality int) ([]byte, error) {
+	bounds := img.Bounds()
+	w, h := bounds.Dx(), bounds.Dy()
+	if w <= 0 || h <= 0 {
+		return nil, fmt.Errorf("invalid dimensions")
+	}
+	rgb := make([]byte, 0, 16+w*h*3)
+	header := "P6\n" + strconv.Itoa(w) + " " + strconv.Itoa(h) + "\n255\n"
+	rgb = append(rgb, header...)
+	for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+		off := (y - bounds.Min.Y) * img.Stride
+		for x := 0; x < w; x++ {
+			px := img.Pix[off+x*4 : off+x*4+3]
+			rgb = append(rgb, px[0], px[1], px[2])
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cwebpPath, "-quiet", "-q", strconv.Itoa(quality), "-m", "4", "-mt", "-o", "-", "--", "-")
+	cmd.Stdin = bytes.NewReader(rgb)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 // Respect phone-camera orientation without trusting arbitrary EXIF offsets.

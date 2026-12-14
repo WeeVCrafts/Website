@@ -343,7 +343,7 @@ func TestMockProductCardsUseProductRatings(t *testing.T) {
 		t.Fatal("rating fixture product card is not closed")
 	}
 	card := remainder[:end]
-	if got := strings.Count(card, `aria-hidden="true">star</span>`); got != 4 {
+	if got := strings.Count(card, `data-icon="star"`); got != 4 {
 		t.Fatalf("4.4-rated product rendered %d stars, want 4", got)
 	}
 	if !strings.Contains(card, `aria-label="4.4 out of 5 stars"`) {

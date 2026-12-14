@@ -117,21 +117,30 @@
         if (previous !== active && transition !== "none" && !reducedMotion.matches) {
           slides[active].style.zIndex = '1';
           const direction = index < previous ? -1 : 1;
-          const outgoing = transition === "slide"
-            ? [{transform:"translateX(0)"},{transform:"translateX(" + (-100 * direction) + "%)"}]
-            : [{opacity:1},{opacity:0}];
-          const incoming = transition === "slide"
-            ? [{transform:"translateX(" + (100 * direction) + "%)"},{transform:"translateX(0)"}]
-            : [{opacity:0},{opacity:1}];
-          const options = {duration:450,easing:'ease-out',fill:'forwards'};
-          const animations = [
-            slides[previous].animate(outgoing,options),
-            slides[active].animate(incoming,options)
-          ];
-          fade = animations;
-          Promise.all(animations.map(animation => animation.finished)).then(() => {
-            if (fade === animations) settle();
-          }).catch(() => {});
+          if (transition === "slide") {
+            const animations = [
+              slides[previous].animate([{transform:"translateX(0)"},{transform:"translateX(" + (-100 * direction) + "%)"}], {duration:450,easing:'ease-out',fill:'forwards'}),
+              slides[active].animate([{transform:"translateX(" + (100 * direction) + "%)"},{transform:"translateX(0)"}], {duration:450,easing:'ease-out',fill:'forwards'})
+            ];
+            fade = animations;
+            Promise.all(animations.map(animation => animation.finished)).then(() => {
+              if (fade === animations) settle();
+            }).catch(() => {});
+          } else {
+            // Animate only the slide media layer so foreground hero copy/buttons
+            // never render at partial opacity over the outgoing slide.
+            const prevMedia = slides[previous].querySelector(".hero-image") || slides[previous];
+            const nextMedia = slides[active].querySelector(".hero-image") || slides[active];
+            const options = {duration:450,easing:'ease-out',fill:'forwards'};
+            const animations = [
+              prevMedia.animate([{opacity:1},{opacity:0}], options),
+              nextMedia.animate([{opacity:0},{opacity:1}], options)
+            ];
+            fade = animations;
+            Promise.all(animations.map(animation => animation.finished)).then(() => {
+              if (fade === animations) settle();
+            }).catch(() => {});
+          }
         } else settle();
         sync();
       }
@@ -363,9 +372,15 @@
           result.textContent = "Too many delivery checks. Try again in a minute.";
         } else if (data.state === "available") {
           const days = data.transit_days;
-          result.textContent = Number.isInteger(days) && days > 0
-            ? `Delivery available to ${postalCode}. Estimated transit after dispatch: ${days} ${days === 1 ? "day" : "days"}.`
-            : `Delivery available to ${postalCode}. The courier hasn’t provided a transit estimate.`;
+          const rawPrep = Number.isInteger(data.preparation_days) ? data.preparation_days : Number.parseInt(form.dataset.preparationDays || "2", 10);
+          const prepDays = Number.isInteger(rawPrep) && rawPrep >= 0 ? rawPrep : 2;
+          const prepText = prepDays === 0 ? "Same working day" : (prepDays === 1 ? "1 day" : `${prepDays} days`);
+          if (Number.isInteger(days) && days > 0) {
+            const shipText = days === 1 ? "1 day" : `${days} days`;
+            result.textContent = `Delivery available to ${postalCode}: Product estimation making ${prepText} + shipping ${shipText} (estimated).`;
+          } else {
+            result.textContent = `Delivery available to ${postalCode}: Product estimation making ${prepText}. The courier hasn’t provided a transit estimate.`;
+          }
         } else if (data.state === "unserviceable") {
           result.textContent = `No courier currently serves PIN ${postalCode} for this parcel.`;
         } else {
@@ -712,16 +727,25 @@
     const header=document.querySelector(".site-header");
     if(header) new ResizeObserver(()=>document.documentElement.style.setProperty("--ui-header-height",header.getBoundingClientRect().height+"px")).observe(header);
     if (window.visualViewport) {
-      let fullHeight=innerHeight;
+      let fullHeight=innerHeight, keyboardTimer;
       const updateKeyboard=()=>{
+        clearTimeout(keyboardTimer);
         fullHeight=Math.max(fullHeight,innerHeight);
         const editing=document.activeElement?.matches('input:not([type=hidden]),textarea,select');
-        document.body.classList.toggle('ui-keyboard-open',Boolean(editing && (innerWidth<=720 || fullHeight-visualViewport.height>150)));
-        syncPurchase();
+        const open=Boolean(editing && (innerWidth<=720 || fullHeight-visualViewport.height>150));
+        if (open) {
+          document.body.classList.add('ui-keyboard-open');
+          syncPurchase();
+        } else {
+          keyboardTimer=setTimeout(()=>{
+            document.body.classList.remove('ui-keyboard-open');
+            syncPurchase();
+          },180);
+        }
       };
       visualViewport.addEventListener('resize',updateKeyboard);
       document.addEventListener('focusin',updateKeyboard);
-      document.addEventListener('focusout',()=>requestAnimationFrame(updateKeyboard));
+      document.addEventListener('focusout',()=>setTimeout(updateKeyboard,180));
     }
   });
 })();

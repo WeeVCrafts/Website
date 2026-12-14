@@ -266,7 +266,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.URL.Path == "/favicon.ico":
-		http.Redirect(w, r, "/assets/images/favicon.svg", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, previewassets.URL("images/favicon.svg"), http.StatusTemporaryRedirect)
 	case r.URL.Path == "/login":
 		h.login(w, r)
 	case r.URL.Path == "/register":

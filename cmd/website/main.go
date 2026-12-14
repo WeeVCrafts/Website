@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	redisclient "github.com/redis/go-redis/v9"
 
+	cloudflareadapter "github.com/wecratfs/commerce/internal/adapters/cloudflare"
 	emailadapter "github.com/wecratfs/commerce/internal/adapters/email"
 	firebaseadapter "github.com/wecratfs/commerce/internal/adapters/firebase"
 	localpayment "github.com/wecratfs/commerce/internal/adapters/localpayment"
@@ -38,6 +39,7 @@ import (
 	applicationpayment "github.com/wecratfs/commerce/internal/application/payment"
 	applicationprivacy "github.com/wecratfs/commerce/internal/application/privacy"
 	"github.com/wecratfs/commerce/internal/config"
+	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/ports"
 	apiTransport "github.com/wecratfs/commerce/internal/transport/api"
 	healthTransport "github.com/wecratfs/commerce/internal/transport/health"
@@ -357,9 +359,37 @@ func main() {
 	workerContext, stopWorker := context.WithCancel(context.Background())
 	backgroundWorker.Start(workerContext)
 	worker.RegisterDurablePeriodic(workerContext, time.Hour, "email-delivery-retention", marketplaceRepository, durableHandlers, emailDeliveryRepository.ExpireEmailDeliveries)
+	cfPurger := cloudflareadapter.NewPurger(cfg.CloudflareZoneID, cfg.CloudflareAPIToken)
+	mediaService.SetOnMediaInvalidated(func(mediaID int64) {
+		cfPurger.PurgeTagsAsync(fmt.Sprintf("product-media-%d", mediaID))
+	})
 	if storageErr == nil {
+		asyncMediaRepo := postgres.NewMediaRepository(pool).WithWebPPreferred(photograph.SupportsWebP())
+		asyncMediaQueue := make(chan domaincommerce.MediaRecord, 64)
+		for w := 0; w < 2; w++ {
+			go func() {
+				for {
+					select {
+					case <-workerContext.Done():
+						return
+					case media := <-asyncMediaQueue:
+						jobCtx, cancel := context.WithTimeout(workerContext, 30*time.Second)
+						if err := photograph.PrepareRecord(jobCtx, mediaStorage, asyncMediaRepo, media); err != nil {
+							logger.Warn("async media optimization failed", "media_id", media.ID, "error", err)
+						}
+						cancel()
+					}
+				}
+			}()
+		}
+		mediaService.SetOnMediaFinalized(func(media domaincommerce.MediaRecord) {
+			select {
+			case asyncMediaQueue <- media:
+			default:
+			}
+		})
 		worker.RegisterDurablePeriodic(workerContext, time.Minute, "product-image-derivatives", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
-			return photograph.Prepare(ctx, mediaStorage, postgres.NewMediaRepository(pool))
+			return photograph.Prepare(ctx, mediaStorage, asyncMediaRepo)
 		})
 	}
 	if cfg.CheckoutEnabled && cfg.CheckoutRecoveryEmails {
@@ -665,6 +695,7 @@ func main() {
 	portalHandler.SetSupportAttachmentService(supportAttachmentService)
 	storefrontHandler := webHandlers.NewLiveStorefrontHandler(catalogService, searchService, cartService, orderService, sessionService, pool, cfg.PaymentMode, cfg.RazorpayKeyID, cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "", webHandler, cfg.NoPaymentDemo, cfg.PublicURL, supportAttachmentService)
 	storefrontHandler.SetCheckoutAvailability(cfg.Environment == "production", cfg.CheckoutEnabled)
+	storefrontHandler.SetCloudflareAnalyticsToken(cfg.CloudflareAnalyticsToken)
 	storefrontHandler.SetProfileStorage(mediaStorage)
 	storefrontHandler.SetPaymentRecovery(paymentOrderService)
 	portalHandler.SetStorefrontPreview(storefrontHandler)

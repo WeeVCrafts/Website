@@ -1,5 +1,7 @@
 package pages
 
+import "github.com/wecratfs/commerce/web/components"
+
 import (
  "fmt"
  "github.com/wecratfs/commerce/internal/web/viewmodels"
@@ -19,15 +21,15 @@ templ OrderConfirmationContent(p viewmodels.CustomerPage) {
  <div data-confirmation-content data-payment-pending={ fmt.Sprint(canCheckPayment(p)) }>
   <div class={ "confirmation-panel", templ.KV("confirmation-panel--paid",p.SelectedOrder.Confirmed()) }>
    if p.SelectedOrder.Confirmed() {
-    <span class="material-symbols-outlined confirmation-state-icon" aria-hidden="true">check_circle</span>
+    @components.IconClass("confirmation-state-icon", "check_circle")
     <h1 id="confirmation-title">Order confirmed</h1>
     <p class="confirmation-lead">Payment captured. Your maker can now prepare your order.</p>
    } else if p.SelectedOrder.PaymentInProgress && !p.SelectedOrder.PaymentReview && !p.SelectedOrder.PaymentCreationReview && !p.SelectedOrder.PaymentExpired {
-    <span class="material-symbols-outlined confirmation-state-icon" aria-hidden="true">info</span>
+    @components.IconClass("confirmation-state-icon", "info")
     <h1 id="confirmation-title">Checking your payment</h1>
     <p class="confirmation-lead">Your order reference is saved. Check the latest status while we verify your payment.</p>
    } else {
-    <span class="material-symbols-outlined confirmation-state-icon" aria-hidden="true">info</span>
+    @components.IconClass("confirmation-state-icon", "info")
     <h1 id="confirmation-title">{ orderStatusTitle(p.SelectedOrder) }</h1>
     <p class="confirmation-lead">{ orderStatusCopy(p.SelectedOrder) }</p>
    }
@@ -60,9 +62,9 @@ templ OrderConfirmationContent(p viewmodels.CustomerPage) {
   </div>
   if p.SelectedOrder.Confirmed() {
    <ol class="confirmation-progress" aria-label="Order progress">
-    <li class="done"><span class="material-symbols-outlined" aria-hidden="true">check</span><strong>Order confirmed</strong><small>Payment captured</small></li>
-    <li class={ confirmationStep(confirmationProcessing(p.SelectedOrder)) }><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><strong>Processing</strong><small>{ confirmationStageLabel(confirmationProcessing(p.SelectedOrder), "Started", "Not started") }</small></li>
-    <li class={ confirmationStep(confirmationDelivered(p.SelectedOrder)) }><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span><strong>Delivered</strong><small>{ confirmationStageLabel(confirmationDelivered(p.SelectedOrder), "Delivered", "Awaiting delivery") }</small></li>
+    <li class="done">@components.Icon("check")<strong>Order confirmed</strong><small>Payment captured</small></li>
+    <li class={ confirmationStep(confirmationProcessing(p.SelectedOrder)) }>@components.Icon("inventory_2")<strong>Processing</strong><small>{ confirmationStageLabel(confirmationProcessing(p.SelectedOrder), "Started", "Not started") }</small></li>
+    <li class={ confirmationStep(confirmationDelivered(p.SelectedOrder)) }>@components.Icon("local_shipping")<strong>Delivered</strong><small>{ confirmationStageLabel(confirmationDelivered(p.SelectedOrder), "Delivered", "Awaiting delivery") }</small></li>
    </ol>
   }
   <p class="confirmation-help">Need a hand? <a href={ customerSupportURL(p.SelectedOrder.Number) }>Contact support</a></p>

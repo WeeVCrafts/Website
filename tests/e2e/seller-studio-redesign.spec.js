@@ -418,10 +418,12 @@ test('craft-aware product builder saves drafts, photo changes, prices and duplic
   const suffix = Date.now();
   await form.locator('[name=name]').fill('Studio Mug QA ' + suffix);
 
-  // Select Pottery & Ceramics -> verify cascading product type chips appear cleanly
+  // Select Pottery & Ceramics -> verify cascading product type chips appear cleanly, and stock in Step 1 Basics
   await form.locator('[name=category_slug]').selectOption('pottery-ceramics');
   await expect(form.locator('[data-product-type-pills]')).toContainText('Mug');
   await form.locator('[data-product-type-pills] input[value="Mug"]').check({ force: true });
+  await form.locator('[name=initial_stock]').fill('14');
+  await expect(page.locator('#product-variants')).toBeHidden();
 
   // Step 2: Craft Details
   await form.locator('[data-product-step-tab="2"]').click();
@@ -433,11 +435,10 @@ test('craft-aware product builder saves drafts, photo changes, prices and duplic
   }
   await form.locator('[name=description]').fill('Handcrafted stoneware studio mug glazed in sage ash for daily tea and coffee.');
 
-  // Step 3: Variants & Stock + SKU
+  // Step 3: Variants & SKU (variants manager appears only in Step 3 once saved)
   await form.locator('[data-product-step-tab="3"]').click();
   await expect(form.locator('[data-product-step="3"]')).toBeVisible();
-  await form.locator('[name=initial_stock]').fill('14');
-  await form.getByText('Advanced identifiers').click();
+  await form.getByText('Product SKU & identifiers').click();
   await form.locator('[name=sku]').fill('STUDIO-MUG-' + suffix);
 
   // Step 4: Pricing & live 9% margin calculator

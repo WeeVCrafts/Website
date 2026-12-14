@@ -1,6 +1,33 @@
 (function (global) {
   "use strict";
 
+  const ICON_PATHS = {
+    visibility: "M480.0 623.0Q548 623 595.5 575.5Q643 528 643.0 460.0Q643 392 595.5 344.5Q548 297 480.0 297.0Q412 297 364.5 344.5Q317 392 317.0 460.0Q317 528 364.5 575.5Q412 623 480.0 623.0ZM480.0 568.0Q435 568 403.5 536.5Q372 505 372.0 460.0Q372 415 403.5 383.5Q435 352 480.0 352.0Q525 352 556.5 383.5Q588 415 588.0 460.0Q588 505 556.5 536.5Q525 568 480.0 568.0ZM62 460Q115 332 228.5 256.0Q342 180 480.0 180.0Q618 180 731.5 256.0Q845 332 898 460Q845 588 731.5 664.0Q618 740 480.0 740.0Q342 740 228.5 664.0Q115 588 62 460ZM480 460Q480 460 480.0 460.0Q480 460 480.0 460.0Q480 460 480.0 460.0Q480 460 480 460Q480 460 480.0 460.0Q480 460 480.0 460.0Q480 460 480.0 460.0Q480 460 480 460ZM832 460Q782 359 687.5 299.5Q593 240 480.0 240.0Q367 240 272.5 299.5Q178 359 128 460Q178 561 272.5 620.5Q367 680 480.0 680.0Q593 680 687.5 620.5Q782 561 832 460Z",
+    visibility_off: "M631 519 586 474Q595 424 557.5 384.5Q520 345 466 354L421 309Q435 303 449.0 300.0Q463 297 480 297Q548 297 595.5 344.5Q643 392 643 460Q643 477 640.0 491.5Q637 506 631 519ZM758 643 714 602Q752 573 781.5 538.5Q811 504 832 460Q782 359 688.5 299.5Q595 240 480 240Q451 240 423.0 244.0Q395 248 368 256L321 209Q359 194 398.5 187.0Q438 180 480 180Q621 180 734.0 257.5Q847 335 898 460Q876 514 841.0 560.5Q806 607 758 643ZM790 875 629 714Q598 726 560.5 733.0Q523 740 480 740Q339 740 226.5 662.5Q114 585 62 460Q84 407 119.0 361.0Q154 315 196 282L85 170L127 127L833 833ZM238 324Q206 349 176.5 384.5Q147 420 128 460Q178 561 271.5 620.5Q365 680 480 680Q507 680 534.0 675.5Q561 671 580 666L530 614Q519 618 506.0 620.5Q493 623 480 623Q412 623 364.5 575.5Q317 528 317 460Q317 448 319.5 434.5Q322 421 326 410ZM541 429Q541 429 541.0 429.0Q541 429 541 429Q541 429 541.0 429.0Q541 429 541 429Q541 429 541.0 429.0Q541 429 541 429ZM409 495Q409 495 409.0 495.0Q409 495 409 495Q409 495 409.0 495.0Q409 495 409 495Q409 495 409.0 495.0Q409 495 409 495Z",
+    favorite: "M480 813 436 773Q336 683 271.0 618.0Q206 553 168.0 502.5Q130 452 115.0 410.5Q100 369 100 326Q100 241 157.5 183.5Q215 126 300 126Q352 126 399.0 150.5Q446 175 480 221Q514 175 561.0 150.5Q608 126 660 126Q745 126 802.5 183.5Q860 241 860 326Q860 369 845.0 410.5Q830 452 792.0 502.5Q754 553 689.0 618.0Q624 683 524 773ZM480 732Q576 646 638.0 584.0Q700 522 736.0 476.5Q772 431 786.0 396.0Q800 361 800 326Q800 266 760.0 226.0Q720 186 660 186Q613 186 572.5 213.0Q532 240 509 288H451Q427 239 387.0 212.5Q347 186 300 186Q240 186 200.0 226.0Q160 266 160 326Q160 361 174.0 396.0Q188 431 224.0 476.5Q260 522 322.0 583.5Q384 645 480 732Z",
+    favorite_border: "M480 813 436 773Q336 683 271.0 618.0Q206 553 168.0 502.5Q130 452 115.0 410.5Q100 369 100 326Q100 241 157.5 183.5Q215 126 300 126Q352 126 399.0 150.5Q446 175 480 221Q514 175 561.0 150.5Q608 126 660 126Q745 126 802.5 183.5Q860 241 860 326Q860 369 845.0 410.5Q830 452 792.0 502.5Q754 553 689.0 618.0Q624 683 524 773ZM480 732Q576 646 638.0 584.0Q700 522 736.0 476.5Q772 431 786.0 396.0Q800 361 800 326Q800 266 760.0 226.0Q720 186 660 186Q613 186 572.5 213.0Q532 240 509 288H451Q427 239 387.0 212.5Q347 186 300 186Q240 186 200.0 226.0Q160 266 160 326Q160 361 174.0 396.0Q188 431 224.0 476.5Q260 522 322.0 583.5Q384 645 480 732Z",
+    person: "M480.0 468.0Q422 468 381.0 427.0Q340 386 340.0 328.0Q340 270 381.0 229.0Q422 188 480.0 188.0Q538 188 579.0 229.0Q620 270 620.0 328.0Q620 386 579.0 427.0Q538 468 480.0 468.0ZM180 772V683Q180 654 196.0 629.0Q212 604 239 590Q298 561 358.5 546.5Q419 532 480 532Q541 532 601.5 546.5Q662 561 721 590Q748 604 764.0 629.0Q780 654 780 683V772ZM240 712H720V683Q720 671 713.0 661.0Q706 651 694 644Q642 619 588.5 605.5Q535 592 480 592Q425 592 371.5 605.5Q318 619 266 644Q254 651 247.0 661.0Q240 671 240 683ZM480.0 408.0Q513 408 536.5 384.5Q560 361 560.0 328.0Q560 295 536.5 271.5Q513 248 480.0 248.0Q447 248 423.5 271.5Q400 295 400.0 328.0Q400 361 423.5 384.5Q447 408 480.0 408.0Z",
+    shopping_bag: "M252 860Q222 860 201.0 839.0Q180 818 180 788V332Q180 302 201.0 281.0Q222 260 252 260H330V250Q330 188 374.0 144.0Q418 100 480 100Q542 100 586.0 144.0Q630 188 630 250V260H708Q738 260 759.0 281.0Q780 302 780 332V788Q780 818 759.0 839.0Q738 860 708 860ZM252 800H708Q712 800 716.0 796.0Q720 792 720 788V332Q720 328 716.0 324.0Q712 320 708 320H630V410Q630 423 621.5 431.5Q613 440 600.0 440.0Q587 440 578.5 431.5Q570 423 570 410V320H390V410Q390 423 381.5 431.5Q373 440 360.0 440.0Q347 440 338.5 431.5Q330 423 330 410V320H252Q248 320 244.0 324.0Q240 328 240 332V788Q240 792 244.0 796.0Q248 800 252 800ZM390 260H570V250Q570 212 544.0 186.0Q518 160 480.0 160.0Q442 160 416.0 186.0Q390 212 390 250Z",
+    storefront: "M831 439V758Q831 788 810.0 809.0Q789 830 758 830H203Q173 830 152.0 809.0Q131 788 131 758V438Q106 418 94.0 386.5Q82 355 94 318L134 186Q142 161 161.5 145.5Q181 130 207 130H753Q780 130 799.0 145.0Q818 160 826 185L867 318Q879 355 867.0 386.5Q855 418 831 439ZM569 410Q601 410 617.5 390.0Q634 370 631 347L607 190H511V348Q511 373 528.0 391.5Q545 410 569 410ZM389 410Q416 410 433.5 391.5Q451 373 451 348V190H354L330 348Q327 370 343.5 390.0Q360 410 389 410ZM211 410Q233 410 249.0 394.5Q265 379 269 356L292 190H207Q201 190 197.0 193.0Q193 196 191 202L153 332Q145 357 160.0 383.5Q175 410 211 410ZM751 410Q783 410 800.5 384.5Q818 359 809 332L768 201Q766 195 762.5 192.5Q759 190 752 190H669L693 356Q696 379 712.0 394.5Q728 410 751 410ZM203 770H758Q764 770 767.5 766.5Q771 763 771 758V466Q764 469 759.5 469.5Q755 470 751 470Q724 470 703.5 460.0Q683 450 663 429Q647 448 624.0 459.0Q601 470 571 470Q546 470 523.5 459.5Q501 449 481 429Q462 449 438.5 459.5Q415 470 391 470Q364 470 340.5 460.0Q317 450 299 429Q273 454 252.0 462.0Q231 470 211 470Q206 470 201.0 469.5Q196 469 191 466V758Q191 763 194.5 766.5Q198 770 203 770Z"
+  };
+
+  function svgIconMarkup(name) {
+    const path = ICON_PATHS[name];
+    return path ? '<svg class="ui-icon-svg" viewBox="0 0 960 960" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><path d="' + path + '"/></svg>' : '';
+  }
+
+  function iconHTML(name) {
+    return '<span class="material-symbols-outlined" data-icon="' + name + '" aria-hidden="true">' + svgIconMarkup(name) + '</span>';
+  }
+
+  function setIcon(el, name) {
+    if (!el) return;
+    el.dataset.icon = name;
+    const svg = svgIconMarkup(name);
+    if (svg) el.innerHTML = svg;
+    else el.textContent = name;
+  }
+
   const { create } = global.WeevCraftsBackend;
   const SHOPPING_CHECKOUT_KEY = "weevcrafts.checkout.idempotency.v1";
   const checkoutIntent=document.querySelector('[data-checkout-intent]')?.dataset.checkoutIntent||'';
@@ -35,7 +62,7 @@
           const input=document.getElementById(button.getAttribute('aria-controls'));
           if(input)input.type='password';
           button.setAttribute('aria-pressed','false');button.setAttribute('aria-label','Show '+(button.dataset.passwordLabel||'password'));
-          button.querySelector('.material-symbols-outlined').textContent='visibility';
+          setIcon(button.querySelector('.material-symbols-outlined'), 'visibility');
         });
         dialog.querySelectorAll('[data-backend-form-message],[data-firebase-status],[data-firebase-link]').forEach(element=>{element.hidden=true;});
         dialog.querySelectorAll('[data-ui-error]').forEach(field=>{
@@ -57,7 +84,11 @@
     const menu = document.getElementById("mobile-menu");
     if (menu?.open) menu.close();
     if (!dialog.open) dialog.showModal();
-    global.WeevCraftsFirebase?.enhanceGoogle(dialog);
+    if (global.WeevCraftsFirebase) {
+      global.WeevCraftsFirebase.enhanceGoogle(dialog);
+    } else if (typeof global.WeevCraftsLoadFirebase === "function") {
+      global.WeevCraftsLoadFirebase().then(() => global.WeevCraftsFirebase?.enhanceGoogle(dialog)).catch(() => {});
+    }
     dialog.querySelector('[aria-label="Close sign-in prompt"]').focus();
   }
 
@@ -195,7 +226,7 @@
       link.setAttribute('aria-label', 'Wishlist, ' + count + ' items');
       link.classList.toggle('is-active', count > 0);
       const icon = link.querySelector('.material-symbols-outlined');
-      if (icon) icon.textContent = count > 0 ? 'favorite' : 'favorite_border';
+      if (icon) setIcon(icon, count > 0 ? 'favorite' : 'favorite_border');
       markReady(link);
     }
     document.querySelectorAll('[data-backend-wishlist-count]').forEach(label => {
@@ -215,9 +246,9 @@
     if (countLabel) countLabel.textContent = count + " item" + (count === 1 ? "" : "s") + " from independent Indian makers";
     if (itemsHost) {
       if (!signedIn) {
-        itemsHost.innerHTML = '<div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">person</span><h3>Sign in to see your cart</h3><p>Your saved items will follow you across devices.</p><a class="primary-button" href="/login">Sign in</a></div>';
+        itemsHost.innerHTML = '<div class="empty-state">' + iconHTML('person') + '<h3>Sign in to see your cart</h3><p>Your saved items will follow you across devices.</p><a class="primary-button" href="/login">Sign in</a></div>';
       } else if (!items.length) {
-        itemsHost.innerHTML = '<div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span><h3>Your cart is empty</h3><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>';
+        itemsHost.innerHTML = '<div class="empty-state">' + iconHTML('shopping_bag') + '<h3>Your cart is empty</h3><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>';
       } else {
         itemsHost.innerHTML = items.map(cartItemMarkup).join("");
         wireCartLineActions(itemsHost, items);
@@ -250,7 +281,7 @@
 
   function cartItemMarkup(item) {
     const slug = esc(item.slug);
-      return "<article class=\"cart-seller\"><div class=\"cart-seller-head\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">storefront</span><b>" + esc(item.seller) + "</b></div></div><div class=\"cart-line\"><img src=\"" + esc(item.image) + "\" alt=\"" + esc(item.name) + "\" width=\"160\" height=\"173\"/><div class=\"cart-line-copy\"><span class=\"badge\">" + (item.available > 0 ? "In stock" : "Sold out") + "</span><h2>" + esc(item.name) + "</h2><p class=\"cart-variant\">Option: <b>" + esc(item.optionLabel || "Standard") + "</b></p><div class=\"price\"><strong>" + money(item.priceCents) + "</strong>" + (item.compareAtCents > item.priceCents ? "<del>" + money(item.compareAtCents) + "</del>" : "") + "</div></div><div class=\"cart-line-actions\"><span class=\"quantity-control\"><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-1\" aria-label=\"Decrease quantity\">-</button><output aria-live=\"polite\">" + Number(item.quantity || 0) + "</output><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"1\" aria-label=\"Increase quantity\">+</button></span><button class=\"text-button\" type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-" + Number(item.quantity || 0) + "\">Remove</button><button class=\"text-button\" type=\"button\" data-backend-action=\"wishlist-move\" data-product-slug=\"" + slug + "\">Move to wishlist</button></div></div></article>";
+      return "<article class=\"cart-seller\"><div class=\"cart-seller-head\"><div>" + iconHTML('storefront') + "<b>" + esc(item.seller) + "</b></div></div><div class=\"cart-line\"><img src=\"" + esc(item.image) + "\" alt=\"" + esc(item.name) + "\" width=\"160\" height=\"173\"/><div class=\"cart-line-copy\"><span class=\"badge\">" + (item.available > 0 ? "In stock" : "Sold out") + "</span><h2>" + esc(item.name) + "</h2><p class=\"cart-variant\">Option: <b>" + esc(item.optionLabel || "Standard") + "</b></p><div class=\"price\"><strong>" + money(item.priceCents) + "</strong>" + (item.compareAtCents > item.priceCents ? "<del>" + money(item.compareAtCents) + "</del>" : "") + "</div></div><div class=\"cart-line-actions\"><span class=\"quantity-control\"><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-1\" aria-label=\"Decrease quantity\">-</button><output aria-live=\"polite\">" + Number(item.quantity || 0) + "</output><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"1\" aria-label=\"Increase quantity\">+</button></span><button class=\"text-button\" type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-" + Number(item.quantity || 0) + "\">Remove</button><button class=\"text-button\" type=\"button\" data-backend-action=\"wishlist-move\" data-product-slug=\"" + slug + "\">Move to wishlist</button></div></div></article>";
   }
 
   function wireCartLineActions(host, items) {
@@ -412,7 +443,7 @@
       if (saved) values.source = 'wishlist'; else delete values.source;
       button.setAttribute('hx-vals', JSON.stringify(values));
       const icon = button.querySelector(".material-symbols-outlined");
-      if (icon) icon.textContent = saved ? "favorite" : "favorite_border";
+      if (icon) setIcon(icon, saved ? "favorite" : "favorite_border");
     });
   }
 
@@ -1383,7 +1414,7 @@
         passwordToggle.setAttribute("aria-pressed", String(visible));
         passwordToggle.setAttribute("aria-label", (visible ? "Hide " : "Show ") + (passwordToggle.dataset.passwordLabel || "password"));
         const icon = passwordToggle.querySelector(".material-symbols-outlined");
-        if (icon) icon.textContent = visible ? "visibility_off" : "visibility";
+        if (icon) setIcon(icon, visible ? "visibility_off" : "visibility");
         input.focus({ preventScroll: true });
         return;
       }

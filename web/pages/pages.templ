@@ -57,16 +57,29 @@ templ Document(p viewmodels.CustomerPage) {
         @templ.JSONScript("breadcrumb-schema", json.RawMessage(schema)).WithType("application/ld+json")
       }
       <title>{ pageDocumentTitle(p) }</title>
-      <link rel="icon" type="image/png" href="/assets/images/brand/favicon.png"/>
+      <link rel="icon" type="image/png" href={ assets.URL("images/brand/favicon.png") }/>
       <link rel="preload" href={ assets.URL("fonts/dm-sans-400.woff2") } as="font" type="font/woff2" crossorigin/>
       <link rel="preload" href={ assets.URL("fonts/playfair-display-500.woff2") } as="font" type="font/woff2" crossorigin/>
-      <link rel="stylesheet" href={ assets.URL("css/fonts.min.css") }/>
-      <link rel="stylesheet" href={ assets.URL("css/storefront-bundle.min.css") }/>
-      if p.Route=="/" {
-       <link rel="stylesheet" href={ assets.URL("css/homepage-reference.min.css") }/>
+      <link rel="preload" href={ assets.URL("fonts/playfair-display-600.woff2") } as="font" type="font/woff2" crossorigin/>
+      if p.Route == "/" {
+        {{ hero := heroPreloadImages(p) }}
+        if hero.MobileSrcSet != "" {
+          <link rel="preload" as="image" href={ hero.MobileSrc } imagesrcset={ hero.MobileSrcSet } imagesizes="100vw" media={ hero.MobileMedia } fetchpriority="high"/>
+        }
+        if hero.DesktopSrcSet != "" {
+          <link rel="preload" as="image" href={ hero.DesktopSrc } imagesrcset={ hero.DesktopSrcSet } imagesizes="100vw" media={ hero.DesktopMedia } fetchpriority="high"/>
+        }
+      }
+      @inlineStyleAsset("customer-fonts.min.css", "")
+      if p.Route == "/" {
+        @inlineStyleAsset("storefront-home-bundle.min.css", "homepage-reference.min.css")
+      } else {
+        <link rel="stylesheet" href={ assets.URL("css/storefront-bundle.min.css") }/>
       }
       <noscript><style>/* Optional provider controls need JavaScript; native forms remain usable. */[data-firebase-google-panel],[data-firebase-link]{display:none!important}@media(max-width:800px){.storefront-body .filter-sidebar:not(.is-open){display:block}.storefront-body .mobile-filter-toggle{display:none}}</style></noscript>
-      <script defer src={ assets.URL("js/storefront-preview.min.js") }></script>
+      if p.StorefrontPreview {
+        <script defer src={ assets.URL("js/storefront-preview.min.js") }></script>
+      }
       <script defer src={ assets.URL("js/ui-standards.min.js") }></script>
       <script defer src={ assets.URL("js/experience.min.js") }></script>
       <script defer src={ assets.URL("js/quick-view.min.js") }></script>
@@ -74,8 +87,15 @@ templ Document(p viewmodels.CustomerPage) {
       <script defer src={ assets.URL("js/htmx.min.js") }></script>
       <script defer src={ assets.URL("js/alpine.min.js") }></script>
       <script defer src={ assets.URL("js/backend.min.js") }></script>
-      <script defer src={ assets.URL("js/firebase-client.min.js") }></script>
+      if needsFirebaseUpfront(p.Route) {
+        <script defer src={ assets.URL("js/firebase-client.min.js") }></script>
+      }
       <script defer src={ assets.URL("js/storefront.min.js") }></script>
+      if !p.StorefrontPreview && p.CloudflareAnalyticsToken != "" {
+        <script data-cf-analytics={ p.CloudflareAnalyticsToken }>
+          (function(){var t=document.currentScript&&document.currentScript.getAttribute("data-cf-analytics");if(!t)return;var s=false;function load(){if(s)return;s=true;var e=document.createElement("script");e.defer=true;e.src="https://static.cloudflareinsights.com/beacon.min.js";e.setAttribute("data-cf-beacon",JSON.stringify({token:t}));document.head.appendChild(e);}window.addEventListener("load",function(){if("requestIdleCallback"in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1500);},{once:true});})();
+        </script>
+      }
       <script>
         function initDetailInteractions() {
           document.querySelectorAll('[role="tablist"]').forEach(function (tablist) {
@@ -244,7 +264,7 @@ templ Document(p viewmodels.CustomerPage) {
         });
       </script>
     </head>
-    <body style={ storefrontThemeStyle(p) } data-storefront-preview-id={ storefrontPreviewID(p) } data-default-intro-hidden={ fmt.Sprint(p.StorefrontTemplate.HideDefaultIntro) } data-wishlist-enabled={ storefrontFeatureValue(p,"wishlist") } data-quick-view-enabled={ storefrontFeatureValue(p,"quick-view") } data-reviews-enabled={ storefrontFeatureValue(p,"reviews") } data-coupons-enabled={ storefrontFeatureValue(p,"coupons") } class={ "storefront-body", templ.KV("homepage-reference", p.Route=="/"), templ.KV("auth-gallery-page", p.Route == "/login") } hx-boost="false" hx-history="false" hx-indicator="#ui-loading" hx-headers={ "{\"X-CSRF-Token\":\"" + p.CSRFToken + "\"}" }>
+    <body style={ storefrontThemeStyle(p) } data-firebase-src={ assets.URL("js/firebase-client.min.js") } data-storefront-preview-id={ storefrontPreviewID(p) } data-default-intro-hidden={ fmt.Sprint(p.StorefrontTemplate.HideDefaultIntro) } data-wishlist-enabled={ storefrontFeatureValue(p,"wishlist") } data-quick-view-enabled={ storefrontFeatureValue(p,"quick-view") } data-reviews-enabled={ storefrontFeatureValue(p,"reviews") } data-coupons-enabled={ storefrontFeatureValue(p,"coupons") } class={ "storefront-body", templ.KV("homepage-reference", p.Route=="/"), templ.KV("auth-gallery-page", p.Route == "/login") } hx-boost="false" hx-history="false" hx-indicator="#ui-loading" hx-headers={ "{\"X-CSRF-Token\":\"" + p.CSRFToken + "\"}" }>
       <a class="ui-skip-link" href="#page">Skip to main content</a>
       if p.StorefrontPreview {
         <div class="sf-preview-banner" role="status">Private draft preview · shopping actions are disabled</div>
@@ -292,7 +312,8 @@ templ Breadcrumb(items ...string) {
 }
 
 templ SectionHeading(kicker, title, copy string) {
-  <div class="section-head"><div><p class="eyebrow">{ kicker }</p><h2>{ title }</h2><p>{ copy }</p></div><a class="text-link" href="/products">View all <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
+  <div class="section-head"><div><p class="eyebrow">{ kicker }</p><h2>{ title }</h2><p>{ copy }</p></div><a class="text-link" href="/products">View all 
+  	@components.Icon("arrow_forward")</a></div>
 }
 
 templ ProductRating(product viewmodels.Product) {
@@ -327,7 +348,7 @@ templ ProductCards(products []viewmodels.Product, showAction bool, priority ...b
 
 templ ListingProducts(products []viewmodels.Product) {
   if len(products) == 0 {
-    <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">search_off</span><h2>No treasures found</h2><p>Try another search or clear your filters.</p></div>
+    <div class="empty-state">@components.Icon("search_off")<h2>No treasures found</h2><p>Try another search or clear your filters.</p></div>
   } else {
     @ProductCards(products, false, true)
   }
@@ -367,7 +388,8 @@ templ CategorySidebarLinks(categories []viewmodels.Category) {
 
 templ SellerCards(sellers []viewmodels.Seller) {
   for _, seller := range sellers {
-    <a class="seller-card" href={ "/makers/" + seller.Slug }><img src={ components.ProductImage(seller.ImageURL) } srcset={ components.ResponsiveImageSrcSet(seller.ImageURL, "") } sizes="(max-width:720px) 45vw, (max-width:1050px) 45vw, 300px" alt={ "Collection from " + seller.Name } loading="lazy" decoding="async" width="320" height="320"/><span class="seller-card-copy"><b>{ seller.Name }</b><small>{ seller.Location }</small><em>{ seller.Description }</em><strong>Explore store <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></strong></span></a>
+    <a class="seller-card" href={ "/makers/" + seller.Slug }><img src={ components.ProductImage(seller.ImageURL) } srcset={ components.ResponsiveImageSrcSet(seller.ImageURL, "") } sizes="(max-width:720px) 45vw, (max-width:1050px) 45vw, 300px" alt={ "Collection from " + seller.Name } loading="lazy" decoding="async" width="320" height="320"/><span class="seller-card-copy"><b>{ seller.Name }</b><small>{ seller.Location }</small><em>{ seller.Description }</em><strong>Explore store 
+    	@components.Icon("arrow_forward")</strong></span></a>
   }
 }
 
@@ -389,16 +411,18 @@ templ HistoryRows(orders []viewmodels.Order) {
       if len(order.Items) > 0 {
         <img src={ firstCartItemValue(order.Items).Product.ImageURL } alt={ firstCartItemValue(order.Items).Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(firstCartItemValue(order.Items).Product.ImageURL, firstCartItemValue(order.Items).Product.ImageSrcSet) } sizes="160px"/><span>{ firstCartItemValue(order.Items).Product.Name }<small>{ orderItemCount(order) } items</small></span>
       }
-      <a href={ orderDetailsURL(order) }>View details <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div></article>
+      <a href={ orderDetailsURL(order) }>View details 
+      	@components.Icon("arrow_forward")</a></div></article>
   }
 }
 
 templ CartRows(items []viewmodels.CartItem) {
   if len(items) == 0 {
-    <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span><h2>Your cart is empty</h2><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>
+    <div class="empty-state">@components.Icon("shopping_bag")<h2>Your cart is empty</h2><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>
   } else {
     for _, group := range checkoutMakerGroups(items) {
-      <article class="cart-seller"><div class="cart-seller-head"><div><span class="material-symbols-outlined" aria-hidden="true">storefront</span><b>{ group.Name }</b><small>{ group.Location }</small></div><span class="delivery"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> { group.Delivery }</span></div>
+      <article class="cart-seller"><div class="cart-seller-head"><div>@components.Icon("storefront")<b>{ group.Name }</b><small>{ group.Location }</small></div><span class="delivery">@components.Icon("local_shipping")
+      	 { group.Delivery }</span></div>
       for _, item := range group.Items {
         <div class="cart-line"><img src={ item.Product.ImageURL } alt={ item.Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(item.Product.ImageURL, item.Product.ImageSrcSet) } sizes="160px"/><div class="cart-line-copy"><span class="badge">{ item.Product.Badge }</span><h2>{ item.Product.Name }</h2>if item.ListingUnavailable {
           <p>This item is no longer available. Remove it to continue.</p>
@@ -415,21 +439,24 @@ templ CartRows(items []viewmodels.CartItem) {
         if !item.ListingUnavailable {
           <span class="quantity-control"><button type="button" aria-label={ "Decrease " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, -1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">-</button><output aria-live="polite">{ item.Quantity }</output><button type="button" aria-label={ "Increase " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, 1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">+</button></span>
         }
-        <button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">delete</span> Remove</button>
+        <button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">@components.Icon("delete")
+        	 Remove</button>
         if !item.ListingUnavailable {
-          <button class="text-button" type="button" hx-post={ "/ui/wishlist/" + item.Product.Slug } hx-vals={ cartWishlistValues(item.Product.VariantID) } hx-target="#cart-layout" hx-select="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">favorite</span> Move to wishlist</button>
+          <button class="text-button" type="button" hx-post={ "/ui/wishlist/" + item.Product.Slug } hx-vals={ cartWishlistValues(item.Product.VariantID) } hx-target="#cart-layout" hx-select="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">@components.Icon("favorite")
+          	 Move to wishlist</button>
         }
         </div></div>
       }
       </article>
     }
   }
-  <div class="cart-note"><span class="material-symbols-outlined" aria-hidden="true">volunteer_activism</span><div><b>You are supporting independent makers</b><small>Every order helps preserve a living craft tradition.</small></div></div>
+  <div class="cart-note">@components.Icon("volunteer_activism")<div><b>You are supporting independent makers</b><small>Every order helps preserve a living craft tradition.</small></div></div>
 }
 
 templ CheckoutItems(items []viewmodels.CartItem) {
   for _, item := range items {
-    <div class="checkout-item"><img src={ item.Product.ImageURL } alt={ item.Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(item.Product.ImageURL, item.Product.ImageSrcSet) } sizes="160px"/><div><b>{ item.Product.Seller }</b><p>{ item.Product.Name } | Qty: { item.Quantity } | { checkoutMoney(item.Product.Price) }</p><small><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span> Standard delivery: { item.Delivery }</small></div></div>
+    <div class="checkout-item"><img src={ item.Product.ImageURL } alt={ item.Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(item.Product.ImageURL, item.Product.ImageSrcSet) } sizes="160px"/><div><b>{ item.Product.Seller }</b><p>{ item.Product.Name } | Qty: { item.Quantity } | { checkoutMoney(item.Product.Price) }</p><small>@components.Icon("local_shipping")
+    	 Standard delivery: { item.Delivery }</small></div></div>
   }
 }
 
@@ -476,7 +503,8 @@ templ Home(p viewmodels.CustomerPage) {
       </div>
     </section>
     @HomeCategoryAndGifts(p)
-    <section class="container section home-makers"><div class="section-head"><div><h2>Meet the Makers</h2><p>Incredible people. Timeless skills. Brighter tomorrows.</p></div><a class="text-link" href="/makers">View all makers <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>@HomeMakers(p)</section>
+    <section class="container section home-makers"><div class="section-head"><div><h2>Meet the Makers</h2><p>Incredible people. Timeless skills. Brighter tomorrows.</p></div><a class="text-link" href="/makers">View all makers 
+    	@components.Icon("arrow_forward")</a></div>@HomeMakers(p)</section>
     <section class="container section home-collections"><div class="section-head"><div><h2>Curated Collections</h2><p>Thoughtfully chosen for meaningful living.</p></div></div><div class="home-collection-grid">
       @CollectionTile("/products?category=textiles", "saree-maroon.webp", "For every occasion", "Handloom pieces to cherish")
       @CollectionTile("/products?category=home", "living-banner.webp", "For your home", "Decor that tells a story")
@@ -493,9 +521,14 @@ templ Categories(p viewmodels.CustomerPage) {
   @Document(p) {
     <section class="container page-intro categories-intro">
         @Breadcrumb("Home", "Categories")<p class="eyebrow">TAKE YOUR TIME</p><h1>{ storefrontNativeHeading(p,"Explore all categories") }</h1><p>From heirloom weaves to objects for everyday living, find something made with intention.</p></section>
-    <section class="container category-layout"><aside class="category-sidebar"><h2>Browse by craft</h2><a class="active" aria-current="page" href="/categories">All categories <span>{ len(p.Categories) }</span></a>@CategorySidebarLinks(p.Categories)<div class="sidebar-note"><span class="material-symbols-outlined" aria-hidden="true">volunteer_activism</span><b>Every purchase supports an artisan</b><small>Shop with purpose, keep traditions alive.</small></div></aside><div class="category-content"><div class="category-feature"><img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani artisan painting" loading="lazy" width="1254" height="1254"/><div><p class="eyebrow">THE Weevcrafts DIFFERENCE</p><h2>Beautiful by nature.<br/><em>Meaningful by design.</em></h2><p>Small-batch pieces from independent makers across India, with the story always kept close.</p><a class="primary-button" href="/makers">Meet the makers <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div></div><div class="category-card-grid">@CategoryCards(p.Categories)</div><section class="subcategories"><div class="subcat-panel"><p class="eyebrow">START HERE</p><h2>Shop by craft</h2><div class="subcat-links"><a href="/products?category=arts"><b>Madhubani painting</b><small>Folk art with a story</small></a><a href="/products?category=crafts"><b>Brass &amp; metalwork</b><small>Objects that last</small></a><a href="/products?category=textiles&amp;q=saree"><b>Handloom sarees</b><small>Woven with patience</small></a><a href="/products?category=home"><b>Pottery &amp; ceramics</b><small>Earthy everyday pieces</small></a></div></div><div class="subcat-panel subcat-panel--dark"><p class="eyebrow">OCCASION EDIT</p><h2>Gifts that feel personal</h2><p>For new homes, new beginnings and every little celebration in between.</p><a class="text-link inverse-link" href="/products?category=crafts">Shop gifting <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div></section></div></section>
+    <section class="container category-layout"><aside class="category-sidebar"><h2>Browse by craft</h2><a class="active" aria-current="page" href="/categories">All categories <span>{ len(p.Categories) }</span></a>@CategorySidebarLinks(p.Categories)<div class="sidebar-note">@components.Icon("volunteer_activism")<b>Every purchase supports an artisan</b><small>Shop with purpose, keep traditions alive.</small></div></aside><div class="category-content"><div class="category-feature"><img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani artisan painting" loading="lazy" width="1254" height="1254"/><div><p class="eyebrow">THE Weevcrafts DIFFERENCE</p><h2>Beautiful by nature.<br/><em>Meaningful by design.</em></h2><p>Small-batch pieces from independent makers across India, with the story always kept close.</p><a class="primary-button" href="/makers">Meet the makers 
+    	@components.Icon("arrow_forward")</a></div></div><div class="category-card-grid">@CategoryCards(p.Categories)</div><section class="subcategories"><div class="subcat-panel"><p class="eyebrow">START HERE</p><h2>Shop by craft</h2><div class="subcat-links"><a href="/products?category=arts"><b>Madhubani painting</b><small>Folk art with a story</small></a><a href="/products?category=crafts"><b>Brass &amp; metalwork</b><small>Objects that last</small></a><a href="/products?category=textiles&amp;q=saree"><b>Handloom sarees</b><small>Woven with patience</small></a><a href="/products?category=home"><b>Pottery &amp; ceramics</b><small>Earthy everyday pieces</small></a></div></div><div class="subcat-panel subcat-panel--dark"><p class="eyebrow">OCCASION EDIT</p><h2>Gifts that feel personal</h2><p>For new homes, new beginnings and every little celebration in between.</p><a class="text-link inverse-link" href="/products?category=crafts">Shop gifting 
+    	@components.Icon("arrow_forward")</a></div></section></div></section>
     <section class="container section category-collections">
-        @SectionHeading("CURATED EDITS", "A considered collection", "Thoughtful picks for the people and spaces you love.")<div class="collection-grid"><a class="collection-card" href="/products?category=home"><img src="/assets/images/customer/wooden-box.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/wooden-box.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Wooden jewellery box" loading="lazy" width="1254" height="1254"/><span><small>Slow living</small><strong>Little luxuries</strong><b>Explore <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></b></span></a><a class="collection-card collection-card--large" href="/products?category=textiles"><img src="/assets/images/customer/blue-tote.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/blue-tote.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Ikat tote bag" loading="lazy" width="1254" height="1254"/><span><small>Made to move with you</small><strong>Everyday craft</strong><b>Shop the edit <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></b></span></a><a class="collection-card" href="/products?category=crafts"><img src="/assets/images/customer/terracotta-lamp.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/terracotta-lamp.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Terracotta lamps" loading="lazy" width="1254" height="1254"/><span><small>Festive favourites</small><strong>Gifts with a soul</strong><b>Find a gift <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></b></span></a></div></section>
+        @SectionHeading("CURATED EDITS", "A considered collection", "Thoughtful picks for the people and spaces you love.")<div class="collection-grid"><a class="collection-card" href="/products?category=home"><img src="/assets/images/customer/wooden-box.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/wooden-box.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Wooden jewellery box" loading="lazy" width="1254" height="1254"/><span><small>Slow living</small><strong>Little luxuries</strong><b>Explore 
+        	@components.Icon("arrow_forward")</b></span></a><a class="collection-card collection-card--large" href="/products?category=textiles"><img src="/assets/images/customer/blue-tote.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/blue-tote.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Ikat tote bag" loading="lazy" width="1254" height="1254"/><span><small>Made to move with you</small><strong>Everyday craft</strong><b>Shop the edit 
+        	@components.Icon("arrow_forward")</b></span></a><a class="collection-card" href="/products?category=crafts"><img src="/assets/images/customer/terracotta-lamp.webp" srcset={ components.ResponsiveImageSrcSet("/assets/images/customer/terracotta-lamp.webp", "") } sizes="(max-width:720px) calc(100vw - 32px), 620px" alt="Terracotta lamps" loading="lazy" width="1254" height="1254"/><span><small>Festive favourites</small><strong>Gifts with a soul</strong><b>Find a gift 
+        	@components.Icon("arrow_forward")</b></span></a></div></section>
   }
 }
 
@@ -511,7 +544,8 @@ templ Brands(p viewmodels.CustomerPage) {
       for _, brand := range p.Brands {
         <a class="brand-directory-card" href={ "/brands/" + brand.Slug }>
           <img src={ brand.ImageURL } alt={ brand.Name } loading="lazy" width="520" height="320"/>
-          <div><span class="badge">{ brand.Location }</span><h2>{ brand.Name }</h2><p>{ brand.Tagline }</p><small>{ brand.Description }</small><strong>View brand story <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></strong></div>
+          <div><span class="badge">{ brand.Location }</span><h2>{ brand.Name }</h2><p>{ brand.Tagline }</p><small>{ brand.Description }</small><strong>View brand story 
+          	@components.Icon("arrow_forward")</strong></div>
         </a>
       }
     </section>
@@ -527,10 +561,13 @@ templ BrandDetail(p viewmodels.CustomerPage, brand viewmodels.Brand) {
       <p>{ brand.Tagline } · { brand.Location }</p>
     </section>
     <section class="container brand-detail-layout">
-      <article class="brand-story-card"><img src={ brand.ImageURL } alt={ brand.Name } width="760" height="480"/><div><span class="badge">Independent maker brand</span><h2>Made slowly, made with meaning.</h2><p>{ brand.Description }</p><dl><div><dt>Based in</dt><dd>{ brand.Location }</dd></div><div><dt>Available pieces</dt><dd>{ brand.Products }</dd></div></dl><a class="outline-button" href={ "/products?brand=" + brand.Slug }>Shop this brand <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div></article>
-      <aside class="summary brand-detail-aside"><span class="material-symbols-outlined" aria-hidden="true">storefront</span><h2>Find your piece</h2><p>Read the maker’s story and each product’s details, delivery information and policies before choosing.</p><a class="primary-button full" href={ "/products?brand=" + brand.Slug }>Shop this brand</a><a class="text-link" href="/contact">Ask about a brand <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></aside>
+      <article class="brand-story-card"><img src={ brand.ImageURL } alt={ brand.Name } width="760" height="480"/><div><span class="badge">Independent maker brand</span><h2>Made slowly, made with meaning.</h2><p>{ brand.Description }</p><dl><div><dt>Based in</dt><dd>{ brand.Location }</dd></div><div><dt>Available pieces</dt><dd>{ brand.Products }</dd></div></dl><a class="outline-button" href={ "/products?brand=" + brand.Slug }>Shop this brand 
+      	@components.Icon("arrow_forward")</a></div></article>
+      <aside class="summary brand-detail-aside">@components.Icon("storefront")<h2>Find your piece</h2><p>Read the maker’s story and each product’s details, delivery information and policies before choosing.</p><a class="primary-button full" href={ "/products?brand=" + brand.Slug }>Shop this brand</a><a class="text-link" href="/contact">Ask about a brand 
+      	@components.Icon("arrow_forward")</a></aside>
     </section>
-    <section class="container section brand-products"><div class="section-head"><div><p class="eyebrow">FROM THIS BRAND</p><h2>Pieces from { brand.Name }</h2><p>Explore the current collection from the studio.</p></div><a class="text-link" href={ "/products?brand=" + brand.Slug }>View all <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div><div class="product-grid product-grid--four" data-backend-products="listing" data-backend-brand={ brand.Slug }>@ProductCards(brandProducts(p.Products, brand.Name), true)</div></section>
+    <section class="container section brand-products"><div class="section-head"><div><p class="eyebrow">FROM THIS BRAND</p><h2>Pieces from { brand.Name }</h2><p>Explore the current collection from the studio.</p></div><a class="text-link" href={ "/products?brand=" + brand.Slug }>View all 
+    	@components.Icon("arrow_forward")</a></div><div class="product-grid product-grid--four" data-backend-products="listing" data-backend-brand={ brand.Slug }>@ProductCards(brandProducts(p.Products, brand.Name), true)</div></section>
   }
 }
 
@@ -542,7 +579,9 @@ templ Deals(p viewmodels.CustomerPage) {
       <h1>{ storefrontNativeHeading(p,"Handmade deals") }</h1>
       <p>Thoughtful pieces, seasonal offers and maker-first value. The craft stays special; the price feels a little easier.</p>
     </section>
-    <section class="container deals-layout"><div><div class="deals-banner"><div><span class="badge">Current offers</span><h2>Beautiful things, better together.</h2><p>Save on selected handmade pieces while supporting the people who made them.</p><a class="primary-button" href="#deal-grid">Shop offers <span class="material-symbols-outlined" aria-hidden="true">arrow_downward</span></a></div><span class="deals-banner-mark">%</span></div><div id="deal-grid" class="product-grid product-grid--four deals-grid" data-backend-products="listing" data-backend-category="offers">@ProductCards(p.Products, true)</div></div><aside class="summary deals-aside"><span class="material-symbols-outlined" aria-hidden="true">local_offer</span><h2>Offers with a purpose</h2><p>Discounts are shown from each maker's listed price. Shipping and availability stay clear at checkout.</p><a class="outline-button full" href="/products">Browse all products</a><a class="text-link" href="/brands">Meet the brands <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></aside></section>
+    <section class="container deals-layout"><div><div class="deals-banner"><div><span class="badge">Current offers</span><h2>Beautiful things, better together.</h2><p>Save on selected handmade pieces while supporting the people who made them.</p><a class="primary-button" href="#deal-grid">Shop offers 
+    	@components.Icon("arrow_downward")</a></div><span class="deals-banner-mark">%</span></div><div id="deal-grid" class="product-grid product-grid--four deals-grid" data-backend-products="listing" data-backend-category="offers">@ProductCards(p.Products, true)</div></div><aside class="summary deals-aside">@components.Icon("local_offer")<h2>Offers with a purpose</h2><p>Discounts are shown from each maker's listed price. Shipping and availability stay clear at checkout.</p><a class="outline-button full" href="/products">Browse all products</a><a class="text-link" href="/brands">Meet the brands 
+    	@components.Icon("arrow_forward")</a></aside></section>
   }
 }
 
@@ -597,7 +636,8 @@ templ ListingContent(p viewmodels.CustomerPage) {
         <aside id="listing-filter-sidebar" class="filter-sidebar" aria-label="Product filters" data-filter-panel><button class="mobile-filter-close" type="button" data-filter-close>Close filters</button>
           <div class="filter-head"><h2 id="filter-title">Filters</h2><a href={ listingPath(p) }>Clear all</a></div>
           <details open>
-            <summary>Categories <span class="material-symbols-outlined" aria-hidden="true">expand_less</span></summary>
+            <summary>Categories 
+            	@components.Icon("expand_less")</summary>
             <div class="facet-search" x-data="{query:''}"><label class="sr-only" for="facet-category">Search categories</label><input id="facet-category" type="search" placeholder="Find categories" x-model="query"/><button type="button" x-show="query" x-cloak aria-label="Clear categories search" @click="query=''; $el.previousElementSibling.focus()">Clear</button><div class="facet-options">
             for _, category := range components.FilterCategories(p) {
               <div x-show="$el.textContent.toLowerCase().includes(query.toLowerCase())">@FilterControl(p.Filters, p.FilterCounts, "checkbox", "category", category.Slug, category.Name)</div>
@@ -605,7 +645,8 @@ templ ListingContent(p viewmodels.CustomerPage) {
           </div></div>
           </details>
           <details open>
-            <summary>Makers <span class="material-symbols-outlined" aria-hidden="true">expand_less</span></summary>
+            <summary>Makers 
+            	@components.Icon("expand_less")</summary>
             <div class="facet-search" x-data="{query:''}"><label class="sr-only" for="facet-brand">Search makers</label><input id="facet-brand" type="search" placeholder="Find makers" x-model="query"/><button type="button" x-show="query" x-cloak aria-label="Clear makers search" @click="query=''; $el.previousElementSibling.focus()">Clear</button><div class="facet-options">
             for _, brand := range p.Brands {
               <div x-show="$el.textContent.toLowerCase().includes(query.toLowerCase())">@FilterControl(p.Filters, p.FilterCounts, "checkbox", "brand", brand.Slug, brand.Name)</div>
@@ -613,7 +654,8 @@ templ ListingContent(p viewmodels.CustomerPage) {
           </div></div>
           </details>
           <details open>
-            <summary>Price <span class="material-symbols-outlined" aria-hidden="true">expand_less</span></summary>
+            <summary>Price 
+            	@components.Icon("expand_less")</summary>
             @FilterControl(p.Filters, p.FilterCounts, "radio", "price", "under-1000", "Under INR 1,000")
             @FilterControl(p.Filters, p.FilterCounts, "radio", "price", "under-1500", "Under INR 1,500")
             @FilterControl(p.Filters, p.FilterCounts, "radio", "price", "1000-2500", "INR 1,000 - 2,500")
@@ -621,7 +663,8 @@ templ ListingContent(p viewmodels.CustomerPage) {
             @FilterControl(p.Filters, p.FilterCounts, "radio", "price", "over-5000", "Above INR 5,000")
           </details>
           <details open>
-            <summary>Availability <span class="material-symbols-outlined" aria-hidden="true">expand_less</span></summary>
+            <summary>Availability 
+            	@components.Icon("expand_less")</summary>
             @FilterControl(p.Filters, p.FilterCounts, "checkbox", "availability", "in-stock", "In stock")
           </details>
           <button class="primary-button filter-done" type="button" data-filter-close>Show results</button>
@@ -636,7 +679,8 @@ templ ListingContent(p viewmodels.CustomerPage) {
                 <a class="filter-chip" href={ chip.URL } aria-label={ "Remove " + chip.Label }>{ chip.Label } <span aria-hidden="true">×</span></a>
               }
             </span>
-            <button class="mobile-filter-toggle" type="button" aria-label="Open product filters" aria-controls="listing-filter-sidebar" aria-expanded="false" data-filter-open><span class="material-symbols-outlined" aria-hidden="true">tune</span> Filters</button>
+            <button class="mobile-filter-toggle" type="button" aria-label="Open product filters" aria-controls="listing-filter-sidebar" aria-expanded="false" data-filter-open>@components.Icon("tune")
+            	 Filters</button>
             <label for="listing-sort"><span class="listing-sort-label">Sort by</span>
               <select id="listing-sort" name="sort">
                 @SortOption("relevance", "Relevance", normalizedSort(p.Sort))
@@ -651,17 +695,17 @@ templ ListingContent(p viewmodels.CustomerPage) {
           if p.TotalResults > 0 || len(p.Products) > 0 {
           <nav class="pagination" aria-label="Pagination">
             if p.Page > 1 {
-              <a href={ listingURL(p, p.Page-1) } aria-label="Previous page"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></a>
+              <a href={ listingURL(p, p.Page-1) } aria-label="Previous page">@components.Icon("chevron_left")</a>
             } else {
-              <span aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></span>
+              <span aria-hidden="true">@components.Icon("chevron_left")</span>
             }
             for page := 1; page <= p.Pages; page++ {
               <a href={ listingURL(p, page) } class={ paginationClass(page, p.Page) } aria-current={ paginationCurrent(page, p.Page) }>{ pageLabel(page) }</a>
             }
             if p.Page < p.Pages {
-              <a href={ listingURL(p, p.Page+1) } aria-label="Next page"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></a>
+              <a href={ listingURL(p, p.Page+1) } aria-label="Next page">@components.Icon("chevron_right")</a>
             } else {
-              <span aria-hidden="true"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></span>
+              <span aria-hidden="true">@components.Icon("chevron_right")</span>
             }
           </nav>
           }
@@ -684,7 +728,7 @@ templ ProductDetail(p viewmodels.CustomerPage) {
               if media.URL != p.Product.ImageURL {
                 <button type="button" data-gallery-select aria-label={ "Show product media " + fmt.Sprint(i+1) } aria-pressed="false">
                   if media.IsVideo {
-                    <span class="gallery-video-thumb"><img src={components.ProductImage(p.Product.ImageURL)} srcset={components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet)} sizes="64px" alt="" loading="lazy" width="64" height="64"/><video data-video-thumbnail data-content-type={media.ContentType} data-src={ media.URL+"#t=0.1" } muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video><span class="material-symbols-outlined" aria-hidden="true">play_circle</span></span>
+                    <span class="gallery-video-thumb"><img src={components.ProductImage(p.Product.ImageURL)} srcset={components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet)} sizes="64px" alt="" loading="lazy" width="64" height="64"/><video data-video-thumbnail data-content-type={media.ContentType} data-src={ media.URL+"#t=0.1" } muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>@components.Icon("play_circle")</span>
                   } else {
                     <img src={ components.ProductImage(media.URL) } srcset={components.ResponsiveImageSrcSet(media.URL,"")} sizes="64px" alt={ "Product image " + fmt.Sprint(i+1) } loading="lazy" width="180" height="180"/>
                   }
@@ -722,15 +766,16 @@ templ ProductDetail(p viewmodels.CustomerPage) {
               </div>
             }
             @components.DetailWishlistButton(p.Product)
-            <button class="icon-button gallery-zoom" type="button" data-gallery-zoom aria-label={ "Enlarge " + p.Product.Name + " image" }><span class="material-symbols-outlined" aria-hidden="true">zoom_in</span></button>
+            <button class="icon-button gallery-zoom" type="button" data-gallery-zoom aria-label={ "Enlarge " + p.Product.Name + " image" }>@components.Icon("zoom_in")</button>
           </div>
-          <div class="gallery-controls" data-gallery-controls hidden><button type="button" data-gallery-prev aria-label="Previous product image"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button><output data-gallery-count aria-label="Current product media">1</output><button type="button" data-gallery-next aria-label="Next product image"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button></div>
+          <div class="gallery-controls" data-gallery-controls hidden><button type="button" data-gallery-prev aria-label="Previous product image">@components.Icon("chevron_left")</button><output data-gallery-count aria-label="Current product media">1</output><button type="button" data-gallery-next aria-label="Next product image">@components.Icon("chevron_right")</button></div>
           <p class="sr-only" data-gallery-status role="status" aria-live="polite"></p>
           <small class="gallery-caption">Made in { p.Product.Location }</small>
         </div>
         <div class="detail-copy">
           <span class="badge" data-selected-variant-badge>{ p.Product.Badge }</span><h1>{ p.Product.Name }</h1>@ProductRating(p.Product)
-          <a class="seller-line" href={ sellerPath(p.Product) }><img src={ components.ProductImage(p.Product.ImageURL) } srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet) } sizes="64px" alt="" loading="lazy" width="64" height="64"/><span>By { p.Product.Seller }<small><span class="material-symbols-outlined" aria-hidden="true">location_on</span> { p.Product.Location }</small></span><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></a>
+          <a class="seller-line" href={ sellerPath(p.Product) }><img src={ components.ProductImage(p.Product.ImageURL) } srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet) } sizes="64px" alt="" loading="lazy" width="64" height="64"/><span>By { p.Product.Seller }<small>@components.Icon("location_on")
+          	 { p.Product.Location }</small></span>@components.Icon("chevron_right")</a>
           if len(p.Product.Variants) > 0 {
             @VariantDetailPrice(p.Product)
           } else {
@@ -790,14 +835,19 @@ templ ProductDetail(p viewmodels.CustomerPage) {
               <a class="text-link" href="#product-tab-description">Read the full description</a>
               <details class="handmade-preparation-note">
                 <summary>
-                  <span><span class="material-symbols-outlined" aria-hidden="true">info</span> Handmade preparation time</span>
+                  <span>@components.Icon("info")
+                  	 Handmade preparation time</span>
                 </summary>
-                <p>Handmade items need at least 2 working days to prepare before courier transit. Your estimated delivery includes this preparation time.</p>
+                <p data-pdp-preparation-summary>Ready to ship in <strong>{ productPreparationText(p.Product.PreparationDays) }</strong> (Mon–Fri) before courier transit. Your estimated delivery includes this making &amp; preparation time.</p>
               </details>
             </details>
           </section>
+          <p class="product-ready-to-ship" data-ready-to-ship>
+            @components.Icon("schedule")
+            <span>Ready to ship in: <strong>{ productPreparationText(p.Product.PreparationDays) }</strong> (making time)</span>
+          </p>
           if len(p.Product.Variants) > 0 {
-            <form class="product-delivery-check" data-product-delivery action={ "/api/v1/products/" + p.Product.Slug + "/delivery" } method="get" novalidate hidden>
+            <form class="product-delivery-check" data-product-delivery data-preparation-days={ fmt.Sprint(p.Product.PreparationDays) } action={ "/api/v1/products/" + p.Product.Slug + "/delivery" } method="get" novalidate hidden>
               <label for="product-delivery-pin">Check delivery</label>
               <div class="product-delivery-fields">
                 <input id="product-delivery-pin" name="postal_code" type="text" inputmode="numeric" autocomplete="postal-code" pattern="[1-9][0-9]{5}" maxlength="6" placeholder="6-digit PIN code" aria-describedby="product-delivery-result" required/>
@@ -807,24 +857,25 @@ templ ProductDetail(p viewmodels.CustomerPage) {
             </form>
             <noscript><p><a href="/shipping">Read shipping information</a></p></noscript>
           }
-          <div class="quantity-row"><label id="detail-quantity-label">Quantity <span class="quantity-control" role="group" aria-labelledby="detail-quantity-label" data-detail-quantity-controls data-stock-limit={ fmt.Sprint(productQuantityLimit(p.Product)) }><button type="button" aria-label={ "Decrease " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) <= 1) } data-detail-quantity-decrease>-</button><output aria-live="polite">{ productInitialQuantity(p) }</output><button type="button" aria-label={ "Increase " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) >= productQuantityLimit(p.Product)) } data-detail-quantity-increase>+</button></span></label><span class="stock"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><span data-selected-variant-stock>{ productStockMessage(p.Product) }</span></span></div>
+          <div class="quantity-row"><label id="detail-quantity-label">Quantity <span class="quantity-control" role="group" aria-labelledby="detail-quantity-label" data-detail-quantity-controls data-stock-limit={ fmt.Sprint(productQuantityLimit(p.Product)) }><button type="button" aria-label={ "Decrease " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) <= 1) } data-detail-quantity-decrease>-</button><output aria-live="polite">{ productInitialQuantity(p) }</output><button type="button" aria-label={ "Increase " + p.Product.Name + " quantity" } aria-disabled={ fmt.Sprint(productInitialQuantity(p) >= productQuantityLimit(p.Product)) } data-detail-quantity-increase>+</button></span></label><span class="stock">@components.Icon("check_circle")<span data-selected-variant-stock>{ productStockMessage(p.Product) }</span></span></div>
           <p class="sr-only" data-detail-quantity-status role="status"></p>
           <input id="detail-quantity" type="hidden" name="quantity" value={fmt.Sprint(productInitialQuantity(p))}/>
-          <div class="detail-actions"><button type="button" class="outline-button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span> Add to cart</button><button type="button" class="primary-button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }><span class="material-symbols-outlined" aria-hidden="true">bolt</span> Buy now</button></div>
+          <div class="detail-actions"><button type="button" class="outline-button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }>@components.Icon("shopping_bag")
+          	 Add to cart</button><button type="button" class="primary-button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }>@components.Icon("bolt")
+          	 Buy now</button></div>
           <details class="purchase-policy-summary"><summary>Shipping and returns</summary><p>{p.ShippingInformation}</p>
-           if p.Product.PreparationDays > 0 {
-            <p>Handcrafted dispatch time: ready to ship in { fmt.Sprint(p.Product.PreparationDays) } working days.</p>
-           }
+           <p>Handcrafted dispatch time: ready to ship in { productPreparationText(p.Product.PreparationDays) }.</p>
            if p.Product.Returnable {
             <p>Eligible for change-of-mind returns within { fmt.Sprint(productReturnDays(p.Product)) } days of delivery. Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video.</p>
            } else {
-            <p>Non-returnable item (handmade &amp; curated craft). Report damage, defects, or incorrect items within 48 hours of delivery with unboxing photos or video for an eligible replacement or refund.</p>
+            <p>Non-returnable item (handmade &amp; curated craft). Report damage, defects, or incorrect items within 48 hours of delivery with valid unboxing video proof to support@weevcrafts.com for a refund review.</p>
            }
            <p><a href="/shipping">Read shipping information</a> · <a href="/returns-replacements-authenticity">Read returns &amp; refunds policy</a></p>
           </details>
-          <div class="benefits"><span><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span><b>Delivery</b><small>{ p.Product.DeliveryLabel }</small></span><span><span class="material-symbols-outlined" aria-hidden="true">public</span><b>Shipping region</b><small>India only</small></span></div>
+          <div class="benefits"><span>@components.Icon("local_shipping")<b>Delivery</b><small>Ready to ship in { productPreparationText(p.Product.PreparationDays) } · { p.Product.DeliveryLabel }</small></span><span>@components.Icon("public")<b>Shipping region</b><small>India only</small></span></div>
           <nav class="product-policy-links" aria-label="Product policies"><a href="/shipping">Shipping information</a><a href="/returns-replacements-authenticity">Returns &amp; replacements</a><a href="/size-guide">Size guide</a></nav>
-          <button class="text-button product-share" type="button" data-product-share data-share-title={ p.Product.Name }><span class="material-symbols-outlined" aria-hidden="true">share</span>Share this piece</button>
+          <button class="text-button product-share" type="button" data-product-share data-share-title={ p.Product.Name }>@components.Icon("share")
+          	 Share this piece</button>
           <p class="sr-only" data-share-status role="status"></p>
         </div>
       </div>
@@ -865,7 +916,7 @@ templ ProductDetail(p viewmodels.CustomerPage) {
                 </p></article>
               }
             </div>
-            <div x-show="lightbox !== ''" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" @click.self="lightbox = ''" @keydown.escape.window="lightbox = ''"><div class="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-2xl bg-white p-2 shadow-2xl"><button type="button" class="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black" @click="lightbox = ''" aria-label="Close modal"><span class="material-symbols-outlined text-xl">close</span></button><img :src="lightbox" alt="Customer review photo enlarged" class="max-h-[85vh] max-w-[85vw] rounded-xl object-contain"/></div></div>
+            <div x-show="lightbox !== ''" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" @click.self="lightbox = ''" @keydown.escape.window="lightbox = ''"><div class="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-2xl bg-white p-2 shadow-2xl"><button type="button" class="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black" @click="lightbox = ''" aria-label="Close modal">@components.IconClass("text-xl", "close")</button><img :src="lightbox" alt="Customer review photo enlarged" class="max-h-[85vh] max-w-[85vw] rounded-xl object-contain"/></div></div>
           } else {
             <p>No published reviews yet. Reviews from delivered purchases appear here after moderation.</p>
           }
@@ -877,7 +928,8 @@ templ ProductDetail(p viewmodels.CustomerPage) {
       <section class="container section product-recommendations">@SectionHeading("YOU MAY ALSO LIKE", "More to explore", "Keep exploring the beautiful things our makers make.")<div class="product-grid product-grid--four" data-backend-products="listing">@ProductCards(availableProducts(p.Products, p.Product.Slug, 4), true)</div></section>
     }
     <div class="mobile-buy-bar"><div class="mobile-buy-price"><span data-mobile-price>{ p.Product.Price }</span><small>Selected option</small></div><button class="outline-button" type="button" hx-post={ "/ui/cart/" + p.Product.Slug } hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock }>Add to cart</button><button class="primary-button" type="button" data-buy-now hx-post={ "/ui/cart/" + p.Product.Slug } hx-vals='{"intent":"buy"}' hx-include="#detail-quantity,#detail-variant" hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this" disabled?={ !p.Product.InStock || productCheckoutBlocked(p.Product) }>Buy now</button></div>
-    <section class="container seller-callout"><img src={ components.ProductImage(p.Product.ImageURL) } srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet) } sizes="(max-width:720px) calc(100vw - 32px), 520px" loading="lazy" alt={ "A piece from " + p.Product.Seller } width="520" height="360"/><div><p class="eyebrow">SELLER</p><h2>{ p.Product.Seller }</h2><p>This product is listed by { p.Product.Seller }.</p><a class="text-link" href={ sellerPath(p.Product) }>Visit the seller&apos;s storefront <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div></section>
+    <section class="container seller-callout"><img src={ components.ProductImage(p.Product.ImageURL) } srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet) } sizes="(max-width:720px) calc(100vw - 32px), 520px" loading="lazy" alt={ "A piece from " + p.Product.Seller } width="520" height="360"/><div><p class="eyebrow">SELLER</p><h2>{ p.Product.Seller }</h2><p>This product is listed by { p.Product.Seller }.</p><a class="text-link" href={ sellerPath(p.Product) }>Visit the seller&apos;s storefront 
+    	@components.Icon("arrow_forward")</a></div></section>
   }
 }
 
@@ -890,7 +942,8 @@ templ SellerStore(p viewmodels.CustomerPage, seller viewmodels.Seller) {
       }
       <div><h2>{ seller.Name }
         if seller.Status == "active" {
-          <span class="verified"><span class="material-symbols-outlined" aria-hidden="true">verified</span>Active seller</span>
+          <span class="verified">@components.Icon("verified")
+          	 Active seller</span>
         }
       </h2>
       if seller.Description != "" {
@@ -918,7 +971,7 @@ if seller.Rating != "" {
         } else if !p.Authenticated {
           <a class="primary-button" href={ "/login?next=" + url.QueryEscape("/makers/" + seller.Slug) }>Sign in to follow</a>
         }
-        <button class="outline-button" type="button" x-data="{shared:false}" @click="navigator.clipboard?.writeText(window.location.href); shared=true"><span class="material-symbols-outlined" aria-hidden="true">share</span><span x-text="shared ? 'Link copied' : 'Share store'">Share store</span></button>
+        <button class="outline-button" type="button" x-data="{shared:false}" @click="navigator.clipboard?.writeText(window.location.href); shared=true">@components.Icon("share")<span x-text="shared ? 'Link copied' : 'Share store'">Share store</span></button>
       </div>
     </section>
     <section class="container seller-stats"><span><b>{ seller.Products }</b><small>Approved products</small></span>
@@ -971,7 +1024,7 @@ templ SavedProduct(product viewmodels.Product) {
 templ WishlistGrid(p viewmodels.CustomerPage) {
   <div id="wishlist-grid" class="saved-grid">
     if len(p.SavedProducts) == 0 {
-      <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">favorite_border</span><h2>Your wishlist is empty</h2><p>Save pieces you love and they will appear here.</p><a class="primary-button" href="/products">Discover handmade finds</a></div>
+      <div class="empty-state">@components.Icon("favorite_border")<h2>Your wishlist is empty</h2><p>Save pieces you love and they will appear here.</p><a class="primary-button" href="/products">Discover handmade finds</a></div>
     } else {
       @SavedProducts(productSlice(p.SavedProducts, 0, 6))
     }
@@ -988,7 +1041,8 @@ templ WishlistGridMutation(p viewmodels.CustomerPage) {
 templ Wishlist(p viewmodels.CustomerPage) {
   @Document(p) {
     <section class="container page-intro wishlist-intro">
-        @Breadcrumb("Home", "My Wishlist")<p class="eyebrow">SAVED WITH LOVE</p><h1>{ storefrontNativeHeading(p,"My wishlist") }</h1><p>Handpicked with love, for a more beautiful tomorrow.</p><p>Your saved treasures from India's finest artisans. Keep them close, move to cart when you are ready.</p></section><section class="container section"><div class="section-head"><div><h2 data-backend-wishlist-count>{ checkoutItemsLabel(p.WishlistCount) } in your wishlist</h2><p>These are the pieces you chose to keep an eye on.</p></div><a class="outline-button" href="/products">Continue shopping <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>@WishlistGrid(p)</section>
+        @Breadcrumb("Home", "My Wishlist")<p class="eyebrow">SAVED WITH LOVE</p><h1>{ storefrontNativeHeading(p,"My wishlist") }</h1><p>Handpicked with love, for a more beautiful tomorrow.</p><p>Your saved treasures from India's finest artisans. Keep them close, move to cart when you are ready.</p></section><section class="container section"><div class="section-head"><div><h2 data-backend-wishlist-count>{ checkoutItemsLabel(p.WishlistCount) } in your wishlist</h2><p>These are the pieces you chose to keep an eye on.</p></div><a class="outline-button" href="/products">Continue shopping 
+        	@components.Icon("arrow_forward")</a></div>@WishlistGrid(p)</section>
       if len(p.Products) > 6 {
       <section class="container section wishlist-recommendations">
         @SectionHeading("KEEP DISCOVERING", "You may also love", "More beautiful finds from independent makers.")<div class="product-grid product-grid--six" data-backend-products="listing">
@@ -1001,17 +1055,28 @@ templ AccountSidebar(active string) {
   <aside class="account-sidebar">
     <div class="profile-mini"><div class="avatar">AS</div><b>Ananya Sharma</b><small>ananya.sharma@gmail.com</small></div>
     if active == "account" {
-      <a class="active" aria-current="page" href="/account"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span> My account</a>
+      <a class="active" aria-current="page" href="/account">@components.Icon("dashboard")
+      	 My account</a>
     } else {
-      <a href="/account"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span> My account</a>
+      <a href="/account">@components.Icon("dashboard")
+      	 My account</a>
     }
-    <a href="/account/profile"><span class="material-symbols-outlined" aria-hidden="true">person</span> Profile</a><a href="/account/addresses"><span class="material-symbols-outlined" aria-hidden="true">location_on</span> Addresses</a>
+    <a href="/account/profile">@components.Icon("person")
+    	 Profile</a><a href="/account/addresses">@components.Icon("location_on")
+    	 Addresses</a>
     if active == "orders" {
-      <a class="active" aria-current="page" href="/orders"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Orders</a>
+      <a class="active" aria-current="page" href="/orders">@components.Icon("inventory_2")
+      	 Orders</a>
     } else {
-      <a href="/orders"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Orders</a>
+      <a href="/orders">@components.Icon("inventory_2")
+      	 Orders</a>
     }
-    <a href="/wishlist"><span class="material-symbols-outlined" aria-hidden="true">favorite</span> Wishlist</a><a href="/account/notifications"><span class="material-symbols-outlined" aria-hidden="true">notifications</span> Notifications</a><a href="/account/privacy"><span class="material-symbols-outlined" aria-hidden="true">lock</span> Privacy</a><a href="/account/security"><span class="material-symbols-outlined" aria-hidden="true">shield</span> Security</a><a href="/contact"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span> Support</a>
+    <a href="/wishlist">@components.Icon("favorite")
+    	 Wishlist</a><a href="/account/notifications">@components.Icon("notifications")
+    	 Notifications</a><a href="/account/privacy">@components.Icon("lock")
+    	 Privacy</a><a href="/account/security">@components.Icon("shield")
+    	 Security</a><a href="/contact">@components.Icon("support_agent")
+    	 Support</a>
   </aside>
 }
 
@@ -1022,7 +1087,8 @@ templ Orders(p viewmodels.CustomerPage) {
         @Breadcrumb("Home", "My Account", "My Orders")<p class="eyebrow">YOUR Weevcrafts JOURNEY</p><h1>{ storefrontNativeHeading(p,"My orders") }</h1><p>Track, manage and view your orders from Weevcrafts.</p><nav class="tabs" role="tablist" aria-label="Order status"><a role="tab" class={ orderTabClass(p.Filters, "") } aria-current={ orderTabCurrent(p.Filters, "") } aria-selected={ tabSelected(orderTabClass(p.Filters, "") == "active") } href="/orders">All orders ({ orderCount(p.Orders, "") })</a><a role="tab" class={ orderTabClass(p.Filters, "active") } aria-current={ orderTabCurrent(p.Filters, "active") } aria-selected={ tabSelected(orderTabClass(p.Filters, "active") == "active") } href="/orders?status=active">Active ({ orderCount(p.Orders, "active") })</a><a role="tab" class={ orderTabClass(p.Filters, "delivered") } aria-current={ orderTabCurrent(p.Filters, "delivered") } aria-selected={ tabSelected(orderTabClass(p.Filters, "delivered") == "active") } href="/orders?status=delivered">Delivered ({ orderCount(p.Orders, "delivered") })</a><a role="tab" class={ orderTabClass(p.Filters, "cancelled") } aria-current={ orderTabCurrent(p.Filters, "cancelled") } aria-selected={ tabSelected(orderTabClass(p.Filters, "cancelled") == "active") } href="/orders?status=cancelled">Cancelled ({ orderCount(p.Orders, "cancelled") })</a></nav></section><section class="container account-layout">
         @AccountSidebar("orders")<div class="account-content orders-list" data-backend-orders>
           if len(orderSubset(p.Orders, p.Filters.Get("status"))) == 0 {
-            <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">receipt_long</span><h2>No orders in this view</h2><p>Try another order status or explore handmade pieces from independent Indian makers.</p><a class="primary-button" href="/products">Browse products <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
+            <div class="empty-state">@components.Icon("receipt_long")<h2>No orders in this view</h2><p>Try another order status or explore handmade pieces from independent Indian makers.</p><a class="primary-button" href="/products">Browse products 
+            	@components.Icon("arrow_forward")</a></div>
           } else {
         @PrimaryOrder(firstOrder(orderSubset(p.Orders, p.Filters.Get("status"))), p.CSRFToken)
             <h2 class="order-history-title">Past orders</h2>
@@ -1037,7 +1103,8 @@ templ PrimaryOrder(order viewmodels.Order, csrfToken string) {
   if order.Confirmed() {
     <div class="order-progress"><span class="done"><i>1</i><b>Order confirmed</b><small>Payment captured</small></span><span class="current"><i>2</i><b>{ components.StatusLabel(order.Status) }</b><small>Current order status</small></span></div>
   }
-  <div class="seller-order"><div class="seller-order-head"><b><span class="material-symbols-outlined" aria-hidden="true">storefront</span> { orderSeller(order) }</b><span>{ orderDeliveryCopy(order) }</span></div>
+  <div class="seller-order"><div class="seller-order-head"><b>@components.Icon("storefront")
+  	 { orderSeller(order) }</b><span>{ orderDeliveryCopy(order) }</span></div>
   @OrderRows(order.Items)
   if order.Financial!=nil && (order.Financial.ProviderRefundedCents>0 || order.Financial.PendingRefundCents>0) {
    <p>Provider-confirmed refund: {checkoutMoney(storefrontReadMoney(order.Financial.ProviderRefundedCents))}. Refunds awaiting resolution: {checkoutMoney(storefrontReadMoney(order.Financial.PendingRefundCents))}.</p>
@@ -1047,7 +1114,8 @@ templ PrimaryOrder(order viewmodels.Order, csrfToken string) {
     <p>{progress.Name}: {fmt.Sprint(progress.Cancelled)} cancelled; {fmt.Sprint(progress.Refunded)} refunded.</p>
    }
   }
-  </div><footer><a class="primary-button" href={ orderDetailsURL(order) }>View order <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+  </div><footer><a class="primary-button" href={ orderDetailsURL(order) }>View order 
+  	@components.Icon("arrow_forward")</a>
     if order.CanCancel {
       <form method="post" action={ orderPath(order.Number) + "/cancel" } data-confirm="Cancel this unpaid order? Its reserved items will be released."><input type="hidden" name="csrf_token" value={ csrfToken }/><button class="outline-button" type="submit">Cancel order</button></form>
     }
@@ -1060,7 +1128,9 @@ templ Tracking(p viewmodels.CustomerPage) {
     if p.Notice != "" {
       <p class="container" data-tracking-reference>{ p.Notice }</p>
     }
-    <section class="container tracking-layout"><div class="tracking-main"><form class="tracking-search" action="/tracking" method="get"><label for="tracking-order">Order number</label><div><input id="tracking-order" name="order" value="#WC2504267819"/><button class="primary-button" type="submit">Track order <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button></div></form><article class="tracking-card-main"><header><div><span class="badge">In transit</span><h2>Order #WC2504267819</h2><p>Chanderi Silk Cotton Saree · Weaver's Touch</p></div><strong>Expected 30 Apr – 02 May</strong></header><div class="tracking-progress" aria-label="Shipment progress"><span class="done"><i class="material-symbols-outlined" aria-hidden="true">check</i><b>Order placed</b><small>26 Apr</small></span><span class="done"><i class="material-symbols-outlined" aria-hidden="true">check</i><b>Packed by maker</b><small>27 Apr</small></span><span class="current"><i class="material-symbols-outlined" aria-hidden="true">local_shipping</i><b>In transit</b><small>28 Apr</small></span><span><i class="material-symbols-outlined" aria-hidden="true">home</i><b>Delivered</b><small>Expected soon</small></span></div><div class="tracking-events"><div><time>28 Apr<br/>10:30 AM</time><span><b>Shipment in transit</b><small>Package reached Bengaluru sorting centre · Delhivery</small></span></div><div><time>27 Apr<br/>04:15 PM</time><span><b>Picked up from Weaver's Touch</b><small>Tracking ID: 149730248756</small></span></div><div><time>26 Apr<br/>05:20 PM</time><span><b>Order packed</b><small>Your maker has prepared the parcel with care.</small></span></div></div></article></div><aside class="summary tracking-aside"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><h2>Need help?</h2><p>Our support team can help with courier updates, delivery windows and returns.</p><a class="outline-button full" href="/contact">Contact support</a><a class="text-link" href="/orders/WC2504267819">View order details <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></aside></section>
+    <section class="container tracking-layout"><div class="tracking-main"><form class="tracking-search" action="/tracking" method="get"><label for="tracking-order">Order number</label><div><input id="tracking-order" name="order" value="#WC2504267819"/><button class="primary-button" type="submit">Track order 
+    	@components.Icon("arrow_forward")</button></div></form><article class="tracking-card-main"><header><div><span class="badge">In transit</span><h2>Order #WC2504267819</h2><p>Chanderi Silk Cotton Saree · Weaver's Touch</p></div><strong>Expected 30 Apr – 02 May</strong></header><div class="tracking-progress" aria-label="Shipment progress"><span class="done"><i class="material-symbols-outlined" aria-hidden="true">@components.IconSVG("check")</i><b>Order placed</b><small>26 Apr</small></span><span class="done"><i class="material-symbols-outlined" aria-hidden="true">@components.IconSVG("check")</i><b>Packed by maker</b><small>27 Apr</small></span><span class="current"><i class="material-symbols-outlined" aria-hidden="true">@components.IconSVG("local_shipping")</i><b>In transit</b><small>28 Apr</small></span><span><i class="material-symbols-outlined" aria-hidden="true">@components.IconSVG("home")</i><b>Delivered</b><small>Expected soon</small></span></div><div class="tracking-events"><div><time>28 Apr<br/>10:30 AM</time><span><b>Shipment in transit</b><small>Package reached Bengaluru sorting centre · Delhivery</small></span></div><div><time>27 Apr<br/>04:15 PM</time><span><b>Picked up from Weaver's Touch</b><small>Tracking ID: 149730248756</small></span></div><div><time>26 Apr<br/>05:20 PM</time><span><b>Order packed</b><small>Your maker has prepared the parcel with care.</small></span></div></div></article></div><aside class="summary tracking-aside">@components.Icon("support_agent")<h2>Need help?</h2><p>Our support team can help with courier updates, delivery windows and returns.</p><a class="outline-button full" href="/contact">Contact support</a><a class="text-link" href="/orders/WC2504267819">View order details 
+    	@components.Icon("arrow_forward")</a></aside></section>
   }
 }
 
@@ -1070,7 +1140,7 @@ templ Payments(p viewmodels.CustomerPage) {
     <section class="container payment-workspace">
       <div class="payment-main">
         <article class="payment-method-card">
-          <header><div><span class="material-symbols-outlined" aria-hidden="true">credit_card</span><h2>Payment checkout</h2></div></header>
+          <header><div>@components.Icon("credit_card")<h2>Payment checkout</h2></div></header>
           <p>Payment details are entered during checkout and are not saved to your Weevcrafts account.</p>
           if p.PaymentMode == "local" {
             <p><mark>Mock payments active</mark> Checkout uses the local payment simulator.</p>
@@ -1079,9 +1149,10 @@ templ Payments(p viewmodels.CustomerPage) {
           }
           <a class="outline-button" href="/cart">Continue to checkout</a>
         </article>
-        <article class="payment-method-card"><header><div><span class="material-symbols-outlined" aria-hidden="true">receipt_long</span><h2>Recent payment activity</h2></div></header><div class="payment-activity">@PaymentActivityRows(p.PaymentActivity)</div></article>
+        <article class="payment-method-card"><header><div>@components.Icon("receipt_long")<h2>Recent payment activity</h2></div></header><div class="payment-activity">@PaymentActivityRows(p.PaymentActivity)</div></article>
       </div>
-      <aside class="summary payment-aside"><span class="material-symbols-outlined" aria-hidden="true">verified_user</span><h2>Payment support</h2><p>A pending or failed payment does not create a duplicate order. Keep the reference number ready when contacting support.</p><a class="primary-button full" href="/contact">Get help with a payment</a><a class="text-link" href="/orders">View related orders <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></aside>
+      <aside class="summary payment-aside">@components.Icon("verified_user")<h2>Payment support</h2><p>A pending or failed payment does not create a duplicate order. Keep the reference number ready when contacting support.</p><a class="primary-button full" href="/contact">Get help with a payment</a><a class="text-link" href="/orders">View related orders 
+      	@components.Icon("arrow_forward")</a></aside>
     </section>
   }
 }
@@ -1101,7 +1172,7 @@ if payment.Net!="" {
 templ PaymentStatus(p viewmodels.CustomerPage, state string) {
   @Document(p) {
     <section class="container page-intro compact-intro">@Breadcrumb("Home", "Payments", paymentStateLabel(state))<p class="eyebrow">PAYMENT RECONCILIATION</p><h1>{ paymentStateTitle(state) }</h1><p>{ paymentStateDescription(state) }</p></section>
-    <section class="container payment-state-layout"><article class={ "payment-state-card state-" + state }><span class="payment-state-icon material-symbols-outlined" aria-hidden="true">{ paymentStateIcon(state) }</span><h2>
+    <section class="container payment-state-layout"><article class={ "payment-state-card state-" + state }>@components.IconClass("payment-state-icon", paymentStateIcon(state))<h2>
       if p.Notice != "" {
         { p.Notice }
       } else {
@@ -1113,7 +1184,7 @@ templ PaymentStatus(p viewmodels.CustomerPage, state string) {
      } else {
       <dl><div><dt>Next step</dt><dd>{ paymentStateNextStep(state) }</dd></div><div><dt>Where to check</dt><dd>Open My Orders or Payments to view live order &amp; Razorpay reconciliation status.</dd></div></dl>
      }
-     <div class="payment-state-actions"><a class="primary-button" href="/orders">View my orders</a><a class="outline-button" href="/payments">Back to payments</a></div></article><aside class="summary"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><h2>Need help?</h2><p>Keep the payment reference ready. Our support team can check reconciliation without creating a duplicate order.</p><a class="outline-button full" href="/contact?notice=Payment+reconciliation+support+opened">Contact payment support</a></aside></section>
+     <div class="payment-state-actions"><a class="primary-button" href="/orders">View my orders</a><a class="outline-button" href="/payments">Back to payments</a></div></article><aside class="summary">@components.Icon("support_agent")<h2>Need help?</h2><p>Keep the payment reference ready. Our support team can check reconciliation without creating a duplicate order.</p><a class="outline-button full" href="/contact?notice=Payment+reconciliation+support+opened">Contact payment support</a></aside></section>
   }
 }
 
@@ -1137,7 +1208,8 @@ templ ReturnsFiltered(p viewmodels.CustomerPage, tab string) {
           <a class={ returnTabClass(p.Filters, "closed") } aria-current={ returnTabCurrent(p.Filters, "closed") } href="/returns?tab=closed">Closed ({ returnCount(p.Returns, "closed") })</a>
         </nav>
         if len(returnSubset(p.Returns, tab)) == 0 {
-          <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">assignment_return</span><h2>No return requests here</h2><p>Return requests and their latest status will appear here. To request a return, open an eligible order.</p><a class="primary-button" href="/orders">View your orders <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
+          <div class="empty-state">@components.Icon("assignment_return")<h2>No return requests here</h2><p>Return requests and their latest status will appear here. To request a return, open an eligible order.</p><a class="primary-button" href="/orders">View your orders 
+          	@components.Icon("arrow_forward")</a></div>
         } else {
           for _, item := range returnSubset(p.Returns, tab) {
             @ReturnCompact(item)
@@ -1145,8 +1217,10 @@ templ ReturnsFiltered(p viewmodels.CustomerPage, tab string) {
         }
       </div>
       <aside class="returns-aside">
-        <div><span class="material-symbols-outlined" aria-hidden="true">autorenew</span><h2>Request a return</h2><p>Open an eligible order and describe the issue. Our operations team will review your request.</p><a href="/orders">View orders <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
-        <div id="support"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><h2>Need help?</h2><p>Contact our support team if you need help with an order or return.</p><a href="/contact">Contact support <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
+        <div>@components.Icon("autorenew")<h2>Request a return</h2><p>Open an eligible order and describe the issue. Our operations team will review your request.</p><a href="/orders">View orders 
+        	@components.Icon("arrow_forward")</a></div>
+        <div id="support">@components.Icon("support_agent")<h2>Need help?</h2><p>Contact our support team if you need help with an order or return.</p><a href="/contact">Contact support 
+        	@components.Icon("arrow_forward")</a></div>
       </aside>
     </section>
   }
@@ -1160,14 +1234,24 @@ templ ReturnCompact(item viewmodels.Return) {
     if item.CanPrintLabel {
       <a class="text-link" href={ "/returns/" + item.ID + "/label" }>Print return authorization</a>
     }
-    <a class="text-link" href={ "/orders/" + item.OrderNumber }>View order details <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+    <a class="text-link" href={ "/orders/" + item.OrderNumber }>View order details 
+    	@components.Icon("arrow_forward")</a>
   </article>
 }
 templ Account(p viewmodels.CustomerPage) {
   @Document(p) {
     @components.TaskGuidance("ACCOUNT SETUP", "Keep your account ready for the next order", "Review your profile and saved address first. Your checkout will be faster and delivery details stay clear.", "/account/profile", "Review profile")
     <section class="account-welcome"><div class="container"><p class="eyebrow">YOUR Weevcrafts HOME</p><h1>Welcome back,<br/><em>Ananya!</em></h1><p>Glad to have you here. Together, we support artisans and keep traditions alive.</p></div><img src="/assets/images/customer/maker-mithila.webp" alt="Artisan at work" width="1254" height="1254"/></section><section class="container account-layout">
-        @AccountSidebar("account")<div class="account-content"><div class="account-stats"><span><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><b>12</b><small>Orders placed</small></span><span><span class="material-symbols-outlined" aria-hidden="true">favorite</span><b>8</b><small>Items in wishlist</small></span><span><span class="material-symbols-outlined" aria-hidden="true">reviews</span><b>4</b><small>Reviews written</small></span><span><span class="material-symbols-outlined" aria-hidden="true">volunteer_activism</span><b>Proud supporter</b><small>Indian artisans</small></span></div><div class="account-cards"><section id="profile"><h2>Profile information</h2><a href="/account/profile">Edit <span class="material-symbols-outlined" aria-hidden="true">edit</span></a><p><b>Ananya Sharma</b><br/>ananya.sharma@gmail.com<br/>+91 98765 43210<br/><small>Member since 12 Mar 2023</small></p></section><section id="addresses"><h2>Saved addresses</h2><a href="/account/addresses">Manage <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><p><b>Home <mark>Default</mark></b><br/>A-203, Green View Apartments<br/>Koramangala, Bengaluru<br/>Karnataka 560034</p></section><section><h2>Recent orders</h2><a href="/orders">View all <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><div class="mini-item"><img width="1254" height="1254" src={ productAt(p.Products, 2).ImageURL } alt={ productAt(p.Products, 2).Name }/><span>{ productAt(p.Products, 2).Name }<small>Order #WC789456</small><b>{ productAt(p.Products, 2).Price }</b></span></div></section><section><h2>Returns &amp; refunds</h2><a href="/returns">View all <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><div class="mini-item"><img width="1254" height="1254" src={ productAt(p.Products, 4).ImageURL } alt={ productAt(p.Products, 4).Name }/><span>{ productAt(p.Products, 4).Name }<small>Return requested</small><b>View status</b></span></div></section><section id="payments"><h2>Payment methods</h2><a href="/payments">Manage <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><p>Card ending in 4586 <mark>Default</mark><br/><small>Expires 08/2027</small></p></section><section id="preferences"><h2>Notification preferences</h2><a href="/account/notifications">Manage <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><p>Order updates <b class="green">On</b><br/>Offers &amp; promotions <b class="green">On</b><br/>New arrivals <b class="green">On</b></p></section><section id="privacy"><h2>Privacy preferences</h2><a href="/account/privacy">Manage <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><p>Personal data<br/>Communications<br/>Data &amp; privacy</p></section><section id="security"><h2>Security &amp; sessions</h2><a href="/account/security">Manage <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><p>Password<br/>Two-factor authentication<br/>Active sessions</p></section><section class="account-wide"><h2>Reviews &amp; maker love</h2><p>You have helped independent makers grow. Leave a note on your recent purchases and make their day.</p><a class="text-link" href="/account/reviews">Review your saved pieces <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section><section class="account-wide account-help"><span class="material-symbols-outlined" aria-hidden="true">support_agent</span><div><h2>Need a hand?</h2><p>Our customer care team is here for order, return and product questions.</p></div><a class="outline-button" href="/contact">Contact support</a></section></div></div></section>
+        @AccountSidebar("account")<div class="account-content"><div class="account-stats"><span>@components.Icon("inventory_2")<b>12</b><small>Orders placed</small></span><span>@components.Icon("favorite")<b>8</b><small>Items in wishlist</small></span><span>@components.Icon("reviews")<b>4</b><small>Reviews written</small></span><span>@components.Icon("volunteer_activism")<b>Proud supporter</b><small>Indian artisans</small></span></div><div class="account-cards"><section id="profile"><h2>Profile information</h2><a href="/account/profile">Edit 
+        	@components.Icon("edit")</a><p><b>Ananya Sharma</b><br/>ananya.sharma@gmail.com<br/>+91 98765 43210<br/><small>Member since 12 Mar 2023</small></p></section><section id="addresses"><h2>Saved addresses</h2><a href="/account/addresses">Manage 
+        	@components.Icon("arrow_forward")</a><p><b>Home <mark>Default</mark></b><br/>A-203, Green View Apartments<br/>Koramangala, Bengaluru<br/>Karnataka 560034</p></section><section><h2>Recent orders</h2><a href="/orders">View all 
+        	@components.Icon("arrow_forward")</a><div class="mini-item"><img width="1254" height="1254" src={ productAt(p.Products, 2).ImageURL } alt={ productAt(p.Products, 2).Name }/><span>{ productAt(p.Products, 2).Name }<small>Order #WC789456</small><b>{ productAt(p.Products, 2).Price }</b></span></div></section><section><h2>Returns &amp; refunds</h2><a href="/returns">View all 
+        	@components.Icon("arrow_forward")</a><div class="mini-item"><img width="1254" height="1254" src={ productAt(p.Products, 4).ImageURL } alt={ productAt(p.Products, 4).Name }/><span>{ productAt(p.Products, 4).Name }<small>Return requested</small><b>View status</b></span></div></section><section id="payments"><h2>Payment methods</h2><a href="/payments">Manage 
+        	@components.Icon("arrow_forward")</a><p>Card ending in 4586 <mark>Default</mark><br/><small>Expires 08/2027</small></p></section><section id="preferences"><h2>Notification preferences</h2><a href="/account/notifications">Manage 
+        	@components.Icon("arrow_forward")</a><p>Order updates <b class="green">On</b><br/>Offers &amp; promotions <b class="green">On</b><br/>New arrivals <b class="green">On</b></p></section><section id="privacy"><h2>Privacy preferences</h2><a href="/account/privacy">Manage 
+        	@components.Icon("arrow_forward")</a><p>Personal data<br/>Communications<br/>Data &amp; privacy</p></section><section id="security"><h2>Security &amp; sessions</h2><a href="/account/security">Manage 
+        	@components.Icon("arrow_forward")</a><p>Password<br/>Two-factor authentication<br/>Active sessions</p></section><section class="account-wide"><h2>Reviews &amp; maker love</h2><p>You have helped independent makers grow. Leave a note on your recent purchases and make their day.</p><a class="text-link" href="/account/reviews">Review your saved pieces 
+        	@components.Icon("arrow_forward")</a></section><section class="account-wide account-help">@components.Icon("support_agent")<div><h2>Need a hand?</h2><p>Our customer care team is here for order, return and product questions.</p></div><a class="outline-button" href="/contact">Contact support</a></section></div></div></section>
   }
 }
 
@@ -1197,7 +1281,8 @@ templ OrderDetail(p viewmodels.CustomerPage) {
          }
         } else {
          if p.SelectedOrder.ReturnStatus != "" {
-           <section class="order-return-card"><h2>Return request</h2><p>Status: <mark>{ returnStatusLabel(p.SelectedOrder.ReturnStatus) }</mark></p><a class="text-link" href="/returns">View return history <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section>
+           <section class="order-return-card"><h2>Return request</h2><p>Status: <mark>{ returnStatusLabel(p.SelectedOrder.ReturnStatus) }</mark></p><a class="text-link" href="/returns">View return history 
+           	@components.Icon("arrow_forward")</a></section>
          } else if p.SelectedOrder.CanRequestReturn {
            <form class="order-return-form" method="post" action={ "/orders/" + p.SelectedOrder.Number + "/return" }>
              <input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
@@ -1251,7 +1336,8 @@ templ OrderReceipt(p viewmodels.CustomerPage) {
 
 templ Empty(p viewmodels.CustomerPage) {
   @Document(p) {
-    <section class="container empty-page"><span class="material-symbols-outlined" aria-hidden="true">favorite</span><h1>{ p.Title }</h1><p>{ p.Notice }</p><a class="primary-button" href="/products">Browse products <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section>
+    <section class="container empty-page">@components.Icon("favorite")<h1>{ p.Title }</h1><p>{ p.Notice }</p><a class="primary-button" href="/products">Browse products 
+    	@components.Icon("arrow_forward")</a></section>
   }
 }
 
@@ -1302,7 +1388,9 @@ templ CartContent(p viewmodels.CustomerPage) {
         } else {
           <h3>Total amount <strong>{ p.Total }</strong></h3>
         }
-        <p>Coupons can be entered and checked at checkout.</p><a class="primary-button full" href="/checkout">Proceed to checkout <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><small class="secure-note"><span class="material-symbols-outlined" aria-hidden="true">lock</span> Safe and secure checkout</small>
+        <p>Coupons can be entered and checked at checkout.</p><a class="primary-button full" href="/checkout">Proceed to checkout 
+        	@components.Icon("arrow_forward")</a><small class="secure-note">@components.Icon("lock")
+        	 Safe and secure checkout</small>
               }
       </aside>
     }
@@ -1332,7 +1420,7 @@ templ Checkout(p viewmodels.CustomerPage) {
       </ol>
     </section>
     if p.CheckoutIntentID!="" {
-<div class="container utility-callout checkout-intent-notice" data-checkout-intent={p.CheckoutIntentID}><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span><p><strong>Buying this item only</strong>Your other cart items are saved. <a href="/cart">View your shopping cart</a></p></div>
+<div class="container utility-callout checkout-intent-notice" data-checkout-intent={p.CheckoutIntentID}>@components.Icon("shopping_bag")<p><strong>Buying this item only</strong>Your other cart items are saved. <a href="/cart">View your shopping cart</a></p></div>
 }
 <section class="container checkout-layout checkout-guided" data-checkout-item-count={fmt.Sprint(p.CartCount)} data-checkout-items-key={checkoutCartItemsKey(p.Cart)} data-checkout-live-rates?={p.LiveDeliveryRates}>
       <div class="checkout-main">
@@ -1348,7 +1436,8 @@ templ Checkout(p viewmodels.CustomerPage) {
               </select></label>
             }
             if p.UserName != "" || p.UserPhone != "" {
-              <div class="checkout-quick-fill"><button class="outline-button" type="button" data-checkout-prefill="account" data-name={ p.UserName } data-phone={ p.UserPhone }><span class="material-symbols-outlined" aria-hidden="true">auto_fix_high</span>Use account details</button></div>
+              <div class="checkout-quick-fill"><button class="outline-button" type="button" data-checkout-prefill="account" data-name={ p.UserName } data-phone={ p.UserPhone }>@components.Icon("auto_fix_high")
+              	 Use account details</button></div>
             }
             <p class="checkout-prefill-status" data-checkout-prefill-status role="status" aria-live="polite" aria-atomic="true"></p>
             <div class="checkout-address-locality"><label>Recipient name<input name="recipient_name" value={ p.Address.Name } autocomplete="name" required minlength="2"/></label>
@@ -1361,7 +1450,8 @@ templ Checkout(p viewmodels.CustomerPage) {
             <div class="checkout-pin"><label>Postal code<input name="postal_code" value={ p.Address.PostalCode } autocomplete="postal-code" required inputmode="numeric" pattern="[1-9][0-9]{5}" minlength="6" maxlength="6" title="Enter a valid six-digit Indian PIN code" aria-describedby="checkout-postal-error"/><span id="checkout-postal-error" class="ui-field-error" hidden></span></label><button type="button" class="outline-button" data-checkout-check-pin>Check delivery</button></div><p class="checkout-delivery-feedback" data-checkout-delivery-feedback role="status"></p><a class="text-link" href="/cart" data-checkout-pin-recovery hidden>Back to cart</a></div>
             <input name="country_code" type="hidden" value="IN"/>
             <datalist id="indian-states"><option value="Andhra Pradesh"/><option value="Assam"/><option value="Bihar"/><option value="Delhi"/><option value="Goa"/><option value="Gujarat"/><option value="Haryana"/><option value="Karnataka"/><option value="Kerala"/><option value="Madhya Pradesh"/><option value="Maharashtra"/><option value="Odisha"/><option value="Punjab"/><option value="Rajasthan"/><option value="Tamil Nadu"/><option value="Telangana"/><option value="Uttar Pradesh"/><option value="Uttarakhand"/><option value="West Bengal"/></datalist>
-            <button class="primary-button full" type="button" data-checkout-review>Continue to review <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+            <button class="primary-button full" type="button" data-checkout-review>Continue to review 
+            	@components.Icon("arrow_forward")</button>
             <button class="outline-button full" type="button" data-checkout-save-address>Save address for later</button><p data-checkout-address-feedback role="status"></p>
             @CheckoutErrorRecovery(p)
           </form>
@@ -1389,7 +1479,7 @@ templ Checkout(p viewmodels.CustomerPage) {
           </div>
           <div id="checkout-payment-config" data-payment-mode={ p.PaymentMode } data-payment-public-key={ p.PaymentPublicKey } data-contact-email={p.UserEmail} hidden></div>
           if p.NoPaymentDemo {
-            <div class="utility-callout"><span class="material-symbols-outlined" aria-hidden="true">science</span><p>Demo checkout. Your order is saved pending payment. No money is collected.</p></div>
+            <div class="utility-callout">@components.Icon("science")<p>Demo checkout. Your order is saved pending payment. No money is collected.</p></div>
             <button class="primary-button full" type="button" data-backend-action="checkout-no-payment">Place demo order</button>
           } else if p.PaymentReady {
             if p.PaymentMode=="local" {
@@ -1405,7 +1495,7 @@ templ Checkout(p viewmodels.CustomerPage) {
               } else {
                 Pay { checkoutMoney(p.Total) }
               }
-            </span><span class="material-symbols-outlined" aria-hidden="true">lock</span></button>
+            </span>@components.Icon("lock")</button>
           } else {
             <p class="utility-notice is-error" role="alert">Payments are temporarily unavailable. Your cart is saved.</p><button class="primary-button full" type="button" data-backend-action="checkout" disabled>Payment unavailable</button>
           }
@@ -1449,5 +1539,6 @@ templ ExpiredBuyNow(p viewmodels.CustomerPage) {
 }
 
 templ CheckoutComplete(p viewmodels.CustomerPage) {
-  <section class="container checkout-complete" role="status"><span class="material-symbols-outlined" aria-hidden="true">check_circle</span><h1>{ storefrontNativeHeading(p,"Preview order placed") }</h1><p>This is a UI-only order preview. No payment or shipping request was sent.</p><a class="primary-button" href="/orders">View your orders <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></section>
+  <section class="container checkout-complete" role="status">@components.Icon("check_circle")<h1>{ storefrontNativeHeading(p,"Preview order placed") }</h1><p>This is a UI-only order preview. No payment or shipping request was sent.</p><a class="primary-button" href="/orders">View your orders 
+  	@components.Icon("arrow_forward")</a></section>
 }

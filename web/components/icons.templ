@@ -1,0 +1,25 @@
+package components
+
+templ IconSVG(name string) {
+	<svg class="ui-icon-svg" viewBox="0 0 960 960" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false">
+		<path d={ storefrontIconPath(name) }></path>
+	</svg>
+}
+
+templ Icon(name string) {
+	<span class="material-symbols-outlined" data-icon={ name } aria-hidden="true">
+		@IconSVG(name)
+	</span>
+}
+
+templ IconClass(classes, name string) {
+	<span class={ "material-symbols-outlined " + classes } data-icon={ name } aria-hidden="true">
+		@IconSVG(name)
+	</span>
+}
+
+templ IconAttrs(classes, id, name string) {
+	<span id={ id } class={ classes } data-icon={ name } aria-hidden="true">
+		@IconSVG(name)
+	</span>
+}

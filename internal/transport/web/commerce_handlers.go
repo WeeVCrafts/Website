@@ -1122,7 +1122,7 @@ func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, a
 		h.renderCommerceError(w, r, err, "We could not save that product variant.")
 		return
 	}
-	prefix, destination := "/seller/products/", "?step=shipping&notice=Product+variant+saved"
+	prefix, destination := "/seller/products/", "?step=3&notice=Product+variant+saved"
 	if admin {
 		prefix, destination = "/admin/products/", "?notice=Product+variant+saved"
 	}

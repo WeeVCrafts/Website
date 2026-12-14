@@ -10,12 +10,12 @@ templ Notifications(p viewmodels.CustomerPage, workspace string) {
 		<section class={ "container notification-inbox", templ.KV("seller-notification-view", p.SellerNotifications) } aria-labelledby="notifications-heading">
 			if p.IsCustomer {
 				<a class="notification-back" href="/account">
-					<span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+					@components.Icon("arrow_back")
 					Back to account
 				</a>
 			} else {
 				<a class="notification-back" href={ workspace }>
-					<span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+					@components.Icon("arrow_back")
 					Back to workspace
 				</a>
 			}
@@ -29,7 +29,7 @@ templ Notifications(p viewmodels.CustomerPage, workspace string) {
 					<input type="hidden" name="all" value="true"/>
 					<input type="hidden" name="filter" value={ p.NotificationFilter }/>
 					<button class="outline-button notification-mark-all" type="submit" disabled?={ p.NotificationUnread == 0 }>
-						<span class="material-symbols-outlined" aria-hidden="true">done</span>
+						@components.Icon("done")
 						Mark all as read
 					</button>
 				</form>

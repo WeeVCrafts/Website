@@ -12,7 +12,25 @@ import (
 //go:embed css js images fonts
 var FS embed.FS
 
-var versions sync.Map
+var (
+	versions sync.Map
+	inlined  sync.Map
+)
+
+// CSS returns the embedded stylesheet contents cached in memory for critical
+// inline rendering.
+func CSS(path string) string {
+	if value, ok := inlined.Load(path); ok {
+		return value.(string)
+	}
+	data, err := FS.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	content := string(data)
+	inlined.Store(path, content)
+	return content
+}
 
 // URL changes when an embedded asset changes, preserving immutable caching.
 func URL(path string) string {

@@ -58,10 +58,14 @@ func TestProductDeliveryReadsVerifiedParcelWithoutCreatingOrder(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE product_variants SET shipping_weight_g=500,shipping_length_cm=15,shipping_width_cm=12,shipping_height_cm=9 WHERE id=$1`, f.variantID); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE products SET preparation_days=5 WHERE id=$1`, f.productID); err != nil {
+		t.Fatal(err)
+	}
 	var expires time.Time
 	for i := 0; i < 2; i++ {
 		result, err = repo.ProductDelivery(ctx, slug, f.variantID, 2, "110030")
 		if err != nil || result.State != "available" || result.TransitDays != 4 ||
+			result.PreparationDays == nil || *result.PreparationDays != 5 ||
 			result.RateCents != 9901 || result.RateExpiresAt == nil || !result.RateExpiresAt.After(time.Now()) {
 			t.Fatalf("delivery %+v err=%v", result, err)
 		}
@@ -73,6 +77,13 @@ func TestProductDeliveryReadsVerifiedParcelWithoutCreatingOrder(t *testing.T) {
 	want := ports.Parcel{WeightGrams: 1050, LengthCM: 17, WidthCM: 14, HeightCM: 20}
 	if provider.calls != 1 || provider.parcel != want {
 		t.Fatalf("calls=%d parcel=%+v", provider.calls, provider.parcel)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE products SET preparation_days=0 WHERE id=$1`, f.productID); err != nil {
+		t.Fatal(err)
+	}
+	result, err = repo.ProductDelivery(ctx, slug, f.variantID, 2, "110030")
+	if err != nil || result.PreparationDays == nil || *result.PreparationDays != 0 {
+		t.Fatalf("expected updated preparation_days=0, got %+v err=%v", result, err)
 	}
 	var ordersAfter, reservedAfter int
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE user_id=$1`, f.userIDs[0]).Scan(&ordersAfter)

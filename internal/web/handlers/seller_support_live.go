@@ -58,9 +58,9 @@ func (h *LivePortalHandler) serveSellerSupport(w http.ResponseWriter, r *http.Re
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return true
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 205<<20)
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
-		if err := r.ParseMultipartForm(32 << 20); err != nil {
+		if err := r.ParseMultipartForm(2 << 20); err != nil {
 			http.Error(w, "support upload too large or invalid", http.StatusRequestEntityTooLarge)
 			return true
 		}
@@ -81,7 +81,7 @@ func (h *LivePortalHandler) serveSellerSupport(w http.ResponseWriter, r *http.Re
 		files = r.MultipartForm.File["attachments"]
 	}
 	if len(files) > 0 && (h.supportAttachments == nil || h.supportAttachments.Validate(files) != nil) {
-		http.Error(w, "use up to three JPG, PNG or WebP attachments, each under 10 MB", http.StatusUnprocessableEntity)
+		http.Error(w, "use up to three JPG, PNG or WebP images (10 MB) or MP4, MOV, WebM videos (200 MB)", http.StatusUnprocessableEntity)
 		return true
 	}
 	service := applicationcommerce.NewSupportService(postgres.NewCommerceRepository(h.pool), postgres.NewRoleAuthorizer(h.pool))

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	applicationcommerce "github.com/wecratfs/commerce/internal/application/commerce"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
@@ -75,6 +76,10 @@ func (h *Handler) sellerInventoryAdjust(w http.ResponseWriter, r *http.Request) 
 		h.redirect(w, r, "/super-admin/inventory?notice=Stock+adjustment+saved")
 		return
 	}
+	if returnTo := safeSellerProductStockReturn(r.FormValue("return_to")); returnTo != "" {
+		h.redirect(w, r, returnTo)
+		return
+	}
 	query := url.Values{"notice": {"Stock adjustment saved."}}
 	query.Set("variant", strconv.FormatInt(variantID, 10))
 	query.Set("q", r.FormValue("return_query"))
@@ -109,4 +114,24 @@ func validInventoryFilter(value string) string {
 		return value
 	}
 	return ""
+}
+
+func safeSellerProductStockReturn(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.IsAbs() || parsed.Host != "" {
+		return ""
+	}
+	if !strings.HasSuffix(parsed.Path, "/edit") {
+		return ""
+	}
+	if !strings.HasPrefix(parsed.Path, "/seller-admin/products/") && !strings.HasPrefix(parsed.Path, "/seller/products/") {
+		return ""
+	}
+	q := parsed.Query()
+	if q.Get("step") == "" {
+		q.Set("step", "1")
+	}
+	q.Set("notice", "Stock adjustment saved.")
+	parsed.RawQuery = q.Encode()
+	return parsed.String()
 }

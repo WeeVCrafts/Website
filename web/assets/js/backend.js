@@ -2,6 +2,23 @@
 (function (global) {
   "use strict";
   const ROOT = "/api/v1";
+  let firebaseLoader = null;
+
+  function loadFirebaseClient() {
+    if (global.WeevCraftsFirebase) return Promise.resolve(global.WeevCraftsFirebase);
+    if (firebaseLoader) return firebaseLoader;
+    const src = document.body?.dataset?.firebaseSrc;
+    if (!src) return Promise.resolve(null);
+    firebaseLoader = new Promise((resolve) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.onload = () => resolve(global.WeevCraftsFirebase || null);
+      s.onerror = () => resolve(null);
+      document.head.appendChild(s);
+    });
+    return firebaseLoader;
+  }
+  global.WeevCraftsLoadFirebase = loadFirebaseClient;
 
   function messageFrom(response, payload) {
     if (typeof payload === "string" && payload && !/[<>]/.test(payload)) return payload;
@@ -134,7 +151,8 @@
     }
 
     async signIn(input) {
-      if (global.WeevCraftsFirebase && !input.nativeOnly) return global.WeevCraftsFirebase.signIn(this, input, () => this.signIn(Object.assign({},input,{nativeOnly:true})));
+      const fb = !input.nativeOnly ? (global.WeevCraftsFirebase || await loadFirebaseClient()) : null;
+      if (fb && !input.nativeOnly) return fb.signIn(this, input, () => this.signIn(Object.assign({},input,{nativeOnly:true})));
       const { nativeOnly, authRoot, ...credentials } = input;
       const result = await this.call(ROOT + "/auth/login", { method: "POST", body: credentials });
       this.csrf = result.csrf_token || "";
@@ -159,8 +177,9 @@
 
     async signUp(input) {
       const accountRole = input.accountRole === "seller" ? "seller" : "customer";
-      if (global.WeevCraftsFirebase && !input.nativeOnly && accountRole === "customer" && !input.otpVerificationToken) {
-        return global.WeevCraftsFirebase.signUp(this, input, () => this.signUp(Object.assign({}, input, { nativeOnly: true })));
+      const fb = !input.nativeOnly && accountRole === "customer" && !input.otpVerificationToken ? (global.WeevCraftsFirebase || await loadFirebaseClient()) : null;
+      if (fb && !input.nativeOnly && accountRole === "customer" && !input.otpVerificationToken) {
+        return fb.signUp(this, input, () => this.signUp(Object.assign({}, input, { nativeOnly: true })));
       }
       const payload = {
         email: input.email,

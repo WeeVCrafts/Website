@@ -45,3 +45,48 @@ func (r *MarketplaceRepository) ClaimEvidenceObject(ctx context.Context, actor, 
 	err = r.pool.QueryRow(ctx, `SELECT object_key,filename,content_type FROM marketplace_claim_evidence WHERE id=$1`, id).Scan(&key, &name, &kind)
 	return
 }
+
+func (r *MarketplaceRepository) AuthorizeOpeningVideo(ctx context.Context, actor, itemID int64) error {
+	var allowed bool
+	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM order_items oi
+		JOIN orders o ON o.id=oi.order_id
+		JOIN users u ON u.id=$1 AND u.status='active'
+		JOIN user_roles ur ON ur.user_id=u.id
+		WHERE oi.id=$2
+		  AND oi.opening_status='pending'
+		  AND ((ur.role_slug='customer' AND o.user_id=$1) OR ur.role_slug IN ('admin','super_admin'))
+		  AND NOT EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected')
+		  AND (EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL)
+		       OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered'))
+	)`, actor, itemID).Scan(&allowed)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return ports.ErrForbidden
+	}
+	return nil
+}
+
+func (r *MarketplaceRepository) OpeningVideoObject(ctx context.Context, actor, itemID int64) (key, name, kind string, err error) {
+	var allowed bool
+	err = r.pool.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM order_items oi
+		JOIN orders o ON o.id=oi.order_id
+		JOIN users u ON u.id=$1 AND u.status='active'
+		JOIN user_roles ur ON ur.user_id=u.id
+		WHERE oi.id=$2
+		  AND oi.opening_video_key<>''
+		  AND ((ur.role_slug='customer' AND o.user_id=$1) OR ur.role_slug IN ('admin','super_admin'))
+	)`, actor, itemID).Scan(&allowed)
+	if err != nil {
+		return
+	}
+	if !allowed {
+		err = ports.ErrForbidden
+		return
+	}
+	err = r.pool.QueryRow(ctx, `SELECT opening_video_key,opening_video_filename,opening_video_content_type FROM order_items WHERE id=$1`, itemID).Scan(&key, &name, &kind)
+	return
+}

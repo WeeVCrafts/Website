@@ -518,6 +518,41 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 									<span class="sr-field-label">Product Type</span>
 									<div class="sr-type-pills" data-product-type-pills></div>
 								</div>
+								if form.ID == "" || form.Status == "draft" || form.Status == "rejected" {
+									<label>
+										Stock Quantity *
+										<input type="number" name="initial_stock" value={ form.InitialStock } min="0" max="100000" step="1" inputmode="numeric" required/>
+										<small class="sr-help">Available units ready to sell. Reserved customer order stock stays protected.</small>
+									</label>
+									<input type="hidden" name="initial_stock_before" value={ form.InitialStockBefore }/>
+									<input type="hidden" name="initial_stock_variant" value={ form.InitialStockVariant }/>
+								} else {
+									<input type="hidden" name="initial_stock" value={ form.InitialStock }/>
+									if form.InitialStockVariant != "" {
+										<div class="sr-basic-stock-box" data-stock-adjustment data-available={ form.InitialStock }>
+											<div class="sr-basic-stock-head">
+												<span class="sr-field-label">Available Stock (Primary SKU)</span>
+												<strong>{ form.InitialStock } units</strong>
+											</div>
+											<div class="sr-basic-stock-controls">
+												<select name="adjustment_type" form="basic-stock-adjust" aria-label="Stock update mode">
+													<option value="add">Add units</option>
+													<option value="remove">Remove units</option>
+												</select>
+												<input type="number" name="quantity" form="basic-stock-adjust" min="1" max="100000" step="1" inputmode="numeric" placeholder="Units" aria-label="Units to add or remove"/>
+												<input type="text" name="reason" form="basic-stock-adjust" minlength="3" maxlength="500" value="Stock updated in product basic details" aria-label="Stock update reason"/>
+												<button type="submit" form="basic-stock-adjust" class="seller-button outline sr-btn-sm">Update Stock</button>
+											</div>
+											<span class="sr-help" data-stock-preview role="status"></span>
+											<small class="sr-help">Updates live inventory immediately without altering reserved customer units. <a href="/seller-admin/inventory">Open full Inventory</a></small>
+										</div>
+									} else {
+										<div class="sr-info-box">
+											<strong>Stock Managed in Inventory</strong>
+											<p>Use <a href="/seller-admin/inventory">Inventory</a> to adjust multi-variant stock with audit history.</p>
+										</div>
+									}
+								}
 							</div>
 						</div>
 					</div>
@@ -562,36 +597,20 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 					<!-- STEP 3: Variants & Identifiers -->
 					<div class="seller-form-wide sr-step-pane" data-product-step="3" role="tabpanel" id="sr-panel-3" aria-labelledby="sr-tab-3">
 						<div class="seller-form-grid">
-							if form.ID == "" || form.Status == "draft" || form.Status == "rejected" {
-								<label>
-									Initial Stock Quantity *
-									<input type="number" name="initial_stock" value={ form.InitialStock } min="0" max="100000" step="1" inputmode="numeric" required/>
-								</label>
-								<input type="hidden" name="initial_stock_before" value={ form.InitialStockBefore }/>
-								<input type="hidden" name="initial_stock_variant" value={ form.InitialStockVariant }/>
-							} else {
-								<div class="sr-info-box">
-									<strong>Stock Managed in Inventory</strong>
-									<p>To adjust stock safely with audit trail, use <a href="/seller-admin/inventory">Inventory</a> after saving details.</p>
-									<input type="hidden" name="initial_stock" value={ form.InitialStock }/>
-								</div>
-							}
-							<details class="sr-disclosure" open?={ form.ErrorField == "sku" || form.SKU != "" }>
-								<summary>Advanced identifiers</summary>
+							<details class="sr-disclosure seller-form-wide" open?={ form.ErrorField == "sku" || form.SKU != "" }>
+								<summary>Product SKU &amp; identifiers</summary>
 								<div class="seller-form-grid" style="margin-top:.75rem;">
 									<label>SKU (leave blank to auto-generate)<input name="sku" value={ form.SKU } maxlength="80" placeholder="WC-CER-001"/></label>
 								</div>
 							</details>
 						</div>
-						if form.ID != "" && len(form.Variants) > 0 {
-							<div class="sr-variants-readonly">
-								<h3>Saved Product Variants ({ fmt.Sprintf("%d", len(form.Variants)) })</h3>
-								<div class="sr-variant-chips">
-									for _, v := range form.Variants {
-										<span class="sr-variant-pill">{ v.Name } · SKU { v.SKU } · Available { v.Available }</span>
-									}
-								</div>
+						if form.ID == "" {
+							<div class="sr-info-box" style="margin-top:1rem;">
+								<strong>Need multiple colours, sizes, or weave variants?</strong>
+								<p>Save this product draft first (or upload a photo to auto-save). Once saved, you can add and price each variant right here in Variants.</p>
 							</div>
+						} else {
+							<p class="sr-help" style="margin-top:.75rem;">Manage your product options and separate SKUs below. To adjust available stock for your primary listing, use Step 1 (Basic Details) or Inventory.</p>
 						}
 					</div>
 
@@ -724,8 +743,15 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 						</div>
 					</div>
 				</form>
+				if form.ID != "" && form.Status != "draft" && form.Status != "rejected" && form.InitialStockVariant != "" {
+					<form id="basic-stock-adjust" method="post" action="/seller-admin/inventory/adjust" novalidate hidden>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<input type="hidden" name="variant_id" value={ form.InitialStockVariant }/>
+						<input type="hidden" name="return_to" value={ "/seller-admin/products/" + form.ID + "/edit?step=1" }/>
+					</form>
+				}
 				if form.ID != "" {
-					<section id="product-variants" class="sr-variants-section">
+					<section id="product-variants" class="sr-variants-section" data-product-step-extra="3" hidden>
 						<h2>Manage Variants &amp; Options ({ fmt.Sprintf("%d", len(form.Variants)) })</h2>
 						<p class="sr-help">Add colour, size, or weave options with separate SKUs and prices.</p>
 						for _, variant := range form.Variants {
@@ -738,7 +764,12 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 									<label>Variant name<input name="name" value={ variant.Name } required maxlength="120"/></label>
 									<label>SKU<input name="sku" value={ variant.SKU } required maxlength="120"/></label>
 									<label>Price (INR)<input name="price_rupees" value={ rupeeInput(variant.PriceCents) } required inputmode="decimal"/></label>
-									@SellerParcelFields(variant)
+									<details class="sr-disclosure seller-form-wide">
+										<summary>Optional variant shipping measurements &amp; return classification</summary>
+										<div style="margin-top:.75rem;">
+											@SellerParcelFields(variant)
+										</div>
+									</details>
 									<div class="sr-row-actions"><button type="submit" class="seller-button outline sr-btn-sm">Save Option</button></div>
 								</form>
 								if variant.Status == "active" {
@@ -759,7 +790,12 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 							<label>SKU *<input name="sku" required maxlength="120" placeholder="WC-SAR-001-MRN"/></label>
 							<label>Price (INR) *<input name="price_rupees" required inputmode="decimal" placeholder="1499"/></label>
 							<label>Initial Stock<input type="number" name="initial_stock" value="0" min="0" max="100000" required/></label>
-							@SellerParcelFields(viewmodels.ProductVariant{})
+							<details class="sr-disclosure seller-form-wide">
+								<summary>Optional variant shipping measurements &amp; return classification</summary>
+								<div style="margin-top:.75rem;">
+									@SellerParcelFields(viewmodels.ProductVariant{})
+								</div>
+							</details>
 							<div class="seller-form-wide"><button type="submit" class="seller-button outline">+ Add Variant Option</button></div>
 						</form>
 					</section>

@@ -2,8 +2,9 @@ package supportportal
 
 import (
 	"fmt"
- "net/url"
- "github.com/wecratfs/commerce/web/components"
+	"net/url"
+	"strings"
+	"github.com/wecratfs/commerce/web/components"
 	"github.com/wecratfs/commerce/internal/web/viewmodels"
 )
 
@@ -71,7 +72,16 @@ templ CaseContent(p viewmodels.SupportPortalPage, root string) {
 					if len(p.SelectedCase.Attachments) > 0 {
 						<div class="support-attachments" aria-label="Case attachments">
 							for _, attachment := range p.SelectedCase.Attachments {
-								<a href={ attachment.URL } target="_blank" rel="noreferrer"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span>{ attachment.FileName }</a>
+								if strings.HasPrefix(attachment.ContentType, "video/") {
+									<div>
+										<video controls preload="metadata" style="max-width:340px;border-radius:8px;display:block;margin-bottom:.35rem;">
+											<source src={ attachment.URL } type={ attachment.ContentType }/>
+										</video>
+										<a href={ attachment.URL } target="_blank" rel="noreferrer">Download video ({ attachment.FileName })</a>
+									</div>
+								} else {
+									<a href={ attachment.URL } target="_blank" rel="noreferrer"><span class="material-symbols-outlined" aria-hidden="true">attach_file</span>{ attachment.FileName }</a>
+								}
 							}
 						</div>
 					}
@@ -94,7 +104,7 @@ templ CaseContent(p viewmodels.SupportPortalPage, root string) {
 				<form class="support-reply live-support-reply" method="post" action={ root + "/cases/reply" } enctype="multipart/form-data">
 					<input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="ticket_id" value={ fmt.Sprint(p.SelectedCase.DatabaseID) }/>
 					<label for="support-agent-reply">Reply to customer</label><textarea id="support-agent-reply" name="message" maxlength="4000" required placeholder="Write a response. It will be saved to this case conversation."></textarea>
-					<label for="support-agent-attachments">Attachments <span>(up to 3 images, 10 MB each)</span></label><input id="support-agent-attachments" type="file" name="attachments[]" accept="image/jpeg,image/png,image/webp" multiple/>
+					<label for="support-agent-attachments">Attachments <span>(images ≤ 10 MB or videos ≤ 200 MB)</span></label><input id="support-agent-attachments" type="file" name="attachments[]" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp" multiple/>
 					<button type="submit" class="support-button primary"><span class="material-symbols-outlined" aria-hidden="true">send</span>Send Reply</button>
 				</form>
 			</section>

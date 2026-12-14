@@ -13,16 +13,17 @@ templ Header(p viewmodels.CustomerPage) {
     <a class="skip-link" href="#page">Skip to content</a>
     <div class="header-main container">
       <div class="header-left">
-        <button class="icon-button menu-toggle" type="button" x-ref="menuButton" aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)"><span class="material-symbols-outlined" aria-hidden="true">menu</span><span>Menu</span></button>
+        <button class="icon-button menu-toggle" type="button" x-ref="menuButton" aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)">@Icon("menu")<span>Menu</span></button>
       </div>
       <a class="wordmark" href="/" aria-label="Weevcrafts Handmade by India’s Makers home"><img class="wordmark-mark" src={ storefrontLogo(p) } alt="" width="36" height="36"/><span><strong>Weevcrafts</strong>{ " " }<small>Handmade by India’s Makers</small></span></a>
-       <a class="homepage-delivery" href="/shipping"><span class="material-symbols-outlined" aria-hidden="true">location_on</span><span><small>Delivering across</small><strong>India</strong></span></a>
+       <a class="homepage-delivery" href="/shipping">@Icon("location_on")<span><small>Delivering across</small><strong>India</strong></span></a>
       <div class="header-tools">
         <div class="search-shell">
           <form class="global-search" method="get" action="/search" { headerSearchAttributes(p)... }>
             <label class="sr-only" for="global-search">Search products</label>
             <input id="global-search" name="q" maxlength="200" value={ p.Query } placeholder="Search for sarees, home decor, gifts and more..." autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-suggestions" hx-get="/ui/search-suggest" hx-select="unset" hx-target="#search-suggestions" hx-swap="innerHTML" hx-trigger="input changed delay:300ms" hx-sync="this:replace" hx-indicator="#global-search-indicator" hx-push-url="false"/>
-            <button type="submit" aria-label="Search"><span class="material-symbols-outlined search-icon" aria-hidden="true">search</span><span id="global-search-indicator" class="search-indicator htmx-indicator material-symbols-outlined" aria-hidden="true">progress_activity</span></button>
+            <button type="submit" aria-label="Search">@IconClass("search-icon", "search")
+            	@IconAttrs("search-indicator htmx-indicator material-symbols-outlined", "global-search-indicator", "progress_activity")</button>
           </form>
           <div id="search-suggestions" class="search-suggestions" role="listbox" hidden></div>
         </div>
@@ -36,10 +37,10 @@ templ Header(p viewmodels.CustomerPage) {
               if p.AvatarURL != "" {
     <img class="header-avatar" src={ p.AvatarURL } width="36" height="36" alt="Your profile photo"/>
               } else {
-                <span class="material-symbols-outlined" aria-hidden="true">person</span>
+                @Icon("person")
     }
 
-              <span class="account-label">Account</span><span class="material-symbols-outlined account-chevron" aria-hidden="true">expand_more</span>
+              <span class="account-label">Account</span>@IconClass("account-chevron", "expand_more")
             </button>
             <nav id="profile-dropdown" class="profile-panel" x-ref="profilePanel" hidden :hidden="!profile" x-cloak aria-label="Profile menu">
                 if p.UserName != "" {
@@ -48,22 +49,23 @@ templ Header(p viewmodels.CustomerPage) {
                   <p class="profile-panel-title">Your account</p>
     }
 
-                <a href={p.AccountDestination()}><span class="material-symbols-outlined" aria-hidden="true">person</span><span>Account & profile</span></a>
-                <a href="/orders"><span class="material-symbols-outlined" aria-hidden="true">local_shipping</span><span>Orders & tracking</span></a>
-    <a href="/notifications" class="notification-action" data-notification-bell aria-label="Notifications"><span class="material-symbols-outlined" aria-hidden="true">notifications</span><span>Notifications <em data-notification-count hidden></em></span></a>
-    <form class="profile-logout" action="/logout" method="post"><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><button type="submit"><span class="material-symbols-outlined" aria-hidden="true">logout</span><span>Sign out</span></button></form>
+                <a href={p.AccountDestination()}>@Icon("person")<span>Account & profile</span></a>
+                <a href="/orders">@Icon("local_shipping")<span>Orders & tracking</span></a>
+    <a href="/notifications" class="notification-action" data-notification-bell aria-label="Notifications">@Icon("notifications")<span>Notifications <em data-notification-count hidden></em></span></a>
+    <form class="profile-logout" action="/logout" method="post"><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><button type="submit">@Icon("logout")<span>Sign out</span></button></form>
 
             </nav>
           </div>
           } else {
-            <a class="profile-toggle guest-sign-in" href="/login" aria-label="Sign in"><span class="material-symbols-outlined" aria-hidden="true">person</span><span class="account-label">Sign in</span></a>
+            <a class="profile-toggle guest-sign-in" href="/login" aria-label="Sign in">@Icon("person")<span class="account-label">Sign in</span></a>
           }
         </div>
       </div>
     </div>
     @CartDrawer(p)
     <nav class="storefront-nav" aria-label="Category navigation"><div class="container storefront-nav-inner">
-      <button class="all-categories" type="button" aria-haspopup="dialog" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)"><span class="material-symbols-outlined" aria-hidden="true">menu</span>All Categories</button>
+      <button class="all-categories" type="button" aria-haspopup="dialog" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)">@Icon("menu")
+      	 All Categories</button>
       if p.Category == "natural-care" || p.Category == "slow-living" || p.Category == "home-wellbeing" {
         <a href={ "/category/" + p.Category } aria-current="page">{ LegacyCategoryLabel(p.Category) }</a>
       }
@@ -77,10 +79,11 @@ templ Header(p viewmodels.CustomerPage) {
       } else {
         <a href="/makers">Meet the Makers</a>
       }
-       <a class="homepage-offers" href="/deals"><span class="material-symbols-outlined" aria-hidden="true">local_offer</span>Offers</a>
+       <a class="homepage-offers" href="/deals">@Icon("local_offer")
+       	 Offers</a>
     </div></nav>
     <dialog id="mobile-menu" x-ref="mobileMenu" class="mobile-menu" aria-labelledby="menu-title" @cancel.prevent="closeMenu()" @close="menu=false" @keydown.tab="const items=$el.querySelectorAll('a,button');const first=items[0],last=items[items.length-1];if($event.shiftKey&amp;&amp;document.activeElement===first){$event.preventDefault();last.focus()}else if(!$event.shiftKey&amp;&amp;document.activeElement===last){$event.preventDefault();first.focus({preventScroll:true});$el.scrollTop=0}" @click="if ($event.target === $refs.mobileMenu) { const r=$refs.mobileMenu.getBoundingClientRect(); if ($event.clientX < r.left || $event.clientX > r.right || $event.clientY < r.top || $event.clientY > r.bottom) closeMenu() }">
-      <div class="mobile-menu-heading"><h2 id="menu-title">Explore the store</h2><button class="mobile-menu-close" type="button" aria-label="Close navigation" autofocus @click="closeMenu()"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+      <div class="mobile-menu-heading"><h2 id="menu-title">Explore the store</h2><button class="mobile-menu-close" type="button" aria-label="Close navigation" autofocus @click="closeMenu()">@Icon("close")</button></div>
       <nav class="menu-section" aria-labelledby="menu-shop"><h3 id="menu-shop">Shop</h3>
         @MenuLink("/", "Home", "home")
  @MenuLink("/products", "Shop all products", "storefront")
@@ -135,15 +138,15 @@ templ CartDrawer(p viewmodels.CustomerPage) {
             <p data-cart-drawer-count>{ fmt.Sprint(p.CartCount) } items from independent Indian makers</p>
           }
         </div>
-        <button class="icon-button cart-drawer-close" type="button" data-cart-drawer-close aria-label="Close shopping bag"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>
+        <button class="icon-button cart-drawer-close" type="button" data-cart-drawer-close aria-label="Close shopping bag">@Icon("close")</button>
       </header>
       <div class="cart-drawer-items" data-cart-drawer-items>
         if p.Authenticated && p.CartCount > 0 {
     <p class="empty-state">Loading your shopping bag…</p>
         } else if p.Authenticated {
-    <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span><h3>Your cart is empty</h3><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>
+    <div class="empty-state">@Icon("shopping_bag")<h3>Your cart is empty</h3><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>
         } else {
-          <div class="empty-state"><span class="material-symbols-outlined" aria-hidden="true">person</span><h3>Sign in to see your cart</h3><p>Your saved items will follow you across devices.</p><a class="primary-button" href="/login">Sign in</a></div>
+          <div class="empty-state">@Icon("person")<h3>Sign in to see your cart</h3><p>Your saved items will follow you across devices.</p><a class="primary-button" href="/login">Sign in</a></div>
     }
 
       </div>
@@ -151,7 +154,8 @@ templ CartDrawer(p viewmodels.CustomerPage) {
         <p><span>Subtotal</span><b data-cart-drawer-subtotal>₹0</b></p>
         <p><span>Delivery</span><b data-cart-drawer-shipping>₹0</b></p>
         <p class="cart-drawer-total"><span>Total</span><strong data-cart-drawer-total>₹0</strong></p>
-        <a class="primary-button full" href="/cart">View full cart <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a>
+        <a class="primary-button full" href="/cart">View full cart 
+        	@Icon("arrow_forward")</a>
         <a class="outline-button full" href="/checkout">Proceed to checkout</a>
       </footer>
     </div>
@@ -160,7 +164,7 @@ templ CartDrawer(p viewmodels.CustomerPage) {
 
 
 templ MenuLink(href string, label string, icon string) {
-  <a href={ href } @click="closeMenu()" :aria-current="window.location.pathname + window.location.search === $el.pathname + $el.search ? 'page' : null"><span class="material-symbols-outlined" aria-hidden="true">{ icon }</span><span>{ label }</span><span class="material-symbols-outlined menu-link-arrow" aria-hidden="true">chevron_right</span></a>
+  <a href={ href } @click="closeMenu()" :aria-current="window.location.pathname + window.location.search === $el.pathname + $el.search ? 'page' : null">@Icon(icon)<span>{ label }</span>@IconClass("menu-link-arrow", "chevron_right")</a>
     }
 
 
@@ -196,7 +200,7 @@ templ WishlistCountMutation(p viewmodels.CustomerPage) {
 
 templ RatingStars(rating string) {
   for i := 0; i < ratingStars(rating); i++ {
-    <span class="material-symbols-outlined is-filled" aria-hidden="true">star</span>
+    @IconClass("is-filled", "star")
   }
 }
 
@@ -224,7 +228,8 @@ templ Footer(p viewmodels.CustomerPage) {
     <div><h3>Shop</h3><a href="/categories">All Categories</a><a href="/products?sort=newest">New Arrivals</a><a href="/products?category=home">Home &amp; Living</a><a href="/products?q=gift">Thoughtful Gifts</a></div>
     <div><h3>Help</h3><a href="/orders">Track Order</a><a href="/returns">Returns &amp; Refunds</a><a href="/returns-replacements-authenticity">Returns &amp; refunds policy</a><a href="/shipping">Shipping Information</a><a href="/faq">FAQs</a></div>
     <div><h3>About</h3><a href="/our-story">Our Story</a><a href="/makers">Meet the Makers</a><a href="/sustainability">Sustainability</a><a href="/contact">Contact Us</a></div>
-    <div class="newsletter"><h3>A little more handmade in your inbox</h3><p>Choose updates on new collections, maker stories and offers.</p><a class="outline-button newsletter-preferences" href="/account/notifications">Manage email preferences <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a></div>
+    <div class="newsletter"><h3>A little more handmade in your inbox</h3><p>Choose updates on new collections, maker stories and offers.</p><a class="outline-button newsletter-preferences" href="/account/notifications">Manage email preferences 
+    	@Icon("arrow_forward")</a></div>
     }
   </div><div class="container footer-bottom"><span>© { p.Now.Year() } Weevcrafts. All rights reserved.</span><nav aria-label="Policies">
  if p.Storefront!=nil {
@@ -266,7 +271,8 @@ templ ProductCard(product viewmodels.Product, showAction bool, priority ...bool)
     }
 
     if showAction && ProductCardCanAdd(product) {
-    <button class="outline-button add-button" type="button" data-variant-id={ product.Variants[0].ID } hx-post={ "/ui/cart/" + product.Slug } hx-headers={ "{\"X-CSRF-Token\":\"" + product.CSRFToken + "\"}" } hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this"><span class="material-symbols-outlined" aria-hidden="true">shopping_bag</span> Add to cart</button>
+    <button class="outline-button add-button" type="button" data-variant-id={ product.Variants[0].ID } hx-post={ "/ui/cart/" + product.Slug } hx-headers={ "{\"X-CSRF-Token\":\"" + product.CSRFToken + "\"}" } hx-target="#cart-count" hx-swap="none" hx-indicator="#ui-loading" hx-disabled-elt="this">@Icon("shopping_bag")
+    	 Add to cart</button>
     } else if showAction && product.InStock && len(product.Variants) > 1 {
     <a class="outline-button add-button" href={ "/products/" + product.Slug }>Choose options</a>
     } else if showAction && product.InStock {
@@ -282,13 +288,14 @@ templ ProductCard(product viewmodels.Product, showAction bool, priority ...bool)
 
 
 templ CategoryCard(category viewmodels.Category) {
-  <a class="category-card" href={ "/products?category=" + category.Slug }><img style={ "object-position:"+category.ImagePosition } src={ category.ImageURL } srcset={ ResponsiveImageSrcSet(category.ImageURL, "") } sizes="(max-width:720px) 45vw, 320px" alt="" loading="lazy" decoding="async" width="320" height="320"/><span><strong>{ category.Name }</strong><small>{ category.Description }</small><b>Explore { category.Name } <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></b></span></a>
+  <a class="category-card" href={ "/products?category=" + category.Slug }><img style={ "object-position:"+category.ImagePosition } src={ category.ImageURL } srcset={ ResponsiveImageSrcSet(category.ImageURL, "") } sizes="(max-width:720px) 45vw, 320px" alt="" loading="lazy" decoding="async" width="320" height="320"/><span><strong>{ category.Name }</strong><small>{ category.Description }</small><b>Explore { category.Name } 
+  	@Icon("arrow_forward")</b></span></a>
     }
 
 // Initial rendering and out-of-band count updates share the same geometry.
 templ ShoppingHeaderAction(id, href, label, icon string, count int, active, oob bool) {
  <a href={href} id={id} class={templ.KV("wishlist-action",id=="wishlist-count"),templ.KV("is-active",active)} data-backend-counter title={label} hx-swap-oob={headerActionSwap(oob)}>
-  <span class="material-symbols-outlined" aria-hidden="true">{icon}</span><span class="header-action-label">{label}{ " " }<em>{count}</em><span class="sr-only"> items</span></span>
+  @Icon(icon)<span class="header-action-label">{label}{ " " }<em>{count}</em><span class="sr-only"> items</span></span>
  </a>
 }
 

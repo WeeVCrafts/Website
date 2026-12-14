@@ -12,8 +12,8 @@ templ HomeHero() {
       @HeroSlide("Traditions that shine.", "Discover brass and metalwork made for meaningful spaces.", "/assets/images/customer/metalwork-banner.webp", "Brass lamps and metalwork in a sunlit interior", "/products?category=brass-metalwork", "Explore metalwork", false)
     </div>
     <div class="hero-controls" data-hero-controls hidden>
- <button class="hero-arrow hero-prev" type="button" data-hero-prev aria-label="Previous collection"><span class="material-symbols-outlined" aria-hidden="true">chevron_left</span></button>
- <button class="hero-arrow hero-next" type="button" data-hero-next aria-label="Next collection"><span class="material-symbols-outlined" aria-hidden="true">chevron_right</span></button>
+ <button class="hero-arrow hero-prev" type="button" data-hero-prev aria-label="Previous collection">@components.Icon("chevron_left")</button>
+ <button class="hero-arrow hero-next" type="button" data-hero-next aria-label="Next collection">@components.Icon("chevron_right")</button>
       <div class="hero-slide-selectors" role="group" aria-label="Choose a collection">
         <button type="button" data-hero-select="0" aria-label="Show Indian craft collection" aria-pressed="true"></button>
         <button type="button" data-hero-select="1" aria-label="Show textiles collection" aria-pressed="false"></button>
@@ -36,7 +36,8 @@ templ HeroSlide(title, copy, image, alt, href, action string, first bool) {
       } else {
         { title }
       }
-    </h1><p>{ copy }</p><div class="hero-actions"><a class="primary-button" href={ href }>{ action } <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></a><a class="outline-button" href="/makers">Meet the makers</a></div></div>
+    </h1><p>{ copy }</p><div class="hero-actions"><a class="primary-button" href={ href }>{ action } 
+    	@components.Icon("arrow_forward")</a><a class="outline-button" href="/makers">Meet the makers</a></div></div>
     if first {
     <p class="hero-note">Real people.<br/>Real crafts.<br/>A more mindful tomorrow.</p>
     }

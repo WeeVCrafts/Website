@@ -110,19 +110,22 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ProductID       int64             `json:"product_id"`
-		Name            string            `json:"name"`
-		CategorySlug    string            `json:"category_slug"`
-		ProductType     string            `json:"product_type"`
-		CraftAttributes map[string]string `json:"craft_attributes"`
-		Description     string            `json:"description"`
-		SKU             string            `json:"sku"`
-		PriceRupees     string            `json:"price_rupees"`
-		CompareAtRupees string            `json:"compare_at_rupees"`
-		CostPriceRupees string            `json:"cost_price_rupees"`
-		InitialStock    string            `json:"initial_stock"`
-		SearchTags      string            `json:"search_tags"`
-		DeliveryLabel   string            `json:"delivery_label"`
+		ProductID        int64             `json:"product_id"`
+		Name             string            `json:"name"`
+		CategorySlug     string            `json:"category_slug"`
+		ProductType      string            `json:"product_type"`
+		CraftAttributes  map[string]string `json:"craft_attributes"`
+		Description      string            `json:"description"`
+		SKU              string            `json:"sku"`
+		PriceRupees      string            `json:"price_rupees"`
+		CompareAtRupees  string            `json:"compare_at_rupees"`
+		CostPriceRupees  string            `json:"cost_price_rupees"`
+		InitialStock     string            `json:"initial_stock"`
+		SearchTags       string            `json:"search_tags"`
+		DeliveryLabel    string            `json:"delivery_label"`
+		PreparationDays  *int              `json:"preparation_days"`
+		Returnable       *bool             `json:"returnable"`
+		ReturnWindowDays *int              `json:"return_window_days"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -247,23 +250,40 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 	if craftAttrs == nil {
 		craftAttrs = existing.CraftAttributes
 	}
+	returnable := existing.Returnable
+	returnWindowDays := existing.ReturnWindowDays
+	if input.Returnable != nil {
+		returnable = *input.Returnable
+		if !returnable {
+			returnWindowDays = 0
+		} else if input.ReturnWindowDays != nil {
+			returnWindowDays = *input.ReturnWindowDays
+		} else if returnWindowDays < 7 {
+			returnWindowDays = 7
+		}
+	} else if returnable && input.ReturnWindowDays != nil {
+		returnWindowDays = *input.ReturnWindowDays
+	}
 	draftInput := domaincommerce.ProductDraftInput{
-		Slug:            slug,
-		BrandSlug:       brandSlug,
-		BrandName:       brandName,
-		CategorySlug:    categorySlug,
-		CategoryName:    categoryName,
-		Name:            name,
-		Description:     description,
-		PriceCents:      priceCents,
-		CompareAtCents:  compareAt,
-		CostPriceCents:  costPrice,
-		SKU:             sku,
-		InitialStock:    stock,
-		DeliveryLabel:   delivery,
-		SearchTags:      strings.Split(input.SearchTags, ","),
-		ProductType:     productType,
-		CraftAttributes: craftAttrs,
+		Slug:             slug,
+		BrandSlug:        brandSlug,
+		BrandName:        brandName,
+		CategorySlug:     categorySlug,
+		CategoryName:     categoryName,
+		Name:             name,
+		Description:      description,
+		PriceCents:       priceCents,
+		CompareAtCents:   compareAt,
+		CostPriceCents:   costPrice,
+		SKU:              sku,
+		InitialStock:     stock,
+		DeliveryLabel:    delivery,
+		PreparationDays:  input.PreparationDays,
+		Returnable:       returnable,
+		ReturnWindowDays: returnWindowDays,
+		SearchTags:       strings.Split(input.SearchTags, ","),
+		ProductType:      productType,
+		CraftAttributes:  craftAttrs,
 	}
 
 	var saved domaincommerce.ManagedProduct
