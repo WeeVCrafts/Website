@@ -86,6 +86,14 @@ func TestPublicBootstrapHandlesMinimalDepsSafely(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &parsed); err != nil {
 		t.Fatalf("expected valid json: %v", err)
 	}
+	data, ok := parsed["data"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected data object, got %#v", parsed["data"])
+	}
+	slides, ok := data["hero_slides"].([]any)
+	if !ok || len(slides) == 0 {
+		t.Fatalf("expected non-empty hero_slides in bootstrap, got %#v", data["hero_slides"])
+	}
 }
 
 func TestRoleIsolationAndCSVSafety(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	domaincatalog "github.com/wecratfs/commerce/internal/domain/catalog"
+	domainstorefront "github.com/wecratfs/commerce/internal/domain/storefront"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -64,6 +65,34 @@ func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	heroConfig := domainstorefront.Defaults()
+	if h.deps.Pool != nil {
+		if rev, err := postgres.ReadPublishedStorefront(r.Context(), h.deps.Pool); err == nil && len(rev.Config.Slides) > 0 {
+			heroConfig = rev.Config
+		}
+	}
+	orderedSlides := heroConfig.OrderedSlides()
+	heroSlides := make([]map[string]any, 0, len(orderedSlides))
+	for _, slide := range orderedSlides {
+		heroSlides = append(heroSlides, map[string]any{
+			"id":           slide.ID,
+			"title":        slide.Title,
+			"text":         slide.Text,
+			"kicker":       slide.Kicker,
+			"image":        slide.Image,
+			"mobile_image": slide.MobileImage,
+			"alt":          slide.Alt,
+			"button": map[string]any{
+				"label": slide.Button.Label,
+				"url":   slide.Button.URL,
+			},
+			"secondary": map[string]any{
+				"label": slide.Secondary.Label,
+				"url":   slide.Secondary.URL,
+			},
+		})
+	}
+
 	role := "guest"
 	authenticated := false
 	var userID int64
@@ -90,6 +119,8 @@ func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 		"data": map[string]any{
 			"featured_products": featured,
 			"categories":        categories,
+			"hero_slides":       heroSlides,
+			"hero_motion":       heroConfig.HeroMotion,
 			"settings": map[string]any{
 				"support_email":        settings.SupportEmail,
 				"shipping_information": settings.ShippingInformation,
