@@ -115,9 +115,10 @@
         hero.querySelector("[data-hero-count]").textContent = (active + 1) + " / " + slides.length;
         if (manual) status.textContent = "Collection " + (active + 1) + " of " + slides.length + ": " + slides[active].querySelector("h1").textContent;
         if (previous !== active && transition !== "none" && !reducedMotion.matches) {
-          slides[active].style.zIndex = '1';
+          slides[active].style.zIndex = '2';
           const direction = index < previous ? -1 : 1;
           if (transition === "slide") {
+            slides[previous].style.zIndex = '1';
             const animations = [
               slides[previous].animate([{transform:"translateX(0)"},{transform:"translateX(" + (-100 * direction) + "%)"}], {duration:450,easing:'ease-out',fill:'forwards'}),
               slides[active].animate([{transform:"translateX(" + (100 * direction) + "%)"},{transform:"translateX(0)"}], {duration:450,easing:'ease-out',fill:'forwards'})
@@ -127,13 +128,12 @@
               if (fade === animations) settle();
             }).catch(() => {});
           } else {
-            // Animate only the slide media layer so foreground hero copy/buttons
-            // never render at partial opacity over the outgoing slide.
-            const prevMedia = slides[previous].querySelector(".hero-image") || slides[previous];
+            // Hide the outgoing slide immediately so two slides' hero copy/buttons
+            // never render stacked on top of each other while the incoming photo fades in.
+            slides[previous].hidden = true;
             const nextMedia = slides[active].querySelector(".hero-image") || slides[active];
             const options = {duration:450,easing:'ease-out',fill:'forwards'};
             const animations = [
-              prevMedia.animate([{opacity:1},{opacity:0}], options),
               nextMedia.animate([{opacity:0},{opacity:1}], options)
             ];
             fade = animations;

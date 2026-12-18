@@ -211,7 +211,7 @@ var openingVideoKeyPattern = regexp.MustCompile(`^private/opening-videos/[a-f0-9
 var packingVideoKeyPattern = regexp.MustCompile(`^private/packing-videos/[a-f0-9]{48}$`)
 var avatarObjectKeyPattern = regexp.MustCompile(`^avatars/[1-9][0-9]*/[a-f0-9]{32}$`)
 var categoryObjectKeyPattern = regexp.MustCompile(`^categories/[a-f0-9]{32}\.jpg$`)
-var storefrontObjectKeyPattern = regexp.MustCompile(`^storefront/item-[a-f0-9]{24}(-(480|960))?\.jpg$`)
+var storefrontObjectKeyPattern = regexp.MustCompile(`^storefront/item-[a-f0-9]{24}(-(240|320|480|960)\.(jpg|webp)|\.jpg)$`)
 
 // Private support files are streamed through an ownership-checked application
 // endpoint. Product presigned upload/download endpoints remain product-only.

@@ -516,3 +516,18 @@ body.admin-body { font-size: 14px; line-height: 1.5; }
 #category-products { scroll-margin-top:100px; }
 .category-management-record details { margin-block:12px; }
 @media(max-width:600px) { .category-record-heading > a { margin-left:0; } .category-record-heading { gap:12px; } }
+
+/* Structured layout for Super Admin homepage editor forms and image uploads. */
+.admin-panel form.admin-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); align-items:end; gap:14px 16px; margin-top:12px; }
+.admin-panel form.admin-form > label { display:grid; gap:6px; min-width:0; color:var(--admin-muted); font-size:12px; font-weight:700; }
+.admin-panel form.admin-form > label.sf-check { display:flex; align-items:center; gap:8px; min-height:40px; cursor:pointer; }
+.admin-panel form.admin-form > label.sf-check input { width:18px; height:18px; min-height:18px; flex:0 0 auto; margin:0; accent-color:var(--admin-red); }
+.admin-panel form.admin-form input:not([type="checkbox"]):not([type="hidden"]):not([type="file"]),
+.admin-panel form.admin-form select,
+.admin-panel form.admin-form textarea { box-sizing:border-box; width:100%; min-height:40px; padding:8px 10px; border:1px solid #deddd7; border-radius:6px; background:#fff; color:var(--admin-navy); font:inherit; }
+.admin-panel form.admin-form textarea { grid-column:1/-1; min-height:84px; }
+.admin-panel form.admin-form > label:has(textarea) { grid-column:1/-1; }
+.admin-panel form.admin-form img { border-radius:6px; border:1px solid var(--admin-line); }
+.admin-panel form.admin-form[enctype="multipart/form-data"] { padding:14px; border:1px solid var(--admin-line); border-radius:8px; background:#fffdf8; }
+#hero-slides details { margin-block:12px; padding:12px 14px; border:1px solid var(--admin-line); border-radius:8px; background:#fff; }
+#hero-slides details > summary { font-weight:700; color:var(--admin-navy); cursor:pointer; }
