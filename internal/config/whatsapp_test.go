@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/wecratfs/commerce/internal/adapters/msg91"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -107,5 +108,50 @@ func TestMetaCloudSecretFileReading(t *testing.T) {
 	sec, err := m.ReadAppSecret()
 	if err != nil || sec != "file-app-secret-123456" {
 		t.Fatalf("secret=(%q,%v)", sec, err)
+	}
+}
+
+func validMSG91WhatsAppConfig() WhatsAppConfig {
+	return WhatsAppConfig{
+		Enabled:          true,
+		Mode:             "msg91",
+		KYCVerified:      true,
+		AuthKey:          "fixture-only-msg91-auth-key-123456",
+		IntegratedNumber: "918919084232",
+		Templates: map[string]msg91.WhatsAppTemplate{
+			"customer_order":   {Name: "weevcrafts_customer_order", Namespace: "ns1", Language: "en", BodyParams: 3, IncludeURLButton: true},
+			"seller_order":     {Name: "weevcrafts_seller_order", Namespace: "ns1", Language: "en", BodyParams: 3, IncludeURLButton: true},
+			"customer_support": {Name: "weevcrafts_customer_support", Namespace: "ns1", Language: "en", BodyParams: 3, IncludeURLButton: true},
+			"seller_support":   {Name: "weevcrafts_seller_support", Namespace: "ns1", Language: "en", BodyParams: 3, IncludeURLButton: true},
+		},
+	}
+}
+
+func TestMSG91WhatsAppValidationRequiresCompleteConfigAndBaseTemplates(t *testing.T) {
+	cfg := validMSG91WhatsAppConfig()
+	if err := cfg.Validate("production", false); err != nil {
+		t.Fatalf("expected valid MSG91 WhatsApp config, got %v", err)
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*WhatsAppConfig)
+	}{
+		{"missing kyc", func(c *WhatsAppConfig) { c.KYCVerified = false }},
+		{"missing number", func(c *WhatsAppConfig) { c.IntegratedNumber = "" }},
+		{"missing authkey", func(c *WhatsAppConfig) { c.AuthKey = "" }},
+		{"missing base template", func(c *WhatsAppConfig) { delete(c.Templates, "seller_support") }},
+		{"invalid body params", func(c *WhatsAppConfig) {
+			s := c.Templates["customer_order"]
+			s.BodyParams = 5
+			c.Templates["customer_order"] = s
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := validMSG91WhatsAppConfig()
+			tc.mutate(&c)
+			if err := c.Validate("production", false); err == nil {
+				t.Fatalf("expected %s to fail validation", tc.name)
+			}
+		})
 	}
 }

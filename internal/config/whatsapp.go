@@ -134,6 +134,20 @@ func (c WhatsAppConfig) Validate(environment string, staging bool) error {
 		if c.AuthKey == "" && c.AuthKeyFile == "" {
 			return errors.New("MSG91 authentication key is required for WhatsApp")
 		}
+		for _, key := range requiredWhatsAppTemplateKeys {
+			spec, ok := c.Templates[key]
+			if !ok {
+				return errors.New("MSG91 WhatsApp requires all four base templates (customer_order, seller_order, customer_support, seller_support)")
+			}
+			if err := validateMSG91TemplateSpec(spec); err != nil {
+				return err
+			}
+		}
+		for _, spec := range c.Templates {
+			if err := validateMSG91TemplateSpec(spec); err != nil {
+				return err
+			}
+		}
 		return nil
 	default:
 		return errors.New("unsupported WhatsApp provider mode")
@@ -189,6 +203,16 @@ func (m MetaCloudConfig) Validate(environment string, staging bool) error {
 		}
 	}
 	return nil
+}
+
+func validateMSG91TemplateSpec(spec msg91adapter.WhatsAppTemplate) error {
+	return validateMetaTemplateSpec(ports.MetaWhatsAppTemplate{
+		Name:             spec.Name,
+		Language:         spec.Language,
+		IncludeURLButton: spec.IncludeURLButton,
+		URLButtonMode:    spec.URLButtonMode,
+		BodyParams:       spec.BodyParams,
+	})
 }
 
 func validateMetaTemplateSpec(spec ports.MetaWhatsAppTemplate) error {
