@@ -100,6 +100,9 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 	case strings.HasPrefix(path, "/seller/confirmations/"):
 		h.sellerConfirmationReply(w, r, session, strings.TrimPrefix(path, "/seller/confirmations/"))
 
+	case path == "/seller/support/attachments/" || strings.HasPrefix(path, "/seller/support/attachments/"):
+		h.customerSupportAttachmentDownload(w, r, session, strings.TrimPrefix(path, "/seller/support/attachments/"))
+
 	case path == "/seller/support":
 		h.sellerSupportListCreate(w, r, session)
 
@@ -111,6 +114,9 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 
 	case path == "/seller/earnings":
 		h.sellerEarnings(w, r, session)
+
+	case path == "/seller/analytics":
+		h.sellerAnalytics(w, r, session)
 
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Seller API endpoint not found.")
@@ -245,8 +251,11 @@ func (h *Handler) sellerProfileRoute(w http.ResponseWriter, r *http.Request, ses
 	}
 	if r.Method == http.MethodPatch {
 		var in struct {
-			DisplayName string `json:"display_name"`
-			Reason      string `json:"reason"`
+			DisplayName     string `json:"display_name"`
+			PublicLocation  string `json:"public_location"`
+			PublicStory     string `json:"public_story"`
+			PublicTechnique string `json:"public_technique"`
+			Reason          string `json:"reason"`
 		}
 		if !decodeJSON(w, r, &in) {
 			return
@@ -254,6 +263,17 @@ func (h *Handler) sellerProfileRoute(w http.ResponseWriter, r *http.Request, ses
 		if err := h.deps.CommerceCatalog.UpdateSellerProfile(r.Context(), session.UserID, in.DisplayName, in.Reason); err != nil {
 			mapServiceError(w, err, "Seller profile update failed.")
 			return
+		}
+		if h.deps.Pool != nil {
+			_, _ = h.deps.Pool.Exec(r.Context(), `
+				UPDATE sellers SET
+					public_location = COALESCE(NULLIF($2, ''), public_location),
+					public_story = COALESCE(NULLIF($3, ''), public_story),
+					public_technique = COALESCE(NULLIF($4, ''), public_technique),
+					updated_at = NOW()
+				WHERE owner_user_id=$1 AND status<>'closed'`,
+				session.UserID, strings.TrimSpace(in.PublicLocation), strings.TrimSpace(in.PublicStory), strings.TrimSpace(in.PublicTechnique),
+			)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "updated"}})
 		return
@@ -564,9 +584,17 @@ func (h *Handler) sellerSupportDetailAction(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusNotFound, "NOT_FOUND", "Support case not found.")
 			return
 		}
+		var attachments []domaincommerce.SupportAttachment
+		if h.deps.SupportAttach != nil {
+			attachments, _ = h.deps.SupportAttach.List(r.Context(), ticketID)
+		}
+		if attachments == nil {
+			attachments = []domaincommerce.SupportAttachment{}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
-			"ticket":   target,
-			"messages": h.loadSupportMessages(r, ticketID),
+			"ticket":      target,
+			"messages":    h.loadSupportMessages(r, ticketID),
+			"attachments": attachments,
 		}})
 		return
 	}
@@ -583,6 +611,32 @@ func (h *Handler) sellerSupportDetailAction(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"message_id": msgID, "status": "replied"}})
+		return
+	}
+	if len(parts) == 2 && parts[1] == "attachments" && r.Method == http.MethodPost {
+		if h.deps.SupportAttach == nil {
+			writeError(w, http.StatusServiceUnavailable, "ATTACHMENTS_UNAVAILABLE", "Attachments unavailable.")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 25<<20)
+		if err := r.ParseMultipartForm(25 << 20); err != nil {
+			writeError(w, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "Attachments exceed maximum upload size.")
+			return
+		}
+		msgID, _ := strconv.ParseInt(r.FormValue("message_id"), 10, 64)
+		files := r.MultipartForm.File["files"]
+		if len(files) == 0 {
+			files = r.MultipartForm.File["file"]
+		}
+		if err := h.deps.SupportAttach.Validate(files); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", err.Error())
+			return
+		}
+		if err := h.deps.SupportAttach.Store(r.Context(), session.UserID, ticketID, msgID, files); err != nil {
+			mapServiceError(w, err, "Attachment upload failed.")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]string{"status": "uploaded"}})
 		return
 	}
 	writeError(w, http.StatusNotFound, "NOT_FOUND", "Seller support action not found.")
@@ -634,9 +688,70 @@ func (h *Handler) sellerEarnings(w http.ResponseWriter, r *http.Request, session
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
-			"summary":               summary,
-			"open_net_cents":        openNet,
-			"settlements":           settlements,
+			"summary":        summary,
+			"open_net_cents": openNet,
+			"settlements":    settlements,
+		},
+	})
+}
+
+func (h *Handler) sellerAnalytics(w http.ResponseWriter, r *http.Request, session ports.SessionRecord) {
+	if r.Method != http.MethodGet || h.deps.Pool == nil || h.deps.CommerceCatalog == nil {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
+		return
+	}
+	seller, err := h.deps.CommerceCatalog.SellerProfile(r.Context(), session.UserID)
+	if err != nil {
+		mapServiceError(w, err, "Seller analytics unavailable.")
+		return
+	}
+	days := 30
+	switch r.URL.Query().Get("days") {
+	case "7":
+		days = 7
+	case "90":
+		days = 90
+	case "365":
+		days = 365
+	}
+	var grossCents, orderCount, unitsSold int64
+	_ = h.deps.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(SUM(oi.line_total_cents), 0), COUNT(DISTINCT oi.order_id), COALESCE(SUM(oi.quantity), 0)
+		FROM order_items oi
+		JOIN orders o ON o.id = oi.order_id
+		WHERE oi.seller_id = $1
+		  AND o.status IN ('paid','processing','shipped','delivered')
+		  AND o.created_at >= NOW() - ($2::int * INTERVAL '1 day')`, seller.ID, days).Scan(&grossCents, &orderCount, &unitsSold)
+
+	topProducts := []map[string]any{}
+	if rows, err := h.deps.Pool.Query(r.Context(), `
+		SELECT p.name, COALESCE(SUM(oi.quantity),0) AS units, COALESCE(SUM(oi.line_total_cents),0) AS revenue
+		FROM order_items oi
+		JOIN orders o ON o.id = oi.order_id
+		JOIN product_variants pv ON pv.id = oi.variant_id
+		JOIN products p ON p.id = pv.product_id
+		WHERE oi.seller_id = $1
+		  AND o.status IN ('paid','processing','shipped','delivered')
+		  AND o.created_at >= NOW() - ($2::int * INTERVAL '1 day')
+		GROUP BY p.id, p.name
+		ORDER BY revenue DESC LIMIT 8`, seller.ID, days); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			var units, rev int64
+			if rows.Scan(&name, &units, &rev) == nil {
+				topProducts = append(topProducts, map[string]any{"name": name, "units": units, "revenue_cents": rev})
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"days":         days,
+			"gross_cents":  grossCents,
+			"orders_count": orderCount,
+			"units_sold":   unitsSold,
+			"top_products": topProducts,
 		},
 	})
 }

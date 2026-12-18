@@ -172,6 +172,30 @@ func (h *Handler) serveOps(w http.ResponseWriter, r *http.Request, path string) 
 			h.opsSystemHealth(w, r)
 		}
 		return
+	case strings.HasPrefix(path, "/ops/system-health/jobs/"):
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsSystemHealthRetryJob(w, r, s, strings.TrimPrefix(path, "/ops/system-health/jobs/"))
+		}
+		return
+	case path == "/ops/insights":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsInsights(w, r, s)
+		}
+		return
+	case path == "/ops/emails":
+		_, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsEmailHistory(w, r)
+		}
+		return
+	case path == "/ops/shipping-readiness":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsShippingReadiness(w, r, s)
+		}
+		return
 	case path == "/ops/inventory/adjust":
 		s, _, ok := h.requireRole(w, r, "super_admin")
 		if ok {
@@ -265,7 +289,7 @@ func (h *Handler) opsDashboard(w http.ResponseWriter, r *http.Request, s ports.S
 	if role == "admin" || role == "super_admin" {
 		var pendingSellers, pendingProducts, pendingReviews, pendingReturns, openPayReviews, pendingSettlements int64
 		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM sellers WHERE status='pending'`).Scan(&pendingSellers)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM products WHERE status='submitted'`).Scan(&pendingProducts)
+		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM products WHERE status='pending_review' AND listing_removed_at IS NULL`).Scan(&pendingProducts)
 		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM product_reviews WHERE status='pending'`).Scan(&pendingReviews)
 		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM return_requests WHERE status='requested'`).Scan(&pendingReturns)
 		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM payment_review_cases WHERE status IN ('open','refund_failed','refund_uncertain')`).Scan(&openPayReviews)
@@ -276,6 +300,21 @@ func (h *Handler) opsDashboard(w http.ResponseWriter, r *http.Request, s ports.S
 		data["pending_returns"] = pendingReturns
 		data["open_payment_reviews"] = openPayReviews
 		data["pending_settlements"] = pendingSettlements
+	}
+	if role == "super_admin" {
+		var usersCount, suspendedUsers, pendingFulfillment int64
+		var checkoutReady bool
+		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*), COUNT(*) FILTER(WHERE status='suspended') FROM users WHERE status<>'deleted'`).Scan(&usersCount, &suspendedUsers)
+		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM marketplace_setup_submission WHERE status='pending'`).Scan(&pendingFulfillment)
+		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT ready FROM marketplace_checkout_health ORDER BY checked_at DESC LIMIT 1`).Scan(&checkoutReady)
+		data["users_count"] = usersCount
+		data["suspended_users"] = suspendedUsers
+		data["pending_fulfillment_reviews"] = pendingFulfillment
+		if checkoutReady {
+			data["checkout_ready"] = int64(1)
+		} else {
+			data["checkout_ready"] = int64(0)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": data})
 }
@@ -332,12 +371,23 @@ func (h *Handler) opsSupportRoute(w http.ResponseWriter, r *http.Request, s port
 		if h.deps.CommerceRepo != nil {
 			caseSellers, _ = h.deps.CommerceRepo.CaseSellers(r.Context(), s.UserID, ticketID)
 		}
+		var orderSummary map[string]any
+		if target.OrderNumber != "" && h.deps.Pool != nil {
+			var ordStatus, payStatus string
+			var totalCents int64
+			if h.deps.Pool.QueryRow(r.Context(), `SELECT status, payment_status, total_cents FROM orders WHERE order_number=$1`, target.OrderNumber).Scan(&ordStatus, &payStatus, &totalCents) == nil {
+				orderSummary = map[string]any{
+					"order_number": target.OrderNumber, "status": ordStatus, "payment_status": payStatus, "total_cents": totalCents,
+				}
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": map[string]any{
-				"ticket":       target,
-				"messages":     h.loadSupportMessages(r, ticketID),
-				"attachments":  attachments,
-				"case_sellers": caseSellers,
+				"ticket":        target,
+				"messages":      h.loadSupportMessages(r, ticketID),
+				"attachments":   attachments,
+				"case_sellers":  caseSellers,
+				"order_summary": orderSummary,
 			},
 		})
 		return
@@ -516,13 +566,60 @@ func (h *Handler) opsProducts(w http.ResponseWriter, r *http.Request, s ports.Se
 		return
 	}
 	if r.Method == http.MethodGet {
-		products, err := h.deps.CommerceCatalog.PendingProducts(r.Context(), s.UserID)
+		status := strings.TrimSpace(r.URL.Query().Get("status"))
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		if (status == "" || status == "pending_review") && q == "" {
+			products, err := h.deps.CommerceCatalog.PendingProducts(r.Context(), s.UserID)
+			if err != nil {
+				mapServiceError(w, err, "Admin products unavailable.")
+				return
+			}
+			if products == nil {
+				products = []domaincommerce.ManagedProduct{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"data": products})
+			return
+		}
+		if h.deps.Pool == nil {
+			writeError(w, http.StatusServiceUnavailable, "CATALOG_UNAVAILABLE", "Catalog unavailable.")
+			return
+		}
+		if status == "all" {
+			status = ""
+		}
+		rows, err := h.deps.Pool.Query(r.Context(), `
+			SELECT p.id, COALESCE(s.id,0), COALESCE(s.display_name,''), p.slug, p.brand_slug, COALESCE(b.name,''),
+			       p.name, p.description, COALESCE(pv.sku,''), COALESCE(pv.price_cents,0),
+			       COALESCE(pv.compare_at_cents,0), pv.compare_at_cents IS NOT NULL,
+			       COALESCE(i.available_quantity,0), p.status, p.category_slug, COALESCE(c.name,''),
+			       p.delivery_label, COALESCE(pv.id,0)
+			FROM products p
+			LEFT JOIN sellers s ON s.id = p.seller_id
+			LEFT JOIN brands b ON b.slug = p.brand_slug
+			LEFT JOIN categories c ON c.slug = p.category_slug
+			LEFT JOIN LATERAL (
+				SELECT id, sku, price_cents, compare_at_cents
+				FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1
+			) pv ON TRUE
+			LEFT JOIN inventory_stock i ON i.variant_id = pv.id
+			WHERE p.listing_removed_at IS NULL
+			  AND ($1='' OR p.status=$1)
+			  AND ($2='' OR concat_ws(' ', p.name, p.slug, COALESCE(s.display_name,''), COALESCE(pv.sku,''), p.status) ILIKE '%'||$2||'%')
+			ORDER BY CASE WHEN p.status='pending_review' THEN 0 ELSE 1 END, p.updated_at DESC, p.id DESC
+			LIMIT 100`, status, q)
 		if err != nil {
 			mapServiceError(w, err, "Admin products unavailable.")
 			return
 		}
-		if products == nil {
-			products = []domaincommerce.ManagedProduct{}
+		defer rows.Close()
+		products := []domaincommerce.ManagedProduct{}
+		for rows.Next() {
+			var p domaincommerce.ManagedProduct
+			if rows.Scan(&p.ID, &p.SellerID, &p.SellerName, &p.Slug, &p.BrandSlug, &p.BrandName,
+				&p.Name, &p.Description, &p.SKU, &p.PriceCents, &p.CompareAtCents, &p.HasCompareAt,
+				&p.Stock, &p.Status, &p.CategorySlug, &p.CategoryName, &p.DeliveryLabel, &p.VariantID) == nil {
+				products = append(products, p)
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"data": products})
 		return
@@ -707,8 +804,12 @@ func (h *Handler) opsReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	status := strings.TrimSpace(r.URL.Query().Get("status"))
 	rows, err := h.deps.Pool.Query(r.Context(), `
-		SELECT pr.id, p.name, p.slug, u.display_name, pr.rating, pr.title, pr.body, pr.status, pr.created_at
-		FROM product_reviews pr JOIN products p ON p.id=pr.product_id JOIN users u ON u.id=pr.user_id
+		SELECT pr.id, p.name, p.slug, u.display_name, pr.rating, pr.title, pr.body, pr.status,
+		       COALESCE(pr.verified_purchase,false), COALESCE(s.display_name,''), pr.created_at
+		FROM product_reviews pr
+		JOIN products p ON p.id=pr.product_id
+		JOIN users u ON u.id=pr.user_id
+		LEFT JOIN sellers s ON s.id=p.seller_id
 		WHERE ($1='' OR pr.status=$1)
 		ORDER BY CASE WHEN pr.status='pending' THEN 0 ELSE 1 END, pr.created_at DESC LIMIT 100`, status)
 	if err != nil {
@@ -720,12 +821,15 @@ func (h *Handler) opsReviews(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var id int64
 		var rating int
-		var pname, pslug, author, title, body, st string
+		var verified bool
+		var pname, pslug, author, title, body, st, sellerName string
 		var created time.Time
-		if rows.Scan(&id, &pname, &pslug, &author, &rating, &title, &body, &st, &created) == nil {
+		if rows.Scan(&id, &pname, &pslug, &author, &rating, &title, &body, &st, &verified, &sellerName, &created) == nil {
 			list = append(list, map[string]any{
 				"id": id, "product_name": pname, "product_slug": pslug, "author": author,
-				"rating": rating, "title": title, "body": body, "status": st, "created_at": created.UTC().Format(time.RFC3339),
+				"rating": rating, "title": title, "body": body, "status": st,
+				"verified_purchase": verified, "seller_name": sellerName,
+				"created_at": created.UTC().Format(time.RFC3339),
 			})
 		}
 	}
@@ -744,17 +848,25 @@ func (h *Handler) opsReviewModerate(w http.ResponseWriter, r *http.Request, s po
 	}
 	var in struct {
 		Status string `json:"status"`
+		Reason string `json:"reason"`
 	}
 	if !decodeJSON(w, r, &in) || (in.Status != "published" && in.Status != "rejected" && in.Status != "hidden") {
 		writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Status must be published, rejected, or hidden.")
 		return
 	}
-	tag, err := h.deps.Pool.Exec(r.Context(), `UPDATE product_reviews SET status=$1, updated_at=NOW() WHERE id=$2`, in.Status, id)
-	if err != nil || tag.RowsAffected() == 0 {
+	var productID int64
+	err := h.deps.Pool.QueryRow(r.Context(), `UPDATE product_reviews SET status=$1, updated_at=NOW() WHERE id=$2 RETURNING product_id`, in.Status, id).Scan(&productID)
+	if err != nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Review not found.")
 		return
 	}
-	_, _ = h.deps.Pool.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,metadata) VALUES($1,'review.moderate','product_review',$2,jsonb_build_object('status',$3))`, fmt.Sprint(s.UserID), fmt.Sprint(id), in.Status)
+	_, _ = h.deps.Pool.Exec(r.Context(), `
+		UPDATE products SET
+			review_count = COALESCE((SELECT COUNT(*) FROM product_reviews WHERE product_id=$1 AND status='published'), 0),
+			rating = COALESCE((SELECT ROUND(AVG(rating)::numeric, 2)::float8 FROM product_reviews WHERE product_id=$1 AND status='published'), 0),
+			updated_at = NOW()
+		WHERE id=$1`, productID)
+	_, _ = h.deps.Pool.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,metadata) VALUES($1,'review.moderate','product_review',$2,jsonb_build_object('status',$3,'reason',$4))`, fmt.Sprint(s.UserID), fmt.Sprint(id), in.Status, strings.TrimSpace(in.Reason))
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": in.Status}})
 }
 
@@ -921,6 +1033,20 @@ func (h *Handler) opsDeliveryExceptionAction(w http.ResponseWriter, r *http.Requ
 		Reason   string `json:"reason"`
 	}
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.Action == "cancel" {
+		if h.deps.Shipping == nil {
+			writeError(w, http.StatusServiceUnavailable, "SHIPPING_UNAVAILABLE", "Shipping cancellation unavailable.")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if err := h.deps.Shipping.Cancel(ctx, s.UserID, in.OrderID, in.SellerID); err != nil {
+			mapServiceError(w, err, "Shipment cancellation failed.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "cancelled"}})
 		return
 	}
 	env := "sandbox"
@@ -2251,9 +2377,49 @@ func (h *Handler) opsCheckoutReadiness(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	var paused, policyPublished bool
+	var checks []map[string]any
+	if h.deps.Marketplace != nil {
+		if health, err := h.deps.Marketplace.CheckoutHealth(r.Context()); err == nil {
+			paused = health.Paused
+			fresh := health.ValidUntil.After(time.Now())
+			blockerMap := map[string]bool{}
+			for _, b := range health.Blockers {
+				blockerMap[b] = true
+			}
+			var pubAt *time.Time
+			_ = h.deps.Pool.QueryRow(r.Context(), `SELECT published_at FROM return_policies ORDER BY id DESC LIMIT 1`).Scan(&pubAt)
+			policyPublished = pubAt != nil
+			addCheck := func(label, detail string, ok bool) {
+				st := "Action needed"
+				if ok {
+					st = "Passed"
+				}
+				checks = append(checks, map[string]any{"label": label, "status": st, "detail": detail})
+			}
+			addCheck("New checkout switch", "Enable WECRATFS_CHECKOUT_ENABLED in runtime settings.", h.deps.CheckoutEnabled)
+			addCheck("Published returns policy", "Publish the returns policy from Policy & Setup.", policyPublished)
+			addCheck("Emergency pause", "Resume checkout after resolving blockers.", !paused)
+			if fresh {
+				addCheck("Public content approval", "Approve production storefront content.", !blockerMap["public_content"])
+				addCheck("Razorpay API access", "Verify live Razorpay credentials.", !blockerMap["razorpay_config"] && !blockerMap["razorpay_access"])
+				addCheck("Razorpay webhook", "Configure signing secret and callback delivery.", !blockerMap["razorpay_webhook"])
+				addCheck("Shiprocket booking", "Verify Shiprocket credentials and bookings flag.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_bookings"])
+				addCheck("Shiprocket pickup access", "Verify seller pickup locations with Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_pickups"])
+				addCheck("Shiprocket wallet", "Confirm active wallet balance on Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_wallet"] && !blockerMap["shiprocket_wallet_access"])
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
-			"ready": ready, "checked_at": formatTime(&checkedAt), "summary": summary, "issues": issues,
+			"ready":            ready,
+			"paused":           paused,
+			"checkout_enabled": h.deps.CheckoutEnabled,
+			"policy_published": policyPublished,
+			"checked_at":       formatTime(&checkedAt),
+			"summary":          summary,
+			"issues":           issues,
+			"checks":           checks,
 		},
 	})
 }
@@ -2335,4 +2501,129 @@ func (h *Handler) opsSystemHealth(w http.ResponseWriter, r *http.Request) {
 			"jobs":         jobs,
 		},
 	})
+}
+
+func (h *Handler) opsSystemHealthRetryJob(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
+	if r.Method != http.MethodPost || h.deps.Pool == nil {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "POST required.")
+		return
+	}
+	jobID, ok := parsePositiveID(strings.TrimSuffix(strings.Trim(sub, "/"), "/retry"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Job ID required.")
+		return
+	}
+	tag, err := h.deps.Pool.Exec(r.Context(), `UPDATE marketplace_jobs SET status='queued', next_run_at=NOW(), last_error='', updated_at=NOW() WHERE id=$1`, jobID)
+	if err != nil || tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Background job not found.")
+		return
+	}
+	_, _ = h.deps.Pool.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,metadata) VALUES($1,'system.job_retry','marketplace_job',$2,'{}')`, fmt.Sprint(s.UserID), fmt.Sprint(jobID))
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "queued"}})
+}
+
+func (h *Handler) opsInsights(w http.ResponseWriter, r *http.Request, _ ports.SessionRecord) {
+	if r.Method != http.MethodGet || h.deps.Pool == nil {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
+		return
+	}
+	days := 30
+	switch r.URL.Query().Get("range") {
+	case "7":
+		days = 7
+	case "90":
+		days = 90
+	}
+	var usersTotal, sellersActive, sellersPending, suspendedUsers int64
+	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*), COUNT(*) FILTER(WHERE status='suspended') FROM users WHERE status<>'deleted'`).Scan(&usersTotal, &suspendedUsers)
+	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FILTER(WHERE status='active'), COUNT(*) FILTER(WHERE status='pending') FROM sellers`).Scan(&sellersActive, &sellersPending)
+
+	var ordersCount, capturedCents, refundedCents, failedPayments int64
+	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM orders WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day')`, days).Scan(&ordersCount)
+	_ = h.deps.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(SUM(amount_cents) FILTER(WHERE status='captured'),0),
+		       COALESCE(SUM(amount_cents) FILTER(WHERE status='refunded'),0),
+		       COUNT(*) FILTER(WHERE status='failed')
+		FROM payment_attempts
+		WHERE created_at >= NOW() - ($1::int * INTERVAL '1 day')`, days).Scan(&capturedCents, &refundedCents, &failedPayments)
+
+	roleDist := []map[string]any{}
+	if rows, err := h.deps.Pool.Query(r.Context(), `SELECT COALESCE(ur.role_slug,'unassigned'), COUNT(*) FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.id WHERE u.status<>'deleted' GROUP BY 1 ORDER BY 2 DESC`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var role string
+			var cnt int64
+			if rows.Scan(&role, &cnt) == nil {
+				roleDist = append(roleDist, map[string]any{"label": role, "value": cnt})
+			}
+		}
+	}
+
+	trend := []map[string]any{}
+	if rows, err := h.deps.Pool.Query(r.Context(), `
+		WITH days AS (
+			SELECT generate_series((NOW() AT TIME ZONE 'Asia/Kolkata')::date - ($1::int - 1), (NOW() AT TIME ZONE 'Asia/Kolkata')::date, INTERVAL '1 day')::date AS day
+		),
+		pts AS (
+			SELECT (created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, COALESCE(SUM(amount_cents),0) AS val
+			FROM payment_attempts WHERE status='captured' GROUP BY 1
+		)
+		SELECT to_char(days.day, 'DD Mon'), COALESCE(pts.val, 0)
+		FROM days LEFT JOIN pts ON pts.day = days.day ORDER BY days.day`, days); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var label string
+			var val int64
+			if rows.Scan(&label, &val) == nil {
+				trend = append(trend, map[string]any{"label": label, "value": val})
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"days":              days,
+			"users_total":       usersTotal,
+			"suspended_users":   suspendedUsers,
+			"sellers_active":    sellersActive,
+			"sellers_pending":   sellersPending,
+			"orders_count":      ordersCount,
+			"captured_cents":    capturedCents,
+			"refunded_cents":    refundedCents,
+			"failed_payments":   failedPayments,
+			"role_distribution": roleDist,
+			"revenue_trend":     trend,
+		},
+	})
+}
+
+func (h *Handler) opsEmailHistory(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || h.deps.Pool == nil {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
+		return
+	}
+	order := strings.TrimSpace(r.URL.Query().Get("order"))
+	before := strings.TrimSpace(r.URL.Query().Get("before"))
+	rows, err := postgres.NewEmailDeliveryRepository(h.deps.Pool).List(r.Context(), order, before)
+	if err != nil {
+		mapServiceError(w, err, "Email delivery history unavailable.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": rows})
+}
+
+func (h *Handler) opsShippingReadiness(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
+	if r.Method != http.MethodGet || h.deps.Marketplace == nil {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
+		return
+	}
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	sellerID, _ := strconv.ParseInt(r.URL.Query().Get("seller_id"), 10, 64)
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	items, next, err := h.deps.Marketplace.ShippingReadinessFiltered(r.Context(), s.UserID, before, sellerID, q)
+	if err != nil {
+		mapServiceError(w, err, "Shipping readiness matrix unavailable.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items, "next_before": next}})
 }

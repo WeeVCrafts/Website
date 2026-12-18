@@ -1,0 +1,1253 @@
+import Feather from '@expo/vector-icons/Feather';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Directory, File, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
+import { router, useLocalSearchParams } from 'expo-router';
+import * as Sharing from 'expo-sharing';
+import { useState } from 'react';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { catalogOrigin, getPublicBootstrap, type Product } from '@/api/catalog';
+import type {
+  Address,
+  Cart,
+  CheckoutPlaceResponse,
+  CustomerOrder,
+  OrderDetailResponse,
+  Quote,
+} from '@/api/customer';
+import { makeIdempotencyKey } from '@/api/workspace';
+import { money } from '@/features/catalog/catalog-grid';
+import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
+import {
+  openRazorpayCheckout,
+  RazorpayCancelledError,
+  RazorpayUnavailableError,
+} from '@/platform/payments';
+import { colors } from '@/ui/theme';
+import { useAccount, useWorkspaceQuery } from './session';
+import {
+  Action,
+  Alert,
+  Card,
+  ChipBar,
+  ConfirmActionModal,
+  Copy,
+  DetailRow,
+  Field,
+  ReadResult,
+  SheetModal,
+  StatusBadge,
+  StepHeader,
+  Subheading,
+  statusLabel,
+  workspaceStyles,
+} from './ui';
+
+export function AddToBag({ product, wishlisted: initialSaved = false }: { product: Product; wishlisted?: boolean }) {
+  const { account, guestRequest, request } = useAccount();
+  const client = useQueryClient();
+  const [saved, setSaved] = useState(initialSaved);
+  const [intentBusy, setIntentBusy] = useState(false);
+  const [intentErr, setIntentErr] = useState('');
+
+  const isStaff = !!account && account.role !== 'customer';
+
+  const add = useMutation({
+    mutationFn: () =>
+      guestRequest<Cart>('/cart/items', {
+        method: 'POST',
+        body: { variant_id: product.variant_id, quantity: 1 },
+      }),
+    onSuccess: (updated) => {
+      hapticSuccess();
+      client.setQueryData(['cart', account?.generation ?? 'guest'], updated);
+      void client.invalidateQueries({ queryKey: ['cart'] });
+      void client.invalidateQueries({ queryKey: ['bootstrap'] });
+    },
+    onError: () => hapticError(),
+    gcTime: 0,
+  });
+
+  const toggleWishlist = async () => {
+    if (!account) {
+      router.navigate('/account');
+      return;
+    }
+    try {
+      if (saved) {
+        await request(`/customer/wishlist/${product.id}`, { method: 'DELETE' });
+        setSaved(false);
+      } else {
+        await request('/customer/wishlist', { method: 'POST', body: { product_id: product.id } });
+        setSaved(true);
+      }
+      hapticLight();
+      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
+    } catch {
+      hapticError();
+    }
+  };
+
+  const buyNow = async () => {
+    if (!account) {
+      router.navigate('/account');
+      return;
+    }
+    setIntentBusy(true);
+    setIntentErr('');
+    try {
+      const intent = await request<{ id: string }>('/checkout/intents', {
+        method: 'POST',
+        body: {
+          variant_id: product.variant_id,
+          quantity: 1,
+          idempotency_key: makeIdempotencyKey('buynow'),
+        },
+      });
+      hapticSuccess();
+      router.push({ pathname: '/workspace/[section]', params: { section: 'checkout', intent: intent.id } });
+    } catch (e) {
+      hapticError();
+      setIntentErr((e as Error).message);
+    } finally {
+      setIntentBusy(false);
+    }
+  };
+
+  if (product.available < 1 || product.variant_id < 1 || isStaff) return null;
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={workspaceStyles.row}>
+        <View style={{ flex: 1 }}>
+          <Action
+            label={add.isPending ? 'Adding…' : 'Add to bag'}
+            disabled={add.isPending || intentBusy}
+            onPress={() => add.mutate()}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Action
+            label={intentBusy ? 'Preparing…' : 'Buy now'}
+            secondary
+            disabled={add.isPending || intentBusy}
+            onPress={() => void buyNow()}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+          onPress={() => void toggleWishlist()}
+          style={{
+            minWidth: 44,
+            minHeight: 44,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: saved ? colors.clay : colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: saved ? '#fbece8' : colors.paper,
+          }}
+        >
+          <Feather name="heart" size={20} color={saved ? colors.clay : colors.ink} />
+        </Pressable>
+      </View>
+      {add.isSuccess ? (
+        <Action
+          label="Added · View shopping bag"
+          secondary
+          onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'cart' } })}
+        />
+      ) : null}
+      <Alert>{add.error?.message || intentErr}</Alert>
+    </View>
+  );
+}
+
+export function ShoppingBag() {
+  const { account, guestRequest } = useAccount();
+  const query = useQuery({
+    queryKey: ['cart', account?.generation ?? 'guest'],
+    queryFn: ({ signal }) => guestRequest<Cart>('/cart', { signal }),
+    gcTime: 0,
+  });
+  return <ReadResult query={query}>{(cart) => <BagContents cart={cart} />}</ReadResult>;
+}
+
+function BagContents({ cart }: { cart: Cart }) {
+  const { account, guestRequest, request } = useAccount();
+  const client = useQueryClient();
+  const [pin, setPin] = useState('');
+  const [coupon, setCoupon] = useState('');
+  const [speed, setSpeed] = useState<'standard' | 'faster'>('standard');
+  const [showEstimator, setShowEstimator] = useState(false);
+
+  const update = useMutation({
+    mutationFn: (body: { variant_id: number; quantity: number }) =>
+      guestRequest<Cart>('/cart/items', { method: 'PATCH', body }),
+    onSuccess: (updated) => {
+      hapticLight();
+      client.setQueryData(['cart', account?.generation ?? 'guest'], updated);
+      void client.invalidateQueries({ queryKey: ['bootstrap'] });
+    },
+    onError: () => hapticError(),
+    gcTime: 0,
+  });
+
+  const moveWishlist = useMutation({
+    mutationFn: (item: { variant_id: number; product_id: number }) =>
+      request<Cart>('/cart/move-to-wishlist', { method: 'POST', body: item }),
+    onSuccess: (updated) => {
+      hapticSuccess();
+      client.setQueryData(['cart', account?.generation ?? 'guest'], updated);
+      void client.invalidateQueries({ queryKey: ['workspace', account?.generation, '/customer/wishlist'] });
+    },
+    gcTime: 0,
+  });
+
+  const quote = useMutation({
+    mutationFn: async () => {
+      const result = await request<Quote>('/checkout/quote', {
+        method: 'POST',
+        body: {
+          postal_code: pin.trim(),
+          delivery_speed: speed,
+          ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
+        },
+      });
+      return { cart, quote: result };
+    },
+    gcTime: 0,
+  });
+
+  const busy = update.isPending || quote.isPending || moveWishlist.isPending;
+  const change = (id: number, quantity: number) => {
+    quote.reset();
+    update.mutate({ variant_id: id, quantity });
+  };
+  const blocked = cart.items.some((item) => item.checkout_blocked);
+
+  if (cart.items.length === 0) {
+    return (
+      <Card>
+        <Copy>Your shopping bag is empty.</Copy>
+        <Action label="Browse products" onPress={() => router.navigate('/')} />
+        <Alert>{update.error?.message}</Alert>
+      </Card>
+    );
+  }
+
+  return (
+    <>
+      <Card>
+        {cart.items.map((item, index) => (
+          <View
+            key={item.variant_id}
+            style={index > 0 ? { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, gap: 6 } : { gap: 6 }}
+          >
+            <View style={workspaceStyles.between}>
+              <View style={{ flex: 1 }}>
+                <Text style={workspaceStyles.emphasis} numberOfLines={2}>
+                  {item.product_name}
+                </Text>
+                {item.variant_name ? <Copy>{item.variant_name}</Copy> : null}
+              </View>
+              <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
+            </View>
+            {item.checkout_blocked ? <Alert>Remove this unavailable item to continue.</Alert> : null}
+            <View style={workspaceStyles.between}>
+              <View style={workspaceStyles.row}>
+                <Action
+                  label="−"
+                  accessibilityLabel={'Decrease quantity of ' + item.product_name}
+                  secondary
+                  compact
+                  disabled={busy || item.quantity <= 1 || item.checkout_blocked}
+                  onPress={() => change(item.variant_id, item.quantity - 1)}
+                />
+                <Text style={{ fontFamily: 'DMSans_600SemiBold', fontSize: 15, minWidth: 22, textAlign: 'center', color: colors.ink }}>
+                  {item.quantity}
+                </Text>
+                <Action
+                  label="+"
+                  accessibilityLabel={'Increase quantity of ' + item.product_name}
+                  secondary
+                  compact
+                  disabled={busy || item.quantity >= item.available || item.checkout_blocked}
+                  onPress={() => change(item.variant_id, item.quantity + 1)}
+                />
+              </View>
+              <View style={workspaceStyles.row}>
+                {account && item.product_id ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => moveWishlist.mutate({ variant_id: item.variant_id, product_id: item.product_id! })}
+                    style={{ padding: 6 }}
+                  >
+                    <Text style={{ color: colors.forest, fontSize: 13 }}>Save</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={'Remove ' + item.product_name}
+                  disabled={busy}
+                  onPress={() => change(item.variant_id, 0)}
+                  style={{ padding: 6 }}
+                >
+                  <Text style={{ color: colors.clay, fontSize: 13 }}>Remove</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        ))}
+      </Card>
+      <Alert>{update.error?.message || moveWishlist.error?.message}</Alert>
+
+      {account ? (
+        <Card>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowEstimator((v) => !v)}
+            style={workspaceStyles.between}
+          >
+            <Text style={{ color: colors.ink, fontSize: 14.5, fontFamily: 'DMSans_600SemiBold' }}>
+              Estimate delivery or apply coupon
+            </Text>
+            <Feather name={showEstimator ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} />
+          </Pressable>
+          {showEstimator ? (
+            <View style={{ gap: 10, paddingTop: 6 }}>
+              <Field
+                label="Delivery PIN code"
+                value={pin}
+                onChangeText={(next) => {
+                  setPin(next);
+                  quote.reset();
+                }}
+                inputMode="numeric"
+                maxLength={6}
+                editable={!busy}
+              />
+              <Field
+                label="Coupon code"
+                value={coupon}
+                onChangeText={(next) => {
+                  setCoupon(next.toUpperCase());
+                  quote.reset();
+                }}
+                autoCapitalize="characters"
+                editable={!busy}
+              />
+              <ChipBar
+                value={speed}
+                onChange={(next) => {
+                  setSpeed(next);
+                  quote.reset();
+                }}
+                options={[
+                  { label: 'Standard', value: 'standard' },
+                  { label: 'Faster', value: 'faster' },
+                ]}
+              />
+              <Action
+                label={quote.isPending ? 'Checking…' : 'Check PIN & coupon'}
+                secondary
+                compact
+                disabled={blocked || busy || !/^[1-9][0-9]{5}$/.test(pin)}
+                onPress={() => quote.mutate()}
+              />
+              <Alert>{quote.error?.message}</Alert>
+              {quote.data?.cart === cart ? <DeliveryQuote quote={quote.data.quote} /> : null}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Card accent>
+        <View style={workspaceStyles.between}>
+          <Text style={workspaceStyles.emphasis}>
+            Subtotal ({cart.item_count} {cart.item_count === 1 ? 'item' : 'items'})
+          </Text>
+          <Text style={workspaceStyles.emphasis}>{money(cart.subtotal_cents)}</Text>
+        </View>
+        {account ? (
+          <Action
+            label="Proceed to checkout"
+            disabled={blocked || busy}
+            onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'checkout' } })}
+          />
+        ) : (
+          <Action label="Sign in to checkout" onPress={() => router.navigate('/account')} />
+        )}
+      </Card>
+    </>
+  );
+}
+
+function DeliveryQuote({ quote }: { quote: Quote }) {
+  if (quote.shipping_pending || !quote.available) {
+    return <Copy>Delivery is currently unavailable for this bag and PIN code.</Copy>;
+  }
+  const shipments = quote.delivery_shipments ?? [];
+  const savings = shipments.reduce((total, shipment) => total + (shipment.shipping_savings_cents ?? 0), 0);
+  return (
+    <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
+      <Copy>Delivery {money(quote.shipping_cents)}</Copy>
+      {quote.discount_cents ? <Copy>Discount −{money(quote.discount_cents)}</Copy> : null}
+      {savings > 0 ? (
+        <Text style={workspaceStyles.emphasis}>You save {money(savings)} on delivery by shipping items together.</Text>
+      ) : null}
+      {shipments.some((shipment) => shipment.included_with_variant_id) ? (
+        <Copy>Eligible items ship together at no extra delivery charge.</Copy>
+      ) : null}
+      {quote.estimated_arrival ? <Copy>Estimated arrival {quote.estimated_arrival}</Copy> : null}
+      <Text style={workspaceStyles.emphasis}>Estimated total {money(quote.total_cents)}</Text>
+    </View>
+  );
+}
+
+export function CheckoutScreen() {
+  const { account, request } = useAccount();
+  const { intent } = useLocalSearchParams<{ intent?: string }>();
+  const client = useQueryClient();
+
+  const addressesQuery = useWorkspaceQuery<Address[]>('/customer/addresses');
+  const bootstrapQuery = useQuery({
+    queryKey: ['bootstrap'],
+    queryFn: ({ signal }) => getPublicBootstrap(signal),
+    staleTime: 60_000,
+  });
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [selectedAddress, setSelectedAddress] = useState<Address | null>(null);
+  const [contactPhone, setContactPhone] = useState(account?.phone ?? '');
+
+  // New inline address state
+  const [creatingAddress, setCreatingAddress] = useState(false);
+  const [recipientName, setRecipientName] = useState(account?.displayName ?? '');
+  const [phone, setPhone] = useState(account?.phone ?? '');
+  const [line1, setLine1] = useState('');
+  const [line2, setLine2] = useState('');
+  const [city, setCity] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [postalCode, setPostalCode] = useState('');
+
+  // Step 2 quote options
+  const [speed, setSpeed] = useState<'standard' | 'faster'>('standard');
+  const [deliveryBy, setDeliveryBy] = useState('');
+  const [noPayment, setNoPayment] = useState(false);
+  const [coupon, setCoupon] = useState('');
+  const [useStoreCredit, setUseStoreCredit] = useState(false);
+  const [quoteData, setQuoteData] = useState<Quote | null>(null);
+
+  // Step 3 placed order & payment
+  const [placed, setPlaced] = useState<CheckoutPlaceResponse | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => makeIdempotencyKey('order'));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const saveAddressAndContinue = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const created = await request<{ id: number }>('/customer/addresses', {
+        method: 'POST',
+        body: {
+          recipient_name: recipientName.trim(),
+          phone: phone.trim(),
+          line1: line1.trim(),
+          line2: line2.trim(),
+          city: city.trim(),
+          state: stateName.trim(),
+          postal_code: postalCode.trim(),
+          country_code: 'IN',
+        },
+      });
+      const nextAddr: Address = {
+        id: created.id,
+        recipient_name: recipientName.trim(),
+        phone: phone.trim(),
+        line1: line1.trim(),
+        line2: line2.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        postal_code: postalCode.trim(),
+        country_code: 'IN',
+      };
+      setSelectedAddress(nextAddr);
+      setCreatingAddress(false);
+      await addressesQuery.refetch();
+      await fetchQuote(nextAddr.postal_code);
+    } catch (e) {
+      hapticError();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fetchQuote = async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy) => {
+    setBusy(true);
+    setError('');
+    try {
+      const q = await request<Quote>('/checkout/quote', {
+        method: 'POST',
+        body: {
+          postal_code: pin,
+          delivery_speed: nextSpeed,
+          use_store_credit: nextCredit,
+          ...(nextSpeed === 'standard' && nextDeliveryBy.trim() ? { delivery_by: nextDeliveryBy.trim() } : {}),
+          ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
+          ...(intent ? { intent } : {}),
+        },
+      });
+      setQuoteData(q);
+      setStep(2);
+      hapticLight();
+    } catch (e) {
+      hapticError();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const placeOrder = async () => {
+    if (!selectedAddress || !quoteData) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const res = await request<CheckoutPlaceResponse>('/checkout/place', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body: {
+          cart_id: quoteData.cart_id ?? 0,
+          ...(intent ? { checkout_intent_id: intent } : {}),
+          ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
+          use_store_credit: useStoreCredit,
+          ...(useStoreCredit ? { expected_credit_cents: quoteData.credit_applied_cents ?? 0 } : {}),
+          ...(quoteData.cart_items_key ? { expected_cart_items_key: quoteData.cart_items_key } : {}),
+          ...(quoteData.policy_revision !== undefined ? { expected_policy_revision: quoteData.policy_revision } : {}),
+          expected_total_cents: quoteData.total_cents,
+          expected_shipping_cents: quoteData.shipping_cents,
+          delivery_speed: speed,
+          ...(speed === 'standard' && deliveryBy.trim() ? { delivery_by: deliveryBy.trim() } : {}),
+          ...(noPayment && bootstrapQuery.data?.config?.no_payment_demo ? { no_payment: true } : {}),
+          ...(quoteData.delivery_plan_key ? { expected_delivery_plan_key: quoteData.delivery_plan_key } : {}),
+          address: {
+            recipient_name: selectedAddress.recipient_name,
+            phone:
+              (selectedAddress.phone && selectedAddress.phone.replace(/\D/g, '').length >= 7
+                ? selectedAddress.phone
+                : contactPhone.trim()),
+            line1: selectedAddress.line1,
+            line2: selectedAddress.line2,
+            city: selectedAddress.city,
+            state: selectedAddress.state,
+            postal_code: selectedAddress.postal_code,
+            country_code: selectedAddress.country_code || 'IN',
+          },
+        },
+      });
+      setPlaced(res);
+      setStep(3);
+      hapticSuccess();
+      void client.invalidateQueries({ queryKey: ['cart'] });
+
+      if (res.payment_intent && res.razorpay_key_id && !res.local_dev_helper) {
+        await runRazorpay(res);
+      }
+    } catch (e) {
+      hapticError();
+      const err = e as Error & { code?: string };
+      if (err.code === 'QUOTE_CHANGED') {
+        setIdempotencyKey(makeIdempotencyKey('order'));
+        setError('Shipping or stock changed. Review the updated delivery quote before placing your order.');
+        setStep(2);
+      } else {
+        setError(err.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runRazorpay = async (res: CheckoutPlaceResponse) => {
+    if (!res.payment_intent || !res.razorpay_key_id) return;
+    try {
+      const payment = await openRazorpayCheckout({
+        key: res.razorpay_key_id,
+        amount: res.payment_intent.amount_cents,
+        currency: res.payment_intent.currency || 'INR',
+        name: 'WeevCrafts',
+        description: `Order ${res.order.order_number}`,
+        order_id: res.payment_intent.provider_order_id,
+        prefill: {
+          name: selectedAddress?.recipient_name || account?.displayName,
+          email: account?.email,
+          contact: selectedAddress?.phone || account?.phone,
+        },
+      });
+      await request('/checkout/payment/verify', {
+        method: 'POST',
+        body: {
+          order_number: res.order.order_number,
+          ...payment,
+        },
+      });
+      hapticSuccess();
+      router.replace({
+        pathname: '/workspace/[section]',
+        params: { section: 'orders', orderNumber: res.order.order_number },
+      });
+    } catch (e) {
+      if (e instanceof RazorpayCancelledError || e instanceof RazorpayUnavailableError) {
+        setNotice(`${e.message} Your order ${res.order.order_number} is saved and can be paid from My Orders.`);
+      } else {
+        setError((e as Error).message);
+      }
+    }
+  };
+
+  const runLocalHelper = async (action: 'capture' | 'fail' | 'pending') => {
+    if (!placed) return;
+    setBusy(true);
+    setError('');
+    try {
+      await request('/checkout/payment/local-complete', {
+        method: 'POST',
+        body: { order_number: placed.order.order_number, action },
+      });
+      hapticSuccess();
+      if (action === 'capture') {
+        router.replace({
+          pathname: '/workspace/[section]',
+          params: { section: 'orders', orderNumber: placed.order.order_number },
+        });
+      } else {
+        setNotice(`Local test payment marked as ${action}. Check My Orders to resume or inspect.`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Alert>{error}</Alert>
+      <Alert tone="info">{notice}</Alert>
+
+      {step === 1 ? (
+        <Card>
+          <StepHeader step={1} total={3} title="Delivery address" subtitle="Where should artisans ship your order?" />
+          <ReadResult query={addressesQuery}>
+            {(addresses) => (
+              <>
+                {addresses.map((addr) => {
+                  const chosen = selectedAddress?.id === addr.id;
+                  return (
+                    <Card key={addr.id} accent={chosen}>
+                      <Text style={workspaceStyles.emphasis}>{addr.recipient_name}</Text>
+                      <Copy>
+                        {addr.line1}
+                        {addr.line2 ? `, ${addr.line2}` : ''}, {addr.city}, {addr.state} {addr.postal_code}
+                      </Copy>
+                      <Text style={workspaceStyles.muted}>Phone: {addr.phone}</Text>
+                      <Action
+                        label={chosen ? 'Selected · Continue' : 'Deliver to this address'}
+                        secondary={!chosen}
+                        disabled={busy}
+                        onPress={() => {
+                          setSelectedAddress(addr);
+                          void fetchQuote(addr.postal_code);
+                        }}
+                      />
+                    </Card>
+                  );
+                })}
+                {!creatingAddress ? (
+                  <Action
+                    label={addresses.length ? 'Add a new address' : 'Enter delivery address'}
+                    secondary={addresses.length > 0}
+                    onPress={() => setCreatingAddress(true)}
+                  />
+                ) : null}
+              </>
+            )}
+          </ReadResult>
+
+          <Modal
+            visible={creatingAddress}
+            animationType="slide"
+            presentationStyle="pageSheet"
+            onRequestClose={() => setCreatingAddress(false)}
+          >
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+              <ScrollView
+                style={{ flex: 1, backgroundColor: colors.paper }}
+                contentContainerStyle={{ padding: 20, gap: 12 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View style={workspaceStyles.between}>
+                  <Subheading>New delivery address</Subheading>
+                  <Action label="Close" secondary compact onPress={() => setCreatingAddress(false)} />
+                </View>
+                <Alert>{error}</Alert>
+                <Field label="Recipient name" value={recipientName} onChangeText={setRecipientName} />
+                <Field label="Mobile phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+                <Field label="Street address line 1" value={line1} onChangeText={setLine1} />
+                <Field label="Address line 2 (optional)" value={line2} onChangeText={setLine2} />
+                <Field label="City" value={city} onChangeText={setCity} />
+                <Field label="State" value={stateName} onChangeText={setStateName} />
+                <Field label="6-digit PIN code" value={postalCode} onChangeText={setPostalCode} keyboardType="number-pad" maxLength={6} />
+                <Action
+                  label={busy ? 'Saving…' : 'Save & deliver here'}
+                  disabled={busy || !recipientName.trim() || !line1.trim() || !/^[1-9][0-9]{5}$/.test(postalCode)}
+                  onPress={() => void saveAddressAndContinue()}
+                />
+              </ScrollView>
+            </KeyboardAvoidingView>
+          </Modal>
+        </Card>
+      ) : null}
+
+      {step === 2 && selectedAddress && quoteData ? (
+        <Card>
+          <StepHeader step={2} total={3} title="Review shipping & total" subtitle={`Shipping to ${selectedAddress.city} (${selectedAddress.postal_code})`} />
+          <ChipBar
+            value={speed}
+            onChange={(next) => {
+              setSpeed(next);
+              const nextDate = next === 'faster' ? '' : deliveryBy;
+              if (next === 'faster') setDeliveryBy('');
+              void fetchQuote(selectedAddress.postal_code, next, useStoreCredit, nextDate);
+            }}
+            options={[
+              { label: 'Standard delivery', value: 'standard' },
+              { label: 'Faster delivery', value: 'faster' },
+            ]}
+          />
+          {speed === 'standard' ? (
+            <Field
+              label="Requested delivery date (optional YYYY-MM-DD)"
+              value={deliveryBy}
+              onChangeText={setDeliveryBy}
+              placeholder="YYYY-MM-DD"
+            />
+          ) : null}
+          {bootstrapQuery.data?.config?.no_payment_demo ? (
+            <View style={workspaceStyles.between}>
+              <Text style={workspaceStyles.emphasis}>Demo instant order (skip payment)</Text>
+              <Switch value={noPayment} onValueChange={setNoPayment} trackColor={{ true: colors.forest }} />
+            </View>
+          ) : null}
+          <View style={workspaceStyles.row}>
+            <View style={{ flex: 1 }}>
+              <Field label="Coupon code" value={coupon} onChangeText={(v) => setCoupon(v.toUpperCase())} autoCapitalize="characters" />
+            </View>
+            <Action
+              label="Apply"
+              secondary
+              compact
+              disabled={busy}
+              onPress={() => void fetchQuote(selectedAddress.postal_code)}
+            />
+          </View>
+          <Action
+            label={useStoreCredit ? 'Store credit applied (Tap to remove)' : 'Apply store credit if available'}
+            secondary={!useStoreCredit}
+            compact
+            disabled={busy}
+            onPress={() => {
+              const next = !useStoreCredit;
+              setUseStoreCredit(next);
+              void fetchQuote(selectedAddress.postal_code, speed, next);
+            }}
+          />
+          <Card accent>
+            <DeliveryQuote quote={quoteData} />
+          </Card>
+          {!(selectedAddress.phone && selectedAddress.phone.replace(/\D/g, '').length >= 7) ? (
+            <Field
+              label="Courier contact phone (required)"
+              value={contactPhone}
+              onChangeText={setContactPhone}
+              keyboardType="phone-pad"
+              placeholder="10-digit mobile number"
+            />
+          ) : null}
+          <View style={workspaceStyles.row}>
+            <Action label="Change address" secondary disabled={busy} onPress={() => setStep(1)} />
+            <Action
+              label={busy ? 'Placing order…' : `Place order · ${money(quoteData.cash_due_cents ?? quoteData.total_cents)}`}
+              disabled={busy || !quoteData.available || quoteData.shipping_pending}
+              onPress={() => void placeOrder()}
+            />
+          </View>
+        </Card>
+      ) : null}
+
+      {step === 3 && placed ? (
+        <Card>
+          <StepHeader step={3} total={3} title={`Order ${placed.order.order_number}`} subtitle="Complete payment to confirm with the artisan." />
+          <View style={workspaceStyles.between}>
+            <Text style={workspaceStyles.emphasis}>Amount due</Text>
+            <Text style={workspaceStyles.emphasis}>{money(placed.order.total_cents)}</Text>
+          </View>
+          {placed.local_dev_helper ? (
+            <Card accent>
+              <Copy>Local development payment simulator (no real charge):</Copy>
+              <View style={workspaceStyles.row}>
+                <Action label="Simulate Capture (Paid)" disabled={busy} onPress={() => void runLocalHelper('capture')} />
+                <Action label="Simulate Pending" secondary disabled={busy} onPress={() => void runLocalHelper('pending')} />
+                <Action label="Simulate Fail" danger disabled={busy} onPress={() => void runLocalHelper('fail')} />
+              </View>
+            </Card>
+          ) : placed.payment_intent && placed.razorpay_key_id ? (
+            <Action label="Pay now with Razorpay" disabled={busy} onPress={() => void runRazorpay(placed)} />
+          ) : (
+            <Copy>Order recorded. Open My Orders to view payment and fulfillment updates.</Copy>
+          )}
+          <Action
+            label="View order status"
+            secondary
+            onPress={() =>
+              router.replace({
+                pathname: '/workspace/[section]',
+                params: { section: 'orders', orderNumber: placed.order.order_number },
+              })
+            }
+          />
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
+export function CustomerOrders() {
+  const { orderNumber } = useLocalSearchParams<{ orderNumber?: string }>();
+  const [filter, setFilter] = useState<'all' | 'active' | 'delivered' | 'cancelled'>('all');
+  const query = useWorkspaceQuery<CustomerOrder[]>(`/customer/orders?status=${filter}`);
+
+  if (orderNumber) {
+    return <CustomerOrderDetail number={orderNumber} />;
+  }
+
+  return (
+    <>
+      <ChipBar
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { label: 'All', value: 'all' },
+          { label: 'Active', value: 'active' },
+          { label: 'Delivered', value: 'delivered' },
+          { label: 'Cancelled', value: 'cancelled' },
+        ]}
+      />
+      <ReadResult query={query} empty="No orders match this filter.">
+        {(orders) =>
+          orders.map((order) => (
+            <Card key={order.id}>
+              <View style={workspaceStyles.between}>
+                <Text style={workspaceStyles.emphasis}>{order.order_number}</Text>
+                <StatusBadge status={order.status} />
+              </View>
+              <Copy>
+                Total {money(order.total_cents)}
+                {order.payment_status ? ` · Payment ${statusLabel(order.payment_status)}` : ''}
+              </Copy>
+              <Action
+                label="View order"
+                accessibilityLabel={'View order ' + order.order_number}
+                secondary
+                onPress={() =>
+                  router.push({
+                    pathname: '/workspace/[section]',
+                    params: { section: 'orders', orderNumber: order.order_number },
+                  })
+                }
+              />
+            </Card>
+          ))
+        }
+      </ReadResult>
+    </>
+  );
+}
+
+function CustomerOrderDetail({ number }: { number: string }) {
+  const { account, request } = useAccount();
+  const query = useWorkspaceQuery<OrderDetailResponse>('/customer/orders/' + encodeURIComponent(number));
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
+  const [claimModal, setClaimModal] = useState(false);
+  const [claimKind, setClaimKind] = useState<'damaged' | 'wrong_item' | 'missing_item'>('damaged');
+  const [claimItemId, setClaimItemId] = useState<number>(0);
+  const [claimReason, setClaimReason] = useState('');
+  const [ndrPkgId, setNdrPkgId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const resumePayment = async (orderNumber: string) => {
+    setBusy(true);
+    setError('');
+    try {
+      const pi = await request<{
+        provider: string;
+        provider_order_id: string;
+        amount_cents: number;
+        currency: string;
+        razorpay_key_id?: string;
+      }>(`/orders/${encodeURIComponent(orderNumber)}/payment`, {
+        basePath: '/api/v1',
+        method: 'POST',
+      });
+      if (pi.razorpay_key_id && pi.provider_order_id) {
+        const paid = await openRazorpayCheckout({
+          key: pi.razorpay_key_id,
+          amount: pi.amount_cents,
+          currency: pi.currency || 'INR',
+          name: 'WeevCrafts',
+          description: `Order ${orderNumber}`,
+          order_id: pi.provider_order_id,
+        });
+        await request('/checkout/payment/verify', {
+          method: 'POST',
+          body: { order_number: orderNumber, ...paid },
+        });
+        setNotice('Payment verified!');
+        await query.refetch();
+      } else {
+        await request(`/customer/orders/${encodeURIComponent(orderNumber)}/refresh`, { method: 'POST' });
+        setNotice('Payment status refreshed.');
+        await query.refetch();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadClaimEvidence = async (claimId: number) => {
+    const res = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 0.8 });
+    if (res.canceled || !res.assets[0]) return;
+    const asset = res.assets[0];
+    setBusy(true);
+    setError('');
+    try {
+      const form = new FormData();
+      form.append('claim_id', String(claimId));
+      form.append('file', {
+        uri: asset.uri,
+        name: asset.fileName || 'claim-evidence.jpg',
+        type: asset.mimeType || 'image/jpeg',
+      } as unknown as Blob);
+      await request(`/customer/orders/${encodeURIComponent(number)}/evidence`, { method: 'POST', body: form });
+      hapticSuccess();
+      setNotice('Evidence uploaded for policy claim.');
+      await query.refetch();
+    } catch (e) {
+      hapticError();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runFulfillmentAction = async (action: string, extra: Record<string, unknown> = {}) => {
+    setBusy(true);
+    setError('');
+    try {
+      await request(`/customer/orders/${encodeURIComponent(number)}/fulfillment-action`, {
+        method: 'POST',
+        body: { Action: action, Key: makeIdempotencyKey(`cust-${action}`), ...extra },
+      });
+      hapticSuccess();
+      setNotice(`Updated: ${statusLabel(action)}`);
+      await query.refetch();
+    } catch (e) {
+      hapticError();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadInvoice = async (invoiceId: number, invoiceNum: string) => {
+    if (!account) return;
+    setBusy(true);
+    setError('');
+    try {
+      const dir = new Directory(Paths.cache, 'invoices');
+      dir.create({ intermediates: true, idempotent: true });
+      const target = new File(dir, `${invoiceNum}.pdf`);
+      const downloaded = await File.downloadFileAsync(
+        `${catalogOrigin()}/api/v1/mobile/customer/orders/${encodeURIComponent(number)}/invoices/${invoiceId}/pdf`,
+        target,
+        { headers: { Authorization: `Bearer ${account.token}` }, idempotent: true },
+      );
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(downloaded.uri, { mimeType: 'application/pdf' });
+      } else {
+        setNotice(`Invoice saved to ${downloaded.uri}`);
+      }
+    } catch (e) {
+      setError((e as Error).message || 'Invoice could not be downloaded.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Alert>{error}</Alert>
+      <Alert tone="success">{notice}</Alert>
+      <ReadResult query={query}>
+        {({ detail, workspace, return: returnReq }) => {
+          const packages = workspace?.view?.Packages ?? [];
+          const invoices = workspace?.view?.Invoices ?? [];
+          const creditNotes = workspace?.view?.CreditNotes ?? [];
+          const claims = workspace?.view?.Claims ?? [];
+          const newPolicy = Boolean(workspace?.view?.NewReturnPolicy);
+          const payable = detail.status === 'pending' || detail.status === 'pending_payment';
+          const paidOrShipped = detail.status === 'paid' || detail.status === 'delivered';
+          return (
+            <>
+              <Card>
+                <View style={workspaceStyles.between}>
+                  <Subheading>{detail.order_number}</Subheading>
+                  <StatusBadge status={detail.status} />
+                </View>
+                {detail.subtotal_cents ? <DetailRow label="Subtotal" value={money(detail.subtotal_cents)} /> : null}
+                {detail.shipping_cents ? <DetailRow label="Shipping" value={money(detail.shipping_cents)} /> : null}
+                {detail.discount_cents ? <DetailRow label="Discount" value={`-${money(detail.discount_cents)}`} /> : null}
+                <DetailRow label="Total" value={money(detail.total_cents)} />
+                {detail.items?.map((item, idx) => (
+                  <DetailRow key={item.sku || idx} label={item.product_name} value={`Qty ${item.quantity}`} />
+                ))}
+              </Card>
+
+              {payable ? (
+                <Card accent>
+                  <Copy>Payment is pending for this order.</Copy>
+                  <View style={workspaceStyles.row}>
+                    <Action label={busy ? 'Opening…' : 'Complete payment'} disabled={busy} onPress={() => void resumePayment(detail.order_number)} />
+                    <Action label="Cancel order" danger secondary disabled={busy} onPress={() => setCancelOpen(true)} />
+                  </View>
+                </Card>
+              ) : null}
+
+              {packages.length > 0 || detail.packages?.length ? (
+                <Card>
+                  <Subheading>Tracking & packages</Subheading>
+                  {packages.map((p) => (
+                    <View key={p.ID} style={{ gap: 6, paddingTop: 6 }}>
+                      <View style={workspaceStyles.between}>
+                        <Text style={workspaceStyles.emphasis}>Package #{p.ID}</Text>
+                        <StatusBadge status={p.Status} />
+                      </View>
+                      {p.AWB ? <DetailRow label="Carrier" value={`${p.Courier || 'Courier'} · ${p.AWB}`} /> : null}
+                      {p.LastScanLocation ? <DetailRow label="Last scan" value={p.LastScanLocation} /> : null}
+                      {p.CanCustomerRescheduleNDR ? (
+                        <Action
+                          compact
+                          secondary
+                          label="Request delivery reattempt"
+                          onPress={() => setNdrPkgId(p.ID)}
+                        />
+                      ) : null}
+                    </View>
+                  ))}
+                  {!packages.length &&
+                    detail.packages?.map((p) => (
+                      <View key={p.id}>
+                        <StatusBadge status={p.status} />
+                        {p.awb ? <Copy>{p.courier} {p.awb}</Copy> : null}
+                      </View>
+                    ))}
+                </Card>
+              ) : null}
+
+              {invoices.length > 0 || creditNotes.length > 0 ? (
+                <Card>
+                  <Subheading>Tax invoices & credit notes</Subheading>
+                  {invoices.map((inv) => (
+                    <View key={inv.ID} style={workspaceStyles.between}>
+                      <Copy>Invoice {inv.Number}</Copy>
+                      <Action label="Download PDF" secondary compact disabled={busy} onPress={() => void downloadInvoice(inv.ID, inv.Number)} />
+                    </View>
+                  ))}
+                  {creditNotes.map((cn) => (
+                    <View key={cn.ID} style={workspaceStyles.between}>
+                      <Copy>Credit note {cn.Number}</Copy>
+                      <Action label="Download PDF" secondary compact disabled={busy} onPress={() => void downloadInvoice(cn.ID, cn.Number)} />
+                    </View>
+                  ))}
+                </Card>
+              ) : null}
+
+              {claims.length > 0 ? (
+                <Card accent>
+                  <Subheading>Policy claims ({claims.length})</Subheading>
+                  {claims.map((c) => (
+                    <View key={c.ID} style={{ gap: 6, paddingTop: 6 }}>
+                      <View style={workspaceStyles.between}>
+                        <Text style={workspaceStyles.emphasis}>{statusLabel(c.Kind)}</Text>
+                        <StatusBadge status={c.Status} />
+                      </View>
+                      {c.Resolution ? <DetailRow label="Resolution" value={statusLabel(c.Resolution)} /> : null}
+                      <Copy>{c.Reason}</Copy>
+                      <Action compact secondary label="Upload photo/video evidence" disabled={busy} onPress={() => void uploadClaimEvidence(c.ID)} />
+                    </View>
+                  ))}
+                </Card>
+              ) : null}
+
+              {returnReq ? (
+                <Card accent>
+                  <Subheading>Return status</Subheading>
+                  <StatusBadge status={returnReq.status} />
+                  <Copy>{returnReq.reason}</Copy>
+                </Card>
+              ) : null}
+
+              <View style={workspaceStyles.row}>
+                {newPolicy && detail.status === 'delivered' && detail.items?.[0]?.id ? (
+                  <>
+                    <Action
+                      label="Package opening OK"
+                      compact
+                      secondary
+                      disabled={busy}
+                      onPress={() => void runFulfillmentAction('confirm_opening_ok', { ItemID: detail.items![0].id, Quantity: detail.items![0].quantity })}
+                    />
+                    <Action
+                      label="Report issue / claim"
+                      compact
+                      onPress={() => {
+                        setClaimItemId(detail.items?.[0]?.id ?? 0);
+                        setClaimKind('damaged');
+                        setClaimReason('');
+                        setClaimModal(true);
+                      }}
+                    />
+                  </>
+                ) : null}
+                {!newPolicy && paidOrShipped && !returnReq ? (
+                  <Action label="Request return / refund" secondary onPress={() => setReturnOpen(true)} />
+                ) : null}
+                <Action
+                  label="Get order help"
+                  secondary
+                  onPress={() =>
+                    router.push({
+                      pathname: '/workspace/[section]',
+                      params: { section: 'customerSupport', orderNumber: detail.order_number },
+                    })
+                  }
+                />
+              </View>
+            </>
+          );
+        }}
+      </ReadResult>
+
+      <SheetModal visible={claimModal} title="Submit policy claim" subtitle={`Order ${number}`} onClose={() => setClaimModal(false)}>
+        <ChipBar
+          value={claimKind}
+          onChange={setClaimKind}
+          options={[
+            { label: 'Damaged', value: 'damaged' },
+            { label: 'Wrong item', value: 'wrong_item' },
+            { label: 'Missing item', value: 'missing_item' },
+          ]}
+        />
+        <Field label="Describe the issue (min 10 chars)" value={claimReason} onChangeText={setClaimReason} multiline />
+        <Action
+          label={busy ? 'Submitting…' : 'Submit policy claim'}
+          disabled={busy || claimReason.trim().length < 10}
+          onPress={() => {
+            setClaimModal(false);
+            void runFulfillmentAction('submit_claim', {
+              ItemID: claimItemId,
+              Quantity: 1,
+              Kind: claimKind,
+              Resolution: 'refund',
+              Reason: claimReason.trim(),
+            });
+          }}
+        />
+      </SheetModal>
+
+      <ConfirmActionModal
+        visible={ndrPkgId !== null}
+        title={`Reschedule delivery · Package #${ndrPkgId ?? ''}`}
+        message="Confirm a convenient delivery instruction or note (min 4 characters)."
+        confirmLabel="Request reattempt"
+        requireReason
+        minReasonLength={4}
+        busy={busy}
+        onCancel={() => setNdrPkgId(null)}
+        onConfirm={(reason) => {
+          if (!ndrPkgId) return;
+          const pid = ndrPkgId;
+          setNdrPkgId(null);
+          void runFulfillmentAction('customer_ndr_reattempt', { PackageID: pid, Reason: reason });
+        }}
+      />
+
+      <ConfirmActionModal
+        visible={cancelOpen}
+        title="Cancel pending order?"
+        message={`This cancels ${number} and releases reserved items back to inventory.`}
+        confirmLabel="Cancel order"
+        busy={busy}
+        onCancel={() => setCancelOpen(false)}
+        onConfirm={() => {
+          setBusy(true);
+          void request(`/customer/orders/${encodeURIComponent(number)}/cancel`, { method: 'POST' })
+            .then(() => {
+              setCancelOpen(false);
+              setNotice('Order cancelled.');
+              return query.refetch();
+            })
+            .catch((e: Error) => setError(e.message))
+            .finally(() => setBusy(false));
+        }}
+      />
+
+      <ConfirmActionModal
+        visible={returnOpen}
+        title="Request return or refund"
+        message={`Describe the damage, defect, or mismatch for order ${number}.`}
+        confirmLabel="Submit request"
+        requireReason
+        reasonLabel="Reason (min 10 characters)"
+        minReasonLength={10}
+        busy={busy}
+        onCancel={() => setReturnOpen(false)}
+        onConfirm={(reason) => {
+          setBusy(true);
+          void request('/customer/returns', {
+            method: 'POST',
+            body: { order_number: number, reason },
+          })
+            .then(() => {
+              setReturnOpen(false);
+              setNotice('Return request submitted.');
+              return query.refetch();
+            })
+            .catch((e: Error) => setError(e.message))
+            .finally(() => setBusy(false));
+        }}
+      />
+    </>
+  );
+}

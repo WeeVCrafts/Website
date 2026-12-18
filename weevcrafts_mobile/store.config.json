@@ -1,0 +1,36 @@
+{
+  "configVersion": 0,
+  "apple": {
+    "version": "1.0.0",
+    "copyright": "2026 WeevCrafts",
+    "categories": [
+      "SHOPPING",
+      "LIFESTYLE"
+    ],
+    "release": {
+      "automaticRelease": true
+    },
+    "info": {
+      "en-US": {
+        "title": "WeevCrafts",
+        "subtitle": "Handcrafted Indian Crafts",
+        "description": "Discover authentic handmade Indian crafts directly from verified artisan studios on WeevCrafts.\n\nBrowse curated woodcraft, pottery, handloom textiles, brassware, terracotta, and regional home decor with transparent studio pricing and serviceable PIN delivery across India.\n\nFOR SHOPPERS\n• Explore verified artisan studios, collections, and craft categories\n• Check delivery quotes, coupon codes, and store credit directly in checkout\n• Pay securely with Razorpay (UPI, cards, and netbanking)\n• Track parcels, download tax invoices & credit notes, submit policy claims, manage saved addresses, and reach buyer support in-app\n\nFOR ARTISAN SELLERS & STUDIO OPERATIONS\n• Manage order fulfillment stages, carton box fit, packing slips, inventory stock, returns, and payouts directly from your iPhone",
+        "keywords": [
+          "handicrafts",
+          "indian craft",
+          "artisan",
+          "handmade gifts",
+          "handloom",
+          "home decor",
+          "pottery",
+          "brass",
+          "wood"
+        ],
+        "promoText": "Shop authentic handcrafted decor, handloom textiles, and brassware direct from verified Indian artisan studios.",
+        "marketingUrl": "https://weevcrafts.com",
+        "supportUrl": "https://weevcrafts.com/contact",
+        "privacyPolicyUrl": "https://weevcrafts.com/privacy"
+      }
+    }
+  }
+}

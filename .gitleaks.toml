@@ -28,6 +28,22 @@ regexTarget = "line"
 regexes = ['''WECRATFS_FIREBASE_API_KEY:\s*AIzaSyCkg2fq2AfTMdrowp6nOYZrTZXLnyKaPMI''']
 
 [[allowlists]]
+description = "Firebase iOS client API key in public mobile app config"
+targetRules = ["gcp-api-key", "generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)weevcrafts_mobile/GoogleService-Info\.plist$''']
+regexTarget = "line"
+regexes = ['''<string>AIzaSyAgafQeztDPR_oDCR1U0TPDvgN9rS10aTc</string>''']
+
+[[allowlists]]
+description = "Firebase Android client API key in public mobile app config"
+targetRules = ["gcp-api-key", "generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)weevcrafts_mobile/google-services\.json$''']
+regexTarget = "line"
+regexes = ['''"current_key":\s*"AIzaSyCi-4f7X6v7SGOJyqM_7OJ8_Q39w4mLDvw"''']
+
+[[allowlists]]
 description = "Synthetic private object identifier in avatar boundary test"
 targetRules = ["generic-api-key"]
 condition = "AND"

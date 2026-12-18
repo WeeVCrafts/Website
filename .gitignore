@@ -25,3 +25,14 @@ web/static/
 /.tmp/
 /.taskplane/
 /playwright-report/
+.DS_Store
+
+# Nested mobile workspace build/local artifacts
+weevcrafts_mobile/node_modules/
+weevcrafts_mobile/.expo/
+weevcrafts_mobile/dist/
+weevcrafts_mobile/coverage/
+weevcrafts_mobile/android/
+weevcrafts_mobile/ios/
+weevcrafts_mobile/expo-env.d.ts
+weevcrafts_mobile/*.log

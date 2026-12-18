@@ -1,0 +1,500 @@
+import Feather from '@expo/vector-icons/Feather';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { catalogOrigin, getProduct, getPublicProductDetail, productImageURL } from '@/api/catalog';
+import type { Cart } from '@/api/customer';
+import { makeIdempotencyKey } from '@/api/workspace';
+import { CatalogMessage, money } from '@/features/catalog/catalog-grid';
+import { ProductMedia } from '@/features/catalog/product-media';
+import { useAccount } from '@/features/workspace/session';
+import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
+import { colors, fonts } from '@/ui/theme';
+
+export default function ProductDetailScreen() {
+  const { slug: rawSlug } = useLocalSearchParams<{ slug?: string | string[] }>();
+  const slug = Array.isArray(rawSlug) ? (rawSlug[0] ?? '') : (rawSlug ?? '');
+  const { account, guestRequest, request } = useAccount();
+  const client = useQueryClient();
+  const insets = useSafeAreaInsets();
+  const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
+  const [qty, setQty] = useState(1);
+  const [actionMsg, setActionMsg] = useState('');
+  const [actionErr, setActionErr] = useState('');
+  const [buyNowBusy, setBuyNowBusy] = useState(false);
+  const [wishBusy, setWishBusy] = useState(false);
+
+  const detail = useQuery({
+    queryKey: ['product-detail', slug, account?.userId ?? 'guest'],
+    queryFn: async ({ signal }) => {
+      try {
+        return await getPublicProductDetail(slug, signal, account?.token);
+      } catch {
+        const fallback = await getProduct(slug, signal);
+        return { product: fallback, seller: null, reviews: [], related_products: [], wishlisted: false };
+      }
+    },
+    enabled: slug.length > 0,
+  });
+
+  const isStaff = !!account && account.role !== 'customer';
+
+  const addBag = useMutation({
+    mutationFn: (item: { variant_id: number; quantity: number }) =>
+      guestRequest<Cart>('/cart/items', { method: 'POST', body: { variant_id: item.variant_id, quantity: item.quantity } }),
+    onSuccess: (cart) => {
+      hapticSuccess();
+      setActionErr('');
+      setActionMsg('Added to your bag');
+      client.setQueryData(['cart', account?.generation ?? 'guest'], cart);
+      void client.invalidateQueries({ queryKey: ['bootstrap'] });
+    },
+    onError: (e) => {
+      hapticError();
+      setActionErr((e as Error).message);
+    },
+  });
+
+  const buyNow = async (variantId: number, quantity: number) => {
+    if (buyNowBusy) return;
+    setActionErr('');
+    if (!account) {
+      setBuyNowBusy(true);
+      try {
+        await addBag.mutateAsync({ variant_id: variantId, quantity });
+        router.push('/account');
+      } finally {
+        setBuyNowBusy(false);
+      }
+      return;
+    }
+    setBuyNowBusy(true);
+    try {
+      const intent = await request<{ id: string }>('/checkout/intents', {
+        method: 'POST',
+        body: {
+          variant_id: variantId,
+          quantity,
+          idempotency_key: makeIdempotencyKey('buynow'),
+        },
+      });
+      hapticSuccess();
+      router.push({ pathname: '/workspace/[section]', params: { section: 'checkout', intent: intent.id } });
+    } catch (e) {
+      hapticError();
+      setActionErr((e as Error).message);
+    } finally {
+      setBuyNowBusy(false);
+    }
+  };
+
+  const toggleWishlist = async (productId: number, currentSaved: boolean) => {
+    if (wishBusy) return;
+    if (!account) {
+      router.push('/account');
+      return;
+    }
+    setWishBusy(true);
+    try {
+      if (currentSaved) {
+        await request(`/customer/wishlist/${productId}`, { method: 'DELETE' });
+        setSavedOverride(false);
+      } else {
+        await request('/customer/wishlist', { method: 'POST', body: { product_id: productId } });
+        setSavedOverride(true);
+      }
+      hapticSuccess();
+      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
+    } catch (e) {
+      hapticError();
+      setActionErr((e as Error).message);
+    } finally {
+      setWishBusy(false);
+    }
+  };
+
+  if (detail.isPending) {
+    return (
+      <>
+        <Stack.Screen options={{ title: '' }} />
+        <View style={[styles.root, { justifyContent: 'center', alignItems: 'center', gap: 12, padding: 24 }]}>
+          <ActivityIndicator color={colors.forest} size="large" accessibilityLabel="Loading craft details" />
+          <Text style={styles.mutedText}>Loading craft details…</Text>
+        </View>
+      </>
+    );
+  }
+
+  if (detail.error || !detail.data) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Unavailable' }} />
+        <CatalogMessage title="Unavailable" description={detail.error?.message} onRetry={() => void detail.refetch()} />
+      </>
+    );
+  }
+
+  const { product, seller, reviews, related_products, wishlisted } = detail.data;
+  const saved = savedOverride ?? wishlisted;
+  const sellerPortrait = seller?.portrait_url ? productImageURL(seller.portrait_url) : undefined;
+  const hasDiscount = product.has_compare_at && product.compare_at_cents > product.price_cents;
+  const pct = hasDiscount
+    ? Math.round(((product.compare_at_cents - product.price_cents) / product.compare_at_cents) * 100)
+    : 0;
+
+  const shareProduct = () => {
+    void Share.share({
+      title: product.name,
+      message: `${product.name} — ${money(product.price_cents)} on WeevCrafts\n${catalogOrigin()}/products/${encodeURIComponent(product.slug)}`,
+    });
+  };
+
+  return (
+    <View style={styles.root}>
+      <Stack.Screen
+        options={{
+          title: '',
+          headerStyle: { backgroundColor: colors.surface },
+          headerRight: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share piece"
+              hitSlop={10}
+              onPress={() => {
+                hapticLight();
+                shareProduct();
+              }}
+              style={{ paddingHorizontal: 8 }}
+            >
+              <Feather name="share" size={20} color={colors.ink} />
+            </Pressable>
+          ),
+        }}
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          { paddingBottom: isStaff ? Math.max(32, insets.bottom + 16) : 112 + insets.bottom },
+        ]}
+      >
+        <ProductMedia path={product.image_url} detail />
+
+        <View style={styles.buyBox}>
+          <View style={styles.metaTop}>
+            <Text style={styles.brandText}>
+              {product.brand || seller?.name || product.category_name}
+            </Text>
+            {product.review_count > 0 ? (
+              <View style={styles.ratingBadge}>
+                <Text style={styles.ratingBadgeText}>★ {product.rating.toFixed(1)}</Text>
+                <Text style={styles.ratingCount}>({product.review_count})</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <Text accessibilityRole="header" style={styles.title}>
+            {product.name}
+          </Text>
+
+          <View style={styles.priceRow}>
+            {pct >= 5 ? <Text style={styles.pctBadge}>-{pct}%</Text> : null}
+            <Text style={styles.price}>{money(product.price_cents)}</Text>
+            {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents)}</Text> : null}
+          </View>
+
+          <View style={styles.deliveryRow}>
+            <Feather
+              name={product.available > 0 ? 'truck' : 'clock'}
+              size={15}
+              color={product.available > 0 ? colors.forest : colors.clay}
+            />
+            <Text style={[styles.deliveryText, product.available === 0 && { color: colors.clay }]}>
+              {product.available > 0
+                ? `${product.delivery_label || 'Dispatches from artisan studio'} · ${product.available} in stock`
+                : 'Currently out of stock'}
+            </Text>
+          </View>
+
+          {!isStaff && product.available > 0 ? (
+            <View style={styles.qtyRow}>
+              <Text style={styles.qtyLabel}>Quantity</Text>
+              <View style={styles.qtyStepper}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease quantity"
+                  disabled={qty <= 1}
+                  onPress={() => {
+                    hapticLight();
+                    setQty((n) => Math.max(1, n - 1));
+                  }}
+                  style={[styles.qtyBtn, qty <= 1 && { opacity: 0.4 }]}
+                >
+                  <Text style={styles.qtyBtnText}>−</Text>
+                </Pressable>
+                <Text style={styles.qtyVal}>{qty}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase quantity"
+                  disabled={qty >= Math.min(10, product.available)}
+                  onPress={() => {
+                    hapticLight();
+                    setQty((n) => Math.min(10, product.available, n + 1));
+                  }}
+                  style={[styles.qtyBtn, qty >= Math.min(10, product.available) && { opacity: 0.4 }]}
+                >
+                  <Text style={styles.qtyBtnText}>+</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {actionErr ? <Text style={styles.errText}>{actionErr}</Text> : null}
+          {actionMsg ? (
+            <Pressable onPress={() => router.push('/bag')} style={styles.addedBanner}>
+              <Text style={styles.addedText}>{actionMsg}</Text>
+              <Text style={styles.addedLink}>View Bag →</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionHeading}>About this piece</Text>
+          <Text style={styles.description}>
+            {product.description || 'Handcrafted in small studio batches using authentic regional materials.'}
+          </Text>
+        </View>
+
+        {seller ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              hapticLight();
+              router.push({ pathname: '/makers/[id]', params: { id: String(seller.id) } });
+            }}
+            style={styles.makerRow}
+          >
+            {sellerPortrait ? (
+              <Image source={{ uri: sellerPortrait }} style={styles.makerAvatar} accessibilityLabel={seller.name} />
+            ) : (
+              <View style={[styles.makerAvatar, styles.makerFallback]}>
+                <Text style={styles.makerInitial}>{(seller.name || 'S')[0].toUpperCase()}</Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.makerTitle}>Crafted by {seller.name}</Text>
+              <Text style={styles.makerSub}>{seller.location || 'Verified Indian Maker Studio'}</Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={colors.muted} />
+          </Pressable>
+        ) : null}
+
+        <View style={styles.section}>
+          <Text style={styles.sectionHeading}>Customer Reviews ({reviews.length})</Text>
+          {reviews.length ? (
+            reviews.slice(0, 4).map((rev) => (
+              <View key={rev.id} style={styles.reviewRow}>
+                <View style={styles.reviewHead}>
+                  <Text style={styles.reviewStars}>{'★'.repeat(Math.max(1, rev.rating))}</Text>
+                  <Text style={styles.reviewAuthor}>
+                    {rev.author}
+                    {rev.verified_purchase ? ' · Verified' : ''}
+                  </Text>
+                </View>
+                {rev.title ? <Text style={styles.reviewTitle}>{rev.title}</Text> : null}
+                <Text style={styles.reviewBody}>{rev.body}</Text>
+                {rev.photos?.length ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 6 }}>
+                    {rev.photos.map((photo, idx) => {
+                      const uri = productImageURL(photo);
+                      return uri ? (
+                        <Image key={`${rev.id}-${idx}`} source={{ uri }} style={styles.reviewPhoto} />
+                      ) : null;
+                    })}
+                  </ScrollView>
+                ) : null}
+              </View>
+            ))
+          ) : (
+            <Text style={styles.mutedText}>No customer reviews yet for this piece.</Text>
+          )}
+        </View>
+
+        {related_products.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={styles.sectionHeading}>Similar crafts</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.relatedRow}>
+              {related_products.map((rel) => (
+                <Pressable
+                  key={rel.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticLight();
+                    router.push({ pathname: '/products/[slug]', params: { slug: rel.slug } });
+                  }}
+                  style={styles.relatedTile}
+                >
+                  <ProductMedia path={rel.image_url} />
+                  <Text numberOfLines={2} style={styles.relatedName}>
+                    {rel.name}
+                  </Text>
+                  <Text style={styles.relatedPrice}>{money(rel.price_cents)}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {!isStaff ? (
+        <View style={[styles.stickyBar, { paddingBottom: Math.max(14, insets.bottom + 8) }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+            disabled={wishBusy}
+            onPress={() => void toggleWishlist(product.id, saved)}
+            style={[styles.wishBtn, wishBusy && { opacity: 0.6 }]}
+          >
+            <Feather name="heart" size={20} color={saved ? colors.clay : colors.ink} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Add to bag"
+            disabled={product.available === 0 || addBag.isPending || buyNowBusy}
+            onPress={() => addBag.mutate({ variant_id: product.variant_id, quantity: qty })}
+            style={({ pressed }) => [
+              styles.bagBtn,
+              (product.available === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
+            ]}
+          >
+            <Text style={styles.bagBtnText}>{addBag.isPending ? 'Adding…' : 'Add to bag'}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Buy now"
+            disabled={product.available === 0 || addBag.isPending || buyNowBusy}
+            onPress={() => void buyNow(product.variant_id, qty)}
+            style={({ pressed }) => [
+              styles.buyBtn,
+              (product.available === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
+            ]}
+          >
+            <Text style={styles.buyBtnText}>{buyNowBusy ? 'Preparing…' : 'Buy now'}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.paper },
+  scroll: { gap: 10 },
+  buyBox: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 8,
+  },
+  metaTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brandText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 13 },
+  ratingBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  ratingBadgeText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 12 },
+  ratingCount: { color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
+  title: { color: colors.ink, fontFamily: fonts.title, fontSize: 23, lineHeight: 29 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 2 },
+  pctBadge: { color: colors.clay, fontFamily: fonts.strong, fontSize: 16 },
+  price: { color: colors.ink, fontFamily: fonts.strong, fontSize: 23 },
+  compareAt: { color: colors.muted, fontFamily: fonts.body, fontSize: 15, textDecorationLine: 'line-through' },
+  deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
+  deliveryText: { color: colors.ink, fontFamily: fonts.body, fontSize: 13.5, flex: 1 },
+  qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  qtyLabel: { color: colors.ink, fontFamily: fonts.strong, fontSize: 14 },
+  qtyStepper: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.paper, borderRadius: 10, padding: 4 },
+  qtyBtn: { width: 32, height: 32, borderRadius: 8, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  qtyBtnText: { fontFamily: fonts.strong, fontSize: 16, color: colors.ink },
+  qtyVal: { minWidth: 20, textAlign: 'center', fontFamily: fonts.strong, fontSize: 14, color: colors.ink },
+  reviewPhoto: { width: 72, height: 72, borderRadius: 8, backgroundColor: colors.imagePlaceholder },
+  errText: { color: colors.clay, fontFamily: fonts.strong, fontSize: 13.5 },
+  addedBanner: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceSoft,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 4,
+  },
+  addedText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 13.5 },
+  addedLink: { color: colors.forest, fontFamily: fonts.strong, fontSize: 13.5 },
+  section: { backgroundColor: colors.surface, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },
+  sectionHeading: { fontFamily: fonts.strong, fontSize: 16, color: colors.ink },
+  description: { color: colors.muted, fontFamily: fonts.body, fontSize: 14.5, lineHeight: 22 },
+  makerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  makerAvatar: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.imagePlaceholder },
+  makerFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceSoft },
+  makerInitial: { fontFamily: fonts.strong, fontSize: 17, color: colors.forest },
+  makerTitle: { fontFamily: fonts.strong, fontSize: 14.5, color: colors.ink },
+  makerSub: { fontFamily: fonts.body, fontSize: 12.5, color: colors.muted },
+  reviewRow: { paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, gap: 3 },
+  reviewHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewStars: { color: colors.gold, fontSize: 13 },
+  reviewAuthor: { color: colors.muted, fontFamily: fonts.body, fontSize: 12 },
+  reviewTitle: { color: colors.ink, fontFamily: fonts.strong, fontSize: 14 },
+  reviewBody: { color: colors.muted, fontFamily: fonts.body, fontSize: 13.5, lineHeight: 19 },
+  mutedText: { color: colors.muted, fontFamily: fonts.body, fontSize: 14 },
+  relatedRow: { gap: 10 },
+  relatedTile: { width: 146, gap: 5 },
+  relatedName: { fontFamily: fonts.strong, fontSize: 13, color: colors.ink },
+  relatedPrice: { fontFamily: fonts.strong, fontSize: 13.5, color: colors.ink },
+  stickyBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: colors.surface,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  wishBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: colors.paper,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bagBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bagBtnText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 15 },
+  buyBtn: {
+    flex: 1.15,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: colors.forest,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buyBtnText: { color: colors.surface, fontFamily: fonts.strong, fontSize: 15 },
+});

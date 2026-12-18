@@ -1,0 +1,206 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { type ComponentType, useState } from 'react';
+import { SignInView, NotificationsScreen, PrivacyCenterScreen, ProfileAndSecurityScreen, SessionsScreen } from '@/features/workspace/auth';
+import { CheckoutScreen, CustomerOrders, ShoppingBag } from '@/features/workspace/customer';
+import {
+  AddressesScreen,
+  CustomerSupportScreen,
+  FollowedMakersScreen,
+  PaymentsScreen,
+  ReturnsScreen,
+  ReviewsScreen,
+  WishlistScreen,
+} from '@/features/workspace/customer-extras';
+import {
+  BrandsAndCouponsScreen,
+  CatalogModerationScreen,
+  CustomersDirectoryScreen,
+  DeliveryExceptionsScreen,
+  EmailHistoryScreen,
+  FinanceScreen,
+  InsightsScreen,
+  MarketplaceOrders,
+  OperationsOverview,
+  OpsInventoryScreen,
+  OpsReturnsScreen,
+  PaymentReviewsScreen,
+  ReviewsModerationScreen,
+  SellerConfirmations,
+  SellersDirectoryScreen,
+  SettlementsScreen,
+  ShippingReadinessMatrixScreen,
+  SupportQueue,
+} from '@/features/workspace/operations';
+import {
+  AuditLogScreen,
+  CategoriesScreen,
+  CommissionsScreen,
+  FulfillmentSetupScreen,
+  PlatformSettingsScreen,
+  ReadinessScreen,
+  SystemHealthScreen,
+  UserDirectory,
+} from '@/features/workspace/operations-super';
+import { canOpenSection, sectionTitle, type Section } from '@/features/workspace/roles';
+import {
+  PackagingAssistant,
+  SellerAnalyticsScreen,
+  SellerCatalogScreen,
+  SellerConfirmationsScreen,
+  SellerEarningsScreen,
+  SellerFulfillment,
+  SellerInventoryScreen,
+  SellerOverviewScreen,
+  SellerReturnsScreen,
+  SellerSetupScreen,
+  SellerSupportScreen,
+} from '@/features/workspace/seller';
+import { useAccount } from '@/features/workspace/session';
+import { Action, Card, Copy, Loading, Subheading, WorkspacePage } from '@/features/workspace/ui';
+
+const screens: Record<Section, ComponentType> = {
+  // Customer
+  cart: ShoppingBag,
+  checkout: CheckoutScreen,
+  orders: CustomerOrders,
+  wishlist: WishlistScreen,
+  following: FollowedMakersScreen,
+  addresses: AddressesScreen,
+  profile: ProfileAndSecurityScreen,
+  payments: PaymentsScreen,
+  returns: ReturnsScreen,
+  reviews: ReviewsScreen,
+  customerSupport: CustomerSupportScreen,
+  privacy: PrivacyCenterScreen,
+  notifications: NotificationsScreen,
+  sessions: SessionsScreen,
+
+  // Seller
+  sellerOverview: SellerOverviewScreen,
+  fulfillment: SellerFulfillment,
+  packaging: PackagingAssistant,
+  sellerCatalog: SellerCatalogScreen,
+  sellerInventory: SellerInventoryScreen,
+  sellerConfirmations: SellerConfirmationsScreen,
+  sellerSupport: SellerSupportScreen,
+  sellerReturns: SellerReturnsScreen,
+  sellerEarnings: SellerEarningsScreen,
+  sellerAnalytics: SellerAnalyticsScreen,
+  sellerSetup: SellerSetupScreen,
+
+  // Company Operations
+  overview: OperationsOverview,
+  support: SupportQueue,
+  confirmations: SellerConfirmations,
+  marketplaceOrders: MarketplaceOrders,
+  sellers: SellersDirectoryScreen,
+  catalogModeration: CatalogModerationScreen,
+  reviewsModeration: ReviewsModerationScreen,
+  opsInventory: OpsInventoryScreen,
+  deliveryExceptions: DeliveryExceptionsScreen,
+  opsReturns: OpsReturnsScreen,
+  finance: FinanceScreen,
+  paymentReviews: PaymentReviewsScreen,
+  settlements: SettlementsScreen,
+  brands: () => <BrandsAndCouponsScreen mode="brands" />,
+  coupons: () => <BrandsAndCouponsScreen mode="coupons" />,
+  customers: CustomersDirectoryScreen,
+
+  // Super Admin exclusive
+  insights: InsightsScreen,
+  users: UserDirectory,
+  categories: CategoriesScreen,
+  commissions: CommissionsScreen,
+  fulfillmentSetup: FulfillmentSetupScreen,
+  shippingReadiness: ShippingReadinessMatrixScreen,
+  readiness: ReadinessScreen,
+  settings: PlatformSettingsScreen,
+  emails: EmailHistoryScreen,
+  audit: AuditLogScreen,
+  systemHealth: SystemHealthScreen,
+};
+
+export default function WorkspaceSectionScreen() {
+  const params = useLocalSearchParams<{ section?: string | string[] }>();
+  const section = Array.isArray(params.section) ? params.section[0] ?? '' : params.section ?? '';
+  const { account, booting } = useAccount();
+  const client = useQueryClient();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const isKnownSection = Object.hasOwn(screens, section);
+  const title = isKnownSection ? sectionTitle(section as Section) : 'Account';
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    void client
+      .invalidateQueries({
+        predicate: (q) =>
+          q.queryKey[0] === 'workspace' || q.queryKey[0] === 'cart' || q.queryKey[0] === 'bootstrap',
+      })
+      .finally(() => setRefreshing(false));
+  };
+
+  if (booting) {
+    return (
+      <>
+        <Stack.Screen options={{ title }} />
+        <WorkspacePage>
+          <Loading label="Checking account session" />
+        </WorkspacePage>
+      </>
+    );
+  }
+
+  // Guests can view and edit their local/guest Shopping Bag directly.
+  if (!account && section === 'cart') {
+    const Bag = screens.cart;
+    return (
+      <>
+        <Stack.Screen options={{ title: sectionTitle('cart') }} />
+        <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
+          <Bag />
+        </WorkspacePage>
+      </>
+    );
+  }
+
+  if (!account) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Sign in' }} />
+        <WorkspacePage>
+          <SignInView />
+        </WorkspacePage>
+      </>
+    );
+  }
+
+  if (!isKnownSection || !canOpenSection(account.role, section)) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Access restricted' }} />
+        <WorkspacePage>
+          <Card accent>
+            <Subheading>Not available for {account.role.replace(/_/g, ' ')}</Subheading>
+            <Copy>
+              This section is outside your current role permissions. Switch back to your account workspace to continue.
+            </Copy>
+            <Action label="Go to Account" onPress={() => router.replace('/account')} />
+          </Card>
+        </WorkspacePage>
+      </>
+    );
+  }
+
+  const Screen = screens[section as Section];
+
+  return (
+    <>
+      <Stack.Screen options={{ title }} />
+      <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
+        <Screen />
+      </WorkspacePage>
+    </>
+  );
+}

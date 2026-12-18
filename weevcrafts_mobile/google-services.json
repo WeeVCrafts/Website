@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "816524157435",
+    "project_id": "weevcrafts-708af",
+    "storage_bucket": "weevcrafts-708af.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:816524157435:android:25e04510f1d9cfb1d4eb5e",
+        "android_client_info": {
+          "package_name": "com.weevcrafts.mobile"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "816524157435-d0fl4e5gv2lo7fra99kn54rkv7t4dath.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.weevcrafts.mobile",
+            "certificate_hash": "f1ba57389f3e0b80c390d12d055efc8ffba2dfe3"
+          }
+        },
+        {
+          "client_id": "816524157435-gk2bglbi067h010nnbltedf30e8t9j4j.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCi-4f7X6v7SGOJyqM_7OJ8_Q39w4mLDvw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "816524157435-gk2bglbi067h010nnbltedf30e8t9j4j.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "816524157435-4qsdj9nkfu3mbbbsjln3qfofkjsbkgvk.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.weevcrafts.mobile"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

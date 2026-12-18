@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { CatalogError, catalogOrigin, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
+
+globalThis.__DEV__ = false;
+const originalOrigin = process.env.EXPO_PUBLIC_API_URL;
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  globalThis.__DEV__ = false;
+  if (originalOrigin === undefined) delete process.env.EXPO_PUBLIC_API_URL;
+  else process.env.EXPO_PUBLIC_API_URL = originalOrigin;
+});
+
+const product = {
+  id: 1, variant_id: 4, sku: 'BOWL-1', slug: 'clay-bowl', brand: 'Example Studio', name: 'Clay bowl',
+  description: 'Handmade bowl', category_slug: 'home', category_name: 'Home', price_cents: 125000,
+  compare_at_cents: 0, has_compare_at: false, rating: 0, review_count: 0,
+  delivery_label: '', image_url: '/media/products/1', swatches: null, available: 2,
+};
+
+test('catalog requests use the configured Go origin, encoded search and no cookies', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async (url, options) => {
+    const request = new URL(url);
+    assert.equal(request.origin, 'https://stage.example');
+    assert.equal(request.pathname, '/api/v1/search');
+    assert.equal(request.searchParams.get('q'), 'bowl & cup');
+    assert.equal(request.searchParams.get('sort'), 'price_asc');
+    assert.equal(request.searchParams.get('offset'), '24');
+    assert.equal(options.credentials, 'omit');
+    return Response.json({ data: [product], total: 27 });
+  };
+  const result = await getCatalogPage('bowl & cup', 'price_asc', 24, new AbortController().signal);
+  assert.deepEqual(result, { products: [product], total: 27, nextOffset: 25 });
+});
+
+test('Go null slices produce a truthful empty catalog', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async () => Response.json({ data: null, total: 0, facets: null });
+  const result = await getCatalogPage('', undefined, 0, new AbortController().signal);
+  assert.deepEqual(result, { products: [], total: 0, nextOffset: undefined });
+});
+
+test('invalid data and unavailable products produce distinguishable failures', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async () => Response.json({ data: [{ ...product, price_cents: '125000' }] });
+  await assert.rejects(getProduct('clay-bowl', new AbortController().signal), /unexpected product response/);
+  globalThis.fetch = async () => Response.json({}, { status: 404 });
+  await assert.rejects(
+    getProduct('clay-bowl', new AbortController().signal),
+    (error) => error instanceof CatalogError && error.status === 404,
+  );
+});
+
+test('origin and media URLs enforce production HTTPS and resolve backend-relative photos', () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  assert.throws(() => catalogOrigin('http://stage.example'), /secure site origin/);
+  assert.throws(() => catalogOrigin('https://stage.example/api'), /secure site origin/);
+  assert.equal(productImageURL(product.image_url), 'https://stage.example/media/products/1');
+  assert.equal(productImageURL(''), undefined);
+  assert.equal(productImageURL('javascript:alert(1)'), undefined);
+  assert.equal(productImageURL('https://secret:secret@stage.example/photos/1'), undefined);
+  globalThis.__DEV__ = true;
+  assert.equal(catalogOrigin('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
+});
