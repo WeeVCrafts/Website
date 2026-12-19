@@ -228,16 +228,22 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 			return err
 		}
 		sourceKey := fmt.Sprintf("fulfillment:%d:%d:%d", orderID, sellerID, revision+1)
+		noticeTitle := "Delivery update"
+		noticeEvent := ""
+		if currentStatus == "pending" && status == "processing" {
+			noticeTitle = "Order confirmed by seller"
+			noticeEvent = "order.confirmed_by_seller"
+		}
 		if _, err := tx.Exec(transactionContext, `
-			INSERT INTO notifications (user_id, kind, title, body, link_url, source_key)
-			SELECT target.user_id, 'order', 'Delivery update', $1,
+			INSERT INTO notifications (user_id, kind, event_type, title, body, link_url, source_key)
+			SELECT target.user_id, 'order', $5, $6, $1,
 			       CASE WHEN target.company THEN '/admin/orders?order=' || $2 ELSE '/orders/' || $2 END, $3
 			FROM (
 				SELECT o.user_id, FALSE AS company FROM orders o WHERE o.id=$4
 				UNION
 				SELECT ur.user_id, TRUE AS company FROM user_roles ur WHERE ur.role_slug IN ('admin','super_admin')
 			) target
-			ON CONFLICT (user_id, source_key) WHERE source_key IS NOT NULL DO NOTHING`, fmt.Sprintf("Order %s is now %s.", orderNumber, nextStage.Label()), orderNumber, sourceKey, orderID); err != nil {
+			ON CONFLICT (user_id, source_key) WHERE source_key IS NOT NULL DO NOTHING`, fmt.Sprintf("Order %s is now %s.", orderNumber, nextStage.Label()), orderNumber, sourceKey, orderID, noticeEvent, noticeTitle); err != nil {
 			return err
 		}
 		if currentStatus != "shipped" && status == "shipped" {

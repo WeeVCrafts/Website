@@ -29,15 +29,29 @@ func SanitizeTemplateText(raw string, maxRunes int) (string, bool) {
 	return collapsed, collapsed != ""
 }
 
+func isSellerRecipient(templateKey, eventType string) bool {
+	if strings.HasPrefix(templateKey, "seller") {
+		return true
+	}
+	if strings.HasPrefix(templateKey, "customer") || eventType == "order.confirmed_by_seller" {
+		return false
+	}
+	return strings.HasSuffix(eventType, "_seller") || strings.HasPrefix(eventType, "seller.")
+}
+
 // DefaultWhatsAppDetails returns a concise, PII-free summary string matched
 // dynamically to the recipient role templateKey and normalized eventType.
 func DefaultWhatsAppDetails(templateKey, eventType, reference string) string {
-	isSeller := strings.HasPrefix(templateKey, "seller") || strings.HasSuffix(eventType, "_seller")
+	isSeller := isSellerRecipient(templateKey, eventType)
 	switch eventType {
 	case "order.paid":
-		return "Payment verified for your order. Our maker is confirming availability and preparing your craft."
+		return "Payment verified for your order. Waiting for the maker to confirm availability and start preparing your craft."
 	case "order.paid_seller":
-		return "New paid order waiting for your confirmation. Accept the order and verify pickup address in Seller Studio."
+		return "New order booked and waiting for your confirmation. Accept the order and verify pickup address in Seller Studio."
+	case "order.confirmed_by_seller":
+		return "Great news! Your maker confirmed the order and has started preparing your handcrafted pieces."
+	case "order.review_prompt":
+		return "Your order has been delivered! Share your star rating and verified review on WeevCrafts."
 	case "seller.acceptance_overdue":
 		return "Action overdue (24h+): please accept or update this paid order immediately in Seller Studio."
 	case "package.packed":
@@ -51,9 +65,9 @@ func DefaultWhatsAppDetails(templateKey, eventType, reference string) string {
 	case "package.out_for_delivery":
 		return "Your parcel is out for delivery today. Please keep your phone reachable for courier coordination."
 	case "package.delivered":
-		return "Parcel delivered! Please record an unboxing video and confirm opening status (or report any issue within 48h)."
+		return "Your order has been delivered! Record an unboxing video within 48h if needed and leave a rating & review on WeevCrafts."
 	case "package.delivered_seller":
-		return "Buyer delivery confirmed. The 7-day settlement hold window for this parcel has started."
+		return "Order delivered to the buyer. The 7-day settlement hold window for this parcel has started."
 	case "package.ndr":
 		if isSeller {
 			return "Courier reported a delivery exception (NDR). Monitor buyer reschedule or support instructions in Packages."
@@ -152,7 +166,7 @@ func fallbackRef(ref, def string) string {
 // WhatsAppGoSlug produces a Meta-compatible URL suffix containing only
 // [A-Za-z0-9._-] for dynamic Call-To-Action URL buttons pointing to /go/{{1}}.
 func WhatsAppGoSlug(templateKey, eventType, reference, actionPath string) string {
-	isSeller := strings.HasPrefix(templateKey, "seller") || strings.HasSuffix(eventType, "_seller")
+	isSeller := isSellerRecipient(templateKey, eventType) || strings.HasPrefix(actionPath, "/seller-admin")
 	orderNum := extractOrderSlugID(actionPath, reference)
 	ticketID := extractQueryInt(actionPath, "ticket_id")
 	submissionID := extractQueryInt(actionPath, "submission_id")
@@ -178,6 +192,9 @@ func WhatsAppGoSlug(templateKey, eventType, reference, actionPath string) string
 			return "ss-" + ticketID
 		}
 		return "s-support"
+	}
+	if eventType == "order.review_prompt" || strings.HasPrefix(actionPath, "/account/reviews") {
+		return "c-reviews"
 	}
 	if templateKey == "customer_support" || strings.HasPrefix(actionPath, "/account/support") {
 		if ticketID != "" {
@@ -233,6 +250,8 @@ func ResolveWhatsAppGoTarget(slug string) (string, bool) {
 		return "/seller-admin/support", true
 	case "c-orders":
 		return "/orders", true
+	case "c-reviews":
+		return "/account/reviews", true
 	case "c-support":
 		return "/account/support", true
 	}

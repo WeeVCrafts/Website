@@ -23,8 +23,10 @@ func TestWhatsAppGoSlugAndResolveRoundTrip(t *testing.T) {
 		name, key, event, ref, action, wantSlug, wantTarget string
 	}{
 		{"buyer paid", "customer_order", "order.paid", "WC-101", "/orders/WC-101", "o-WC-101", "/orders/WC-101"},
+		{"buyer seller confirmed", "customer_order", "order.confirmed_by_seller", "WC-101", "/orders/WC-101", "o-WC-101", "/orders/WC-101"},
 		{"buyer shipped", "customer_order", "package.shipped", "WC-101", "/orders/WC-101?tab=packages", "op-WC-101", "/orders/WC-101?tab=packages"},
 		{"buyer delivered", "customer_order", "package.delivered", "WC-101", "/orders/WC-101/fulfillment", "ot-WC-101", "/orders/WC-101?tab=returns&task=new"},
+		{"buyer review prompt", "customer_order", "order.review_prompt", "WC-101", "/account/reviews", "c-reviews", "/account/reviews"},
 		{"buyer refund", "customer_order", "refund.processed", "WC-101", "/orders/WC-101?tab=returns", "or-WC-101", "/orders/WC-101?tab=returns"},
 		{"buyer claim", "customer_order", "claim.approved", "WC-101", "/orders/WC-101/fulfillment", "or-WC-101", "/orders/WC-101?tab=returns"},
 		{"buyer support", "customer_support", "support.reply", "42", "/account/support?ticket_id=42#ticket-42", "cs-42", "/account/support?ticket_id=42#ticket-42"},
