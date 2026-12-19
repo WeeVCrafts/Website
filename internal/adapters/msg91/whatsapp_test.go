@@ -72,7 +72,7 @@ func TestMSG91WhatsAppSendsEventOverrideWithDetailsAndButton(t *testing.T) {
 		if comp["button_1"]["subtype"] != "url" || comp["button_1"]["value"] == "" {
 			t.Fatalf("expected url button component, got %+v", comp["button_1"])
 		}
-		w.Write([]byte(`{"status":"success","request_id":"req_wa_123"}`))
+		w.Write([]byte(`{"status":"success","hasError":false,"data":"Your request is in process, check delivery reports for status","errors":null,"request_id":"req_wa_123"}`))
 	}, templates)
 
 	res, err := s.SendTransactionalWhatsApp(context.Background(), ports.WhatsAppJob{
@@ -121,5 +121,13 @@ func TestMSG91WhatsAppFallsBackToBaseTemplateAndRejectsInvalidInput(t *testing.T
 	})
 	if badErr == nil || badRes.Outcome != "skipped" || badRes.ProviderName != "msg91" || called != 1 {
 		t.Fatalf("expected invalid job to be skipped without HTTP call, got %+v err=%v calls=%d", badRes, badErr, called)
+	}
+
+	rawSender, err := NewWhatsApp("fixture-only-authentication-key", "8919084232", templates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(rawSender.endpoint, "/bulk/") {
+		t.Fatalf("expected MSG91 endpoint with trailing slash to avoid 301 redirect, got %q", rawSender.endpoint)
 	}
 }

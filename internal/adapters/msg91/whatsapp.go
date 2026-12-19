@@ -59,7 +59,7 @@ func NewWhatsApp(key, integratedNumber string, templates map[string]WhatsAppTemp
 		key:              key,
 		integratedNumber: num,
 		templates:        copied,
-		endpoint:         "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk",
+		endpoint:         "https://control.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/bulk/",
 		client:           &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}, nil
 }
@@ -169,24 +169,27 @@ func (s *WhatsAppSender) SendTransactionalWhatsApp(ctx context.Context, job port
 		return uncertain, errors.New("WhatsApp response uncertain")
 	}
 	var parsed struct {
-		Status    string `json:"status"`
-		RequestID string `json:"request_id"`
-		Data      struct {
-			RequestID string `json:"request_id"`
-		} `json:"data"`
+		Status    string          `json:"status"`
+		HasError  bool            `json:"hasError"`
+		RequestID string          `json:"request_id"`
+		Data      json.RawMessage `json:"data"`
 	}
 	_ = json.Unmarshal(raw, &parsed)
-	reqID := parsed.RequestID
-	if reqID == "" {
-		reqID = parsed.Data.RequestID
+	reqID := strings.TrimSpace(parsed.RequestID)
+	if reqID == "" && len(parsed.Data) > 0 && parsed.Data[0] == '{' {
+		var dataObj struct {
+			RequestID string `json:"request_id"`
+		}
+		_ = json.Unmarshal(parsed.Data, &dataObj)
+		reqID = strings.TrimSpace(dataObj.RequestID)
 	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && (strings.EqualFold(parsed.Status, "success") || reqID != "") {
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !parsed.HasError && (strings.EqualFold(parsed.Status, "success") || reqID != "") {
 		if reqID == "" {
 			reqID = "wa-accepted"
 		}
 		return ports.WhatsAppResult{Outcome: "accepted", ProviderID: reqID, ProviderName: "msg91"}, nil
 	}
-	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+	if (resp.StatusCode >= 400 && resp.StatusCode < 500) || (resp.StatusCode >= 200 && resp.StatusCode < 300 && (parsed.HasError || strings.EqualFold(parsed.Status, "fail"))) {
 		return ports.WhatsAppResult{Outcome: "rejected", ProviderName: "msg91"}, errors.New("WhatsApp request rejected by provider")
 	}
 	return uncertain, errors.New("WhatsApp submission uncertain")
