@@ -78,7 +78,7 @@ func TestWhatsAppDeliveryTrackingMonotonicAndRoleEvents(t *testing.T) {
 		{ProviderMessageID: wamid, State: "sent", At: now},
 		{ProviderMessageID: wamid, State: "read", At: now.Add(2 * time.Minute)},
 		{ProviderMessageID: wamid, State: "delivered", At: now.Add(3 * time.Minute)}, // out-of-order regression must be ignored
-		{ProviderMessageID: "wamid.unknown", State: "delivered", At: now},              // unknown wamid cleanly ignored
+		{ProviderMessageID: "wamid.unknown", State: "delivered", At: now},            // unknown wamid cleanly ignored
 	} {
 		if err := repo.RecordWhatsAppDeliveryEvent(ctx, ev); err != nil {
 			t.Fatalf("record delivery event %+v: %v", ev, err)
@@ -134,5 +134,52 @@ func TestWhatsAppDeliveryTrackingMonotonicAndRoleEvents(t *testing.T) {
 	}
 	if !strings.Contains(settleDetail, "₹91.00") {
 		t.Fatalf("expected formatted INR amount in settlement detail, got %q", settleDetail)
+	}
+}
+
+func TestWhatsAppDeferredReview(t *testing.T) {
+	x := newMarketplaceFixtureWithPool(t, isolatedRolePool(t, false))
+	ctx := t.Context()
+	uid := x.f.userIDs[0]
+	if _, err := x.pool.Exec(ctx, `UPDATE users SET phone='+919876500010' WHERE id=$1`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `INSERT INTO notifications(user_id,kind,event_type,title,body,link_url,source_key)
+ SELECT $1,'order','order.review_prompt','Rate and review your delivered order','Review your order','/account/reviews',$2::text||seller FROM generate_series(1,2) seller`, uid, fmt.Sprintf("order-review-prompt:%d:", x.order.ID)); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewWhatsAppRepository(x.pool)
+	if job, ok, err := repo.ClaimWhatsApp(ctx); ok || err != nil {
+		t.Fatal(job.EventType, err)
+	}
+	if _, err := x.pool.Exec(ctx, `UPDATE transactional_whatsapp SET created_at=now()-interval '13 hours' WHERE event_type='order.review_prompt'`); err != nil {
+		t.Fatal(err)
+	}
+	if job, ok, err := repo.ClaimWhatsApp(ctx); !ok || err != nil || job.EventType != "order.review_prompt" || strings.Contains(job.Details, "delivered") {
+		t.Fatal(job.EventType, err)
+	}
+	if job, ok, err := repo.ClaimWhatsApp(ctx); ok || err != nil {
+		t.Fatal("duplicate prompt", job.EventType, err)
+	}
+}
+
+func TestWhatsAppConcurrentSellerBooking(t *testing.T) {
+	x := newMarketplaceFixtureWithPool(t, isolatedRolePool(t, false))
+	x.capture(t)
+	ctx := t.Context()
+	results := make(chan error, 6)
+	for range cap(results) {
+		go func() { results <- x.repo.NotifySellers(ctx, x.order.ID) }()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var notices, queued int
+	if err := x.pool.QueryRow(ctx, `SELECT count(*),count(w.id) FROM notifications n
+ LEFT JOIN transactional_whatsapp w ON w.notification_id=n.id
+ WHERE n.user_id=$1 AND n.event_type='order.paid_seller' AND n.link_url=$2`, x.f.ownerID, "/seller-admin/orders/"+x.order.OrderNumber+"/fulfillment").Scan(&notices, &queued); err != nil || notices != 1 || queued != 1 {
+		t.Fatalf("notices=%d queued=%d err=%v", notices, queued, err)
 	}
 }

@@ -353,10 +353,13 @@ func TestLiveHomeUsesLocalHTMXAndDocumentSearch(t *testing.T) {
 		t.Fatalf("expected status 200, got %d", recorder.Code)
 	}
 	body := recorder.Body.String()
+	if strings.Count(body, `href="#page"`) != 1 {
+		t.Fatal("expected a single link to the main content")
+	}
 	for _, expected := range []string{
 		`method="get" action="/search"`,
 		`hx-indicator="#global-search-indicator"`,
-		`<a class="skip-link" href="#page">Skip to content</a>`,
+		`<a class="ui-skip-link" href="#page">Skip to main content</a>`,
 		`<main id="page"`,
 	} {
 		if !strings.Contains(body, expected) {

@@ -31,6 +31,53 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 			FROM notifications n WHERE m.status='queued' AND m.notification_id=n.id AND NOT marketplace_package_notice_current(n)`); e != nil {
 			return e
 		}
+		// Only fold unsent rows with the same cancellation identity. An order
+		// can contain several independently cancelled items and sellers.
+		if _, e := tx.Exec(ctx, `
+		    UPDATE transactional_whatsapp w SET status='skipped',
+				outcome_reason='cancellation_resolved',updated_at=now()
+		    FROM notifications n JOIN marketplace_cancellations c
+		      ON c.id=substring(n.source_key FROM '^marketplace-cancellation:([0-9]{1,18}):requested$')::bigint
+		    WHERE w.status='queued' AND w.notification_id=n.id
+		      AND w.event_type='cancellation.requested' AND c.status IN ('completed','rejected')`); e != nil {
+			return e
+		}
+		if _, e := tx.Exec(ctx, `
+		    WITH merged AS (
+				UPDATE transactional_whatsapp done
+				SET detail_text=CASE WHEN r.status='requested' THEN 'Refund pending approval: ' ||
+				    '₹' || to_char((r.amount_cents+r.shipping_cents)::numeric/100,'FM999999999999990.00') ||
+				    '. Check Returns & refunds for progress.' ELSE 'Check Returns & refunds for the latest refund status.' END, updated_at=now()
+				FROM notifications n
+				JOIN marketplace_cancellations c ON c.id=substring(n.source_key FROM '^marketplace-cancellation:([0-9]{1,18}):completed$')::bigint
+				JOIN marketplace_refunds r ON r.request_key='cancel-refund:'||c.request_key AND r.order_id=c.order_id AND r.order_item_id=c.order_item_id AND r.kind='cancellation'
+				JOIN notifications rn ON rn.user_id=n.user_id AND rn.source_key='marketplace-refund:'||r.id||':requested'
+				JOIN transactional_whatsapp pending ON pending.notification_id=rn.id
+				WHERE done.notification_id=n.id AND done.role_slug='customer'
+				  AND done.status='queued' AND done.event_type='cancellation.completed'
+				  AND pending.status='queued' AND pending.event_type='refund.pending'
+				RETURNING pending.id
+		    )
+		    UPDATE transactional_whatsapp SET status='skipped',outcome_reason='included_in_cancellation',updated_at=now()
+		    WHERE id IN (SELECT id FROM merged) AND status='queued'`); e != nil {
+			return e
+		}
+		// The in-app prompt stays immediate. Avoid asking again after a review.
+		if _, e := tx.Exec(ctx, `
+		    UPDATE transactional_whatsapp w SET status='skipped',outcome_reason='reviewed_or_prompted',updated_at=now()
+		    FROM notifications n
+		    WHERE w.status='queued' AND w.event_type='order.review_prompt' AND w.notification_id=n.id
+		      AND n.source_key LIKE 'order-review-prompt:%'
+		      AND (EXISTS (SELECT 1 FROM product_reviews pr WHERE pr.user_id=n.user_id
+				  AND pr.order_id=substring(n.source_key FROM '^order-review-prompt:([0-9]{1,18}):')::bigint)
+				OR EXISTS (SELECT 1 FROM notifications other JOIN transactional_whatsapp earlier
+				    ON earlier.notification_id=other.id
+				    WHERE other.user_id=n.user_id AND earlier.id<w.id
+				      AND earlier.event_type='order.review_prompt'
+				      AND earlier.status IN ('queued','submitting','accepted','uncertain')
+				      AND split_part(other.source_key,':',2)=split_part(n.source_key,':',2)))`); e != nil {
+			return e
+		}
 		e := tx.QueryRow(ctx, `
 			SELECT m.id, m.user_id, m.template_key,
 			       CASE WHEN COALESCE(u.whatsapp_same_as_phone,true) OR length(trim(u.whatsapp_phone))=0 THEN u.phone ELSE u.whatsapp_phone END,
@@ -41,6 +88,7 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 			LEFT JOIN notifications n ON n.id=m.notification_id
 			LEFT JOIN marketplace_packages p ON p.id=n.marketplace_package_id
 			WHERE m.status='queued' AND m.expires_at>now()
+		      AND (m.event_type <> 'order.review_prompt' OR m.created_at <= now()-interval '12 hours')
 			ORDER BY m.id
 			FOR UPDATE OF m SKIP LOCKED
 			LIMIT 1`).Scan(&job.ID, &job.UserID, &job.TemplateKey, &job.Phone, &job.Reference, &job.Update, &job.ActionPath, &job.EventType, &job.Details, &courier, &awb, &pickupRef)
@@ -55,6 +103,28 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 		return e
 	})
 	if err == nil && claimed {
+		switch job.EventType {
+		case "order.paid":
+			job.Details = "Your maker will check availability and confirm the order."
+		case "order.paid_seller":
+			job.Details = "Confirm the order and check the pickup address in Seller Studio."
+		case "order.review_prompt":
+			job.Update, job.Details = "Share your feedback", "Leave a rating and a short review to help other shoppers."
+		case "order.confirmed_by_seller":
+			job.Details = "Your maker is preparing your items. Open your order for shipping updates."
+		case "package.delivered":
+			job.Update, job.Details = "Parcel delivered", "Record an unboxing video and confirm opening, or report a problem within 48 hours."
+		case "cancellation.completed":
+			if job.TemplateKey == "seller_order" {
+				job.Details = "Hold the affected parcel and check the remaining items in Packages."
+			}
+		case "cancellation.requested":
+			if job.TemplateKey == "seller_order" {
+				job.Details = "Pause handover and check pickup status in Packages."
+			} else {
+				job.Details = "Check Returns & refunds for the decision."
+			}
+		}
 		job.Details = enrichWhatsAppShippingDetails(job.EventType, job.Details, courier, awb, pickupRef)
 	}
 	return

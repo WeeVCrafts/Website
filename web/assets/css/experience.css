@@ -215,7 +215,18 @@ html { scroll-padding-block: calc(var(--ui-header-height,72px) + 16px) calc(var(
   .storefront-body .product-copy .price strong { font-size: 16px; }
   .storefront-body .empty-state { grid-column: 1/-1; }
   .storefront-body .gallery { display: flex; flex-direction: column; }
-  .storefront-body .detail-grid { grid-template-columns: minmax(0,1fr); gap: 24px; }
+  .storefront-body .detail-grid { position: relative; grid-template-columns: minmax(0,1fr); gap: 24px; }
+  /* Keep the live variant badge in the same corner as on product cards,
+     clear of the fixed purchase bar and opposite the wishlist control. */
+  .storefront-body .product-detail .detail-copy { position: static; }
+  .storefront-body .product-detail [data-selected-variant-badge] {
+    position: absolute;
+    inset: 10px auto auto 10px;
+    z-index: 2;
+    max-width: calc(100% - 82px);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
   .storefront-body .gallery-caption { margin-top: 0; }
   .storefront-body .gallery-main { order: 0; }
   .storefront-body .gallery > .thumbs { order: 1; flex-direction: row; align-self: stretch; min-width: 0; max-width: 100%; max-height: none; overflow-x: auto; overflow-y: hidden; margin-top: 12px; padding: 5px; }

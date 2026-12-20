@@ -70,7 +70,23 @@ func (s *WhatsAppSender) resolveTemplate(job ports.WhatsAppJob) (WhatsAppTemplat
 			return t, true
 		}
 	}
-	t, ok := s.templates[strings.TrimSpace(job.TemplateKey)]
+	// V2 is opt-in per audience after provider approval. Preserve explicit
+	// event overrides and keep reviews, payouts and support on existing routes.
+	key := strings.TrimSpace(job.TemplateKey)
+	if key == "customer_order" || key == "seller_order" {
+		switch job.EventType {
+		case "order.paid", "order.paid_seller", "order.confirmed_by_seller",
+			"package.packed", "package.booked_seller", "package.shipped", "package.dispatched",
+			"package.out_for_delivery", "package.delivered", "package.delivered_seller",
+			"package.ndr", "package.rto", "cancellation.requested", "cancellation.completed",
+			"cancellation.rejected", "refund.pending", "refund.processed":
+			if v, ok := s.templates[key+"_v2"]; ok && v.Name == "weevcrafts_"+key+"_v2" &&
+				v.BodyParams == 3 && v.IncludeURLButton && (v.URLButtonMode == "" || v.URLButtonMode == "slug") {
+				return v, true
+			}
+		}
+	}
+	t, ok := s.templates[key]
 	if !ok || strings.TrimSpace(t.Name) == "" {
 		return WhatsAppTemplate{}, false
 	}
@@ -185,7 +201,7 @@ func (s *WhatsAppSender) SendTransactionalWhatsApp(ctx context.Context, job port
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 && !parsed.HasError && (strings.EqualFold(parsed.Status, "success") || reqID != "") {
 		if reqID == "" {
-			reqID = "wa-accepted"
+			return uncertain, errors.New("WhatsApp acceptance missing request ID")
 		}
 		return ports.WhatsAppResult{Outcome: "accepted", ProviderID: reqID, ProviderName: "msg91"}, nil
 	}

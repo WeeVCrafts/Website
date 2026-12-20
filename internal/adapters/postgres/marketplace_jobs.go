@@ -373,7 +373,18 @@ func (r *MarketplaceRepository) EnqueueScheduled(ctx context.Context, kind, key 
 	return err
 }
 func (r *MarketplaceRepository) NotifySellers(ctx context.Context, order int64) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO notifications(user_id,kind,event_type,title,body,link_url) SELECT s.owner_user_id,'order','order.paid_seller','New paid order','Accept and prepare your items for order '||o.order_number,'/seller-admin/orders/'||o.order_number||'/fulfillment' FROM seller_fulfillments sf JOIN sellers s ON s.id=sf.seller_id JOIN orders o ON o.id=sf.order_id WHERE o.id=$1 AND NOT EXISTS(SELECT 1 FROM notifications WHERE user_id=s.owner_user_id AND link_url='/seller-admin/orders/'||o.order_number||'/fulfillment' AND title='New paid order')`, order)
+	// The source key serializes concurrent retries. Keep the existence check
+	// for notices created before seller bookings used source keys.
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO notifications(user_id,kind,event_type,title,body,link_url,source_key)
+		SELECT s.owner_user_id,'order','order.paid_seller','New paid order',
+			'Accept and prepare your items for order '||o.order_number,
+			'/seller-admin/orders/'||o.order_number||'/fulfillment','seller-booking:'||o.id
+		FROM seller_fulfillments sf JOIN sellers s ON s.id=sf.seller_id JOIN orders o ON o.id=sf.order_id
+		WHERE o.id=$1 AND NOT EXISTS(
+			SELECT 1 FROM notifications WHERE user_id=s.owner_user_id
+			AND link_url='/seller-admin/orders/'||o.order_number||'/fulfillment' AND title='New paid order')
+		ON CONFLICT(user_id,source_key) WHERE source_key IS NOT NULL DO NOTHING`, order)
 	return err
 }
 

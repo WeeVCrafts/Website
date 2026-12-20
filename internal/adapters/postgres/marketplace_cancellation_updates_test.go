@@ -20,9 +20,12 @@ func (r *marketplaceEmailRecorder) Send(_ context.Context, message ports.EmailMe
 }
 
 func TestMarketplaceCancellationPickupEvidenceAndBuyerUpdates(t *testing.T) {
-	x := newMarketplaceFixture(t)
+	x := newMarketplaceFixtureWithPool(t, isolatedRolePool(t, false))
 	x.capture(t)
 	ctx := t.Context()
+	if _, err := x.pool.Exec(ctx, `UPDATE users SET phone=CASE WHEN id=$1 THEN '+919876500010' ELSE '+919876500020' END WHERE id IN ($1,$2)`, x.f.userIDs[0], x.f.ownerID); err != nil {
+		t.Fatal(err)
+	}
 	if err := x.repo.Act(ctx, x.f.ownerID, x.command("accept")); err != nil {
 		t.Fatal(err)
 	}
@@ -148,5 +151,29 @@ func TestMarketplaceCancellationPickupEvidenceAndBuyerUpdates(t *testing.T) {
 	}
 	if requested != 1 || cancelled != 1 || pending != 1 || refunds != 1 {
 		t.Fatalf("unexpected event counts: requested=%d, cancelled=%d, pending=%d, refunds=%d", requested, cancelled, pending, refunds)
+	}
+
+	repo := NewWhatsAppRepository(x.pool)
+	got := map[int64]int{}
+	for i := 0; i < 30; i++ {
+		job, ok, err := repo.ClaimWhatsApp(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			break
+		}
+		switch job.EventType {
+		case "cancellation.requested", "refund.pending":
+			t.Fatalf("redundant %s", job.EventType)
+		case "cancellation.completed":
+			got[job.UserID]++
+			if (job.UserID == x.f.userIDs[0]) != strings.Contains(job.Details, "₹10.00") {
+				t.Fatalf("wrong role-specific refund detail %q", job.Details)
+			}
+		}
+	}
+	if got[x.f.userIDs[0]] != 1 || got[x.f.ownerID] != 1 {
+		t.Fatal(got)
 	}
 }

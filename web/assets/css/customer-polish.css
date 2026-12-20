@@ -694,3 +694,17 @@ html {scroll-padding-block-start:90px;}
 .storefront-body .detail-copy .product-delivery-check input { background: var(--paper,#fffdf8); min-height: 44px; }
 .storefront-body .detail-copy .product-delivery-check [role="status"]:empty { min-height: 0; margin: 0; }
 .storefront-body .checkout-summary .checkout-delivery-charge-note { display: block; margin: -.15rem 0 .8rem; color: var(--muted); font-size: .875rem; line-height: 1.45; }
+
+/* Preserve the purchase controls when names, links or text sizing grow. */
+.storefront-body .detail-copy { min-width: 0; }
+.storefront-body .detail-copy :is(h1, p, a, summary, [role="status"]),
+.storefront-body .product-card :is(h2, h3, a) { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .storefront-body .detail-copy :is(a, button, input, select, summary) {
+    scroll-margin-block: 6rem calc(7rem + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storefront-body .product-card, .storefront-body .product-card img,
+  .storefront-body .gallery-main img { animation: none; transition: none; }
+}

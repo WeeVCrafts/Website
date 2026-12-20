@@ -131,3 +131,39 @@ func TestMSG91WhatsAppFallsBackToBaseTemplateAndRejectsInvalidInput(t *testing.T
 		t.Fatalf("expected MSG91 endpoint with trailing slash to avoid 301 redirect, got %q", rawSender.endpoint)
 	}
 }
+
+func TestMSG91WhatsAppMissingReceiptIsUncertain(t *testing.T) {
+	s := testWhatsAppSender(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"success"}`)) }, map[string]WhatsAppTemplate{"seller_order": {Name: "weevcrafts_seller_order", Language: "en", BodyParams: 2}})
+	result, err := s.SendTransactionalWhatsApp(t.Context(), ports.WhatsAppJob{TemplateKey: "seller_order", EventType: "order.paid_seller", Phone: "9876543210", Reference: "WC-777", Update: "New paid order"})
+	if err == nil || result.Outcome != "uncertain" || result.ProviderID != "" {
+		t.Fatal(result, err)
+	}
+}
+
+func TestOrderTemplateV2AudienceAndFallback(t *testing.T) {
+	s := &WhatsAppSender{templates: map[string]WhatsAppTemplate{
+		"customer_order": {Name: "customer_base"}, "seller_order": {Name: "seller_base"},
+		"package.shipped": {Name: "specific"},
+	}}
+	check := func(key, event, want string) {
+		t.Helper()
+		got, ok := s.resolveTemplate(ports.WhatsAppJob{TemplateKey: key, EventType: event})
+		if !ok || got.Name != want {
+			t.Fatalf("%s %s: %q", key, event, got.Name)
+		}
+	}
+	check("customer_order", "cancellation.completed", "customer_base")
+	for _, role := range []string{"customer", "seller"} {
+		key := role + "_order"
+		v := WhatsAppTemplate{Name: "weevcrafts_" + key + "_v2", Language: "en", BodyParams: 3, IncludeURLButton: true}
+		s.templates[key+"_v2"] = v
+		check(key, "cancellation.completed", v.Name)
+		check(key, "refund.processed", v.Name)
+		check(key, "package.shipped", "specific")
+		check(key, "order.review_prompt", role+"_base")
+		check(key, "settlement.paid", role+"_base")
+		v.BodyParams = 2
+		s.templates[key+"_v2"] = v
+		check(key, "cancellation.completed", role+"_base")
+	}
+}

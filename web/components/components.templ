@@ -10,7 +10,6 @@ templ Header(p viewmodels.CustomerPage) {
     if p.Route=="/" {
      @HomepageUtility(p)
     }
-    <a class="skip-link" href="#page">Skip to content</a>
     <div class="header-main container">
       <div class="header-left">
         <button class="icon-button menu-toggle" type="button" x-ref="menuButton" aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)">@Icon("menu")<span>Menu</span></button>
