@@ -369,7 +369,7 @@ func (p *mobilePush) Handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeLocalJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"enabled": enabled, "device_count": count, "role": roleSlug}})
-	case http.MethodPost:
+	case http.MethodPost, http.MethodPatch:
 		var in struct {
 			Token    string `json:"token"`
 			Platform string `json:"platform"`
@@ -398,6 +398,23 @@ func (p *mobilePush) Handle(w http.ResponseWriter, r *http.Request) {
 		var active bool
 		if err := p.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id WHERE u.id=$1 AND u.status='active' AND ur.role_slug=$2 AND (SELECT count(*) FROM user_roles ur2 WHERE ur2.user_id=u.id)=1)`, s.UserID, roleSlug).Scan(&active); err != nil || !active {
 			writeLocalJSON(w, http.StatusForbidden, map[string]string{"error": "Account is not eligible for mobile notifications."})
+			return
+		}
+		// Token refresh never grants permission. Replace an existing registration
+		// for this authenticated session only, keeping its delivery cursor.
+		if r.Method == http.MethodPatch {
+			tag, err := p.pool.Exec(r.Context(), `WITH prior AS (
+ SELECT token_hash FROM mobile_push_subscriptions WHERE user_id=$1 AND session_hash=$2 AND platform=$3 AND role_slug=$4 AND expires_at>now()
+ ORDER BY updated_at DESC,token_hash LIMIT 1 FOR UPDATE
+ )
+ UPDATE mobile_push_subscriptions SET token_hash=$5,token=$6,updated_at=now()
+ WHERE token_hash=(SELECT token_hash FROM prior) AND user_id=$1 AND session_hash=$2`,
+				s.UserID, hash, in.Platform, roleSlug, pushHash(in.Token), in.Token)
+			if err != nil {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			writeLocalJSON(w, http.StatusOK, map[string]any{"data": map[string]bool{"enabled": tag.RowsAffected() == 1}})
 			return
 		}
 		_, err := p.pool.Exec(r.Context(), `INSERT INTO mobile_push_subscriptions(token_hash,token,platform,device_id,user_id,role_slug,session_hash,expires_at,last_notification_id,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,COALESCE((SELECT max(id) FROM notifications WHERE user_id=$5),0),NOW()) ON CONFLICT(token_hash) DO UPDATE SET platform=EXCLUDED.platform,device_id=EXCLUDED.device_id,user_id=EXCLUDED.user_id,role_slug=EXCLUDED.role_slug,session_hash=EXCLUDED.session_hash,expires_at=EXCLUDED.expires_at,last_notification_id=CASE WHEN mobile_push_subscriptions.user_id=EXCLUDED.user_id THEN mobile_push_subscriptions.last_notification_id ELSE EXCLUDED.last_notification_id END,updated_at=NOW()`, pushHash(in.Token), in.Token, in.Platform, in.DeviceID, s.UserID, roleSlug, hash, s.ExpiresAt)

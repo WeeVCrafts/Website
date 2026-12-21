@@ -2,14 +2,14 @@
 
 Android and iOS client for the WeevCrafts Go marketplace. It uses the website catalog and account credentials, with native workspaces for customers, sellers, shipping support, admins and super admins.
 
-The Go backend lives in `C:/Users/Vinay/Downloads/Website`. Set the app to the same Go backend origin as the website. Both clients use the same account, cart, packing and order services.
+The Go website and API live in the parent directory. Read [the release plan](../docs/phased-release-plan.md) before testing. Web and native clients share one backend.
 
 ## Run the app
 
 1. Install Node 24 and run `npm ci` in this folder.
-2. Copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_API_URL` to the WeevCrafts Go origin, such as the approved HTTPS staging host. For read-only catalog verification, `https://weevcrafts.com` serves the public catalog.
-3. Run `npm start` and open Expo Go or a compatible development build on an Android device or iPhone. Press `a` to launch a configured Android emulator. For a local backend use its reachable origin. An Android emulator reaches the Windows host as `10.0.2.2`.
-4. Use a development build with native SDKs for the later Razorpay, native push and verified-link milestones. Use macOS or Expo Build for iOS binary compilation and signing.
+2. For local QA, use the [isolated Docker stack](../docs/phase-0-local-baseline.md). Set `EXPO_PUBLIC_API_URL=http://127.0.0.1:19080` in a private .env.local. Preview and production both use live services. Keep synthetic data and mutations local.
+3. Run `npm run check` and `npm test` during implementation. Defer native builds and platform exports until all phases are implemented.
+4. At final verification, run both development clients against the local stack. Use adb reverse for Android. Verify native integrations on physical devices before release.
 
 The Expo web target helps inspect layout. Its browser must be able to reach the configured API origin with applicable cross-origin policy. The deployed Go API and app use native HTTPS on Android and iOS. Browser QA can use a local fixture and native QA can use the real configured backend.
 
@@ -17,7 +17,7 @@ The Expo web target helps inspect layout. Its browser must be able to reach the 
 
 - `npm run check` runs TypeScript and Expo ESLint.
 - `npm test` tests catalog parsing, pagination, role permissions, session validation and authenticated API requests with isolated HTTP fixtures.
-- `npm run api:generate` regenerates client types from the Website checkout’s `docs/api/openapi.yaml`. This command uses the workspace layout agreed in the plan. Commit contract and generated types in sync when source control for the mobile project is configured.
+- `npm run api:generate` regenerates client types from the Website checkout’s `docs/api/openapi.yaml`. Run it from this folder and keep the generated types in sync with the contract.
 - `npx expo export --platform all` creates client bundles for compatibility checks. Signed device builds are a separate milestone.
 
 ## Catalog preview verification

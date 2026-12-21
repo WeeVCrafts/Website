@@ -20,6 +20,7 @@ export type PublicCategory = {
   display_order: number;
   show_in_navigation: boolean;
   product_count: number;
+  in_stock_count?: number;
 };
 
 export type PublicMaker = {
@@ -72,6 +73,8 @@ export type PublicHeroMotion = {
 };
 
 export type PublicBootstrap = {
+  contract_version?: number;
+  storefront_revision?: number;
   featured_products: Product[];
   categories: PublicCategory[];
   hero_slides?: PublicHeroSlide[];
@@ -255,11 +258,15 @@ export async function getCatalogPage(
   offset: number,
   signal: AbortSignal,
   category?: string,
+  price?: string,
+  stocked?: boolean,
 ): Promise<CatalogPage> {
   const parameters = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
   if (query) parameters.set('q', query);
   if (sort) parameters.set('sort', sort);
   if (category) parameters.set('category', category);
+  if (price) parameters.set('price', price);
+  if (stocked) parameters.set('availability', 'in-stock');
 
   const result = await fetchJSON('/api/v1/search?' + parameters.toString(), signal);
   if (
@@ -284,8 +291,10 @@ export async function getCatalogPage(
 }
 
 export async function getPublicBootstrap(signal: AbortSignal, token?: string): Promise<PublicBootstrap> {
-  const result = await fetchJSON('/api/v1/mobile/public/bootstrap', signal, token);
-  if (!isRecord(result) || !isRecord(result.data)) {
+  const result = await fetchJSON('/api/v1/mobile/public/bootstrap?compact=1', signal, token);
+  if (!isRecord(result) || !isRecord(result.data) ||
+      !Array.isArray(result.data.categories) || !Array.isArray(result.data.featured_products) ||
+      !isRecord(result.data.settings) || !isRecord(result.data.config) || !isRecord(result.data.session)) {
     throw new CatalogError('Could not load marketplace home.');
   }
   return result.data as unknown as PublicBootstrap;
@@ -297,8 +306,8 @@ export async function getPublicCategories(signal: AbortSignal): Promise<PublicCa
   return result.data as PublicCategory[];
 }
 
-export async function getPublicMakers(signal: AbortSignal, token?: string): Promise<PublicMaker[]> {
-  const result = await fetchJSON('/api/v1/mobile/public/makers', signal, token);
+export async function getPublicMakers(signal: AbortSignal, token?: string, limit?: number): Promise<PublicMaker[]> {
+  const result = await fetchJSON('/api/v1/mobile/public/makers' + (limit ? '?limit=' + limit : ''), signal, token);
   if (!isRecord(result) || !Array.isArray(result.data)) return [];
   return result.data as PublicMaker[];
 }

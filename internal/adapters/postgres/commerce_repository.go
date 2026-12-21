@@ -212,20 +212,20 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 			return err
 		}
 		product = domaincommerce.ManagedProduct{
-			ID:              productID,
-			VariantID:       product.VariantID,
-			SellerID:        sellerID,
-			Slug:            input.Slug,
-			BrandSlug:       input.BrandSlug,
-			BrandName:       input.BrandName,
-			Name:            input.Name,
-			Description:     input.Description,
-			SKU:             input.SKU,
-			PriceCents:      input.PriceCents,
-			CompareAtCents:  0,
-			HasCompareAt:    input.CompareAtCents != nil,
-			Stock:           input.InitialStock,
-			Status:          "draft",
+			ID:               productID,
+			VariantID:        product.VariantID,
+			SellerID:         sellerID,
+			Slug:             input.Slug,
+			BrandSlug:        input.BrandSlug,
+			BrandName:        input.BrandName,
+			Name:             input.Name,
+			Description:      input.Description,
+			SKU:              input.SKU,
+			PriceCents:       input.PriceCents,
+			CompareAtCents:   0,
+			HasCompareAt:     input.CompareAtCents != nil,
+			Stock:            input.InitialStock,
+			Status:           "draft",
 			CategorySlug:     input.CategorySlug,
 			CategoryName:     input.CategoryName,
 			DeliveryLabel:    input.DeliveryLabel,
@@ -1064,6 +1064,12 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 	if domaincommerce.DeliverySpeed(ctx) == "faster" {
 		requestHash += ":faster"
 	}
+	if makers := domaincommerce.ExpeditedMakers(ctx); makers != "" {
+		if !r.LiveDeliveryRates() || len(makers) > 504 || domaincommerce.ExpectedDeliveryPlan(ctx) == "" {
+			return order, ports.ErrQuoteChanged
+		}
+		requestHash += ":makers:" + makers
+	}
 	deliveryBy := domaincommerce.DeliveryBy(ctx)
 	if deliveryBy != "" {
 		requestHash += ":by:" + deliveryBy
@@ -1246,16 +1252,20 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 				return ports.ErrQuoteChanged
 			}
 		}
-		couponID, promotionID, discount, err := checkoutDiscount(transactionContext, tx, userID, cartID, shipping, couponCode, true)
+		couponID, promotionID, discount, freeShipping, err := checkoutDiscount(transactionContext, tx, userID, cartID, shipping, couponCode, true)
 		if err != nil {
 			return err
 		}
-		total := subtotal + shipping - discount
+		var support int64
+		if r.LiveDeliveryRates() {
+			support = shippingSupport(subtotal, discount, freeShipping, deliveryDecisions)
+		}
+		total := subtotal + shipping - discount - support
 		if expected != nil && *expected != total {
 			return ports.ErrQuoteChanged
 		}
 
-		err = tx.QueryRow(transactionContext, `INSERT INTO orders (order_number, user_id, status, subtotal_cents, shipping_cents, discount_cents, total_cents, address_snapshot, idempotency_scope, idempotency_key, idempotency_request_hash) VALUES ($1, $2, 'pending_payment', $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (idempotency_scope, idempotency_key) DO NOTHING RETURNING id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at`, orderNumber, userID, subtotal, shipping, discount, total, addressJSON, fmt.Sprintf("checkout:%d", userID), idempotencyKey, requestHash).Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt)
+		err = tx.QueryRow(transactionContext, `INSERT INTO orders (order_number, user_id, status, subtotal_cents, shipping_cents, discount_cents, total_cents, address_snapshot, idempotency_scope, idempotency_key, idempotency_request_hash, shipping_support_cents) VALUES ($1, $2, 'pending_payment', $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (idempotency_scope, idempotency_key) DO NOTHING RETURNING id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at`, orderNumber, userID, subtotal, shipping, discount+support, total, addressJSON, fmt.Sprintf("checkout:%d", userID), idempotencyKey, requestHash, support).Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var existingHash *string
 			if selectErr := tx.QueryRow(transactionContext, `SELECT id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at, idempotency_request_hash FROM orders WHERE idempotency_scope = $1 AND idempotency_key = $2`, fmt.Sprintf("checkout:%d", userID), idempotencyKey).Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt, &existingHash); selectErr != nil {

@@ -152,6 +152,7 @@ export type OpsUserRow = {
 };
 
 export type OpsDeliveryException = {
+  OpenedAt?: string;
   OrderID: number;
   OrderNumber: string;
   SellerID: number;

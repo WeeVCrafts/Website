@@ -42,6 +42,7 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := domaincommerce.WithDeliverySelection(r.Context(), speed, "")
+	ctx = domaincommerce.WithExpeditedMakers(ctx, r.URL.Query().Get("expedited_makers"))
 	r = r.WithContext(domaincommerce.WithDeliveryBy(ctx, deliveryBy))
 	var err error
 	if token := r.URL.Query().Get("intent"); token != "" {
@@ -62,6 +63,8 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items in your cart cannot be checked out right now. Review your cart.")
 		case errors.Is(err, ports.ErrDeliveryUnavailable):
 			writeError(w, http.StatusUnprocessableEntity, "PIN_UNSERVICEABLE", "Delivery is not currently available to this PIN code. Your cart is saved.")
+		case errors.Is(err, ports.ErrPackingLimit):
+			writeError(w, http.StatusUnprocessableEntity, "PACKING_LIMIT", "Split this purchase into orders of up to 32 units per maker for automatic packing. Your cart is saved.")
 		case errors.Is(err, ports.ErrShippingParcelMissing):
 			writeError(w, http.StatusUnprocessableEntity, "PARCEL_UNAVAILABLE", "One or more items are temporarily unavailable for delivery. Your cart is saved.")
 		case errors.Is(err, ports.ErrShippingUnavailable), errors.Is(err, ports.ErrShippingPending), errors.Is(err, ports.ErrShippingInput), errors.Is(err, ports.ErrShippingRejected):

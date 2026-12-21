@@ -1,3 +1,4 @@
+import { caseAge } from '@/api/queue';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
@@ -228,6 +229,9 @@ export function SupportQueue() {
                 <StatusBadge status={ticket.Status} />
               </View>
               <DetailRow label="Ticket" value={`${ticket.TicketNumber} · ${statusLabel(ticket.Priority)}`} />
+              {['open', 'in_progress', 'waiting_customer'].includes(ticket.Status) && caseAge(ticket.CreatedAt) ? (
+                <DetailRow label="Time since opening" value={caseAge(ticket.CreatedAt) ?? ''} />
+              ) : null}
               {ticket.OrderNumber ? <DetailRow label="Order" value={ticket.OrderNumber} /> : null}
               {ticket.CustomerEmail ? <DetailRow label="Customer" value={ticket.CustomerEmail} /> : null}
               <Action
@@ -448,7 +452,7 @@ function OpsTicketDetail({ ticketId }: { ticketId: string }) {
               )}
             </Card>
 
-            {messages.map((m) => (
+            {(messages ?? []).map((m) => (
               <Card key={m.id}>
                 <View style={workspaceStyles.between}>
                   <Text style={workspaceStyles.emphasis}>{m.author}</Text>

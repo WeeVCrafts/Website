@@ -6,6 +6,1882 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/mobile/seller/fulfillment/{orderNumber}/packing-video:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Upload packing video
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/fulfillment/{orderNumber}/packing-slip/{id}:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read packing slip
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/orders/{orderNumber}/evidence/{id}:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read authorized order evidence
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/orders/{orderNumber}/packing-video/{id}:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: View packing video
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/orders/{orderNumber}:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read order details
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/fulfillment-reviews/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read fulfillment review
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/fulfillment-reviews/{id}/review:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Submit fulfillment review
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/coupons/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Toggle coupon
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/categories/{slug}/products:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read category assignments
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit category assignments
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/categories/{slug}:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Edit category
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/users/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update users record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove users record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/commissions/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update commissions record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove commissions record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/brands/{slug}:
+    parameters:
+      - {name: slug, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update brands record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove brands record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/setup/save-tax:
+    post:
+      summary: Save marketplace tax settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/setup/save-parcel:
+    post:
+      summary: Save marketplace parcel settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/setup/save-shipping:
+    post:
+      summary: Save marketplace shipping settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/setup/save-invoice:
+    post:
+      summary: Save marketplace invoice settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settlements/{id}/status:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Settlement action for status
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settlements/{id}/transfer:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Settlement action for transfer
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settlements/{id}/prepare:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Settlement action for prepare
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/fulfillment/{orderNumber}/action:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Record seller fulfillment action
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/confirmations/{id}/reply:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Reply to a seller confirmation
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/payment-reviews/{id}/action:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Record a payment review decision
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/returns/{id}/action:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Update a return
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/reviews/{id}/moderate:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Moderate a review
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/sellers/{id}/status:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Update seller status
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/users/{id}/repair-seller:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Repair seller association
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/users/{id}/roles:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Change account role
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/system-health/jobs/{id}/retry:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Retry an eligible job
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/confirmations/{id}/close:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Close confirmation
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/orders/{orderNumber}/v2-action:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Record order action
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/listing-review:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Record listing review
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/approve:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Approve listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/variants/{variantId}:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+      - {name: variantId, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/variants:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Create a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/restore:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Restore a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/archive:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Archive a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}/submit:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Submit a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products/{productId}:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read a product within the authorized workspace
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    patch:
+      summary: Update a product within the authorized workspace
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}/variants/{variantId}:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+      - {name: variantId, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}/variants:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Create a product variant
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}/restore:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Restore a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}/archive:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Archive a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}/submit:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Submit a listing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products/{productId}:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read a product within the authorized workspace
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    patch:
+      summary: Update a product within the authorized workspace
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support/{ticketId}/status:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Update support status
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/support/attachments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Download an authorized support file
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/support/{ticketId}/attachments:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Attach a support file
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/support/{ticketId}/reply:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Reply to a support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/support/{ticketId}:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read an authorized support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/support/attachments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Download an authorized support file
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/support/{ticketId}/attachments:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Attach a support file
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/support/{ticketId}/reply:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Reply to a support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/support/{ticketId}:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read an authorized support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support/attachments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Download an authorized support file
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support/{ticketId}/attachments:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Attach a support file
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support/{ticketId}/reply:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Reply to a support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support/{ticketId}:
+    parameters:
+      - {name: ticketId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read an authorized support thread
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/reviews/photo:
+    get:
+      summary: Read customer review photo
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/evidence/{id}:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Read order evidence
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/evidence:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Upload order evidence
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/invoices/{sellerId}/pdf:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      - {name: sellerId, in: path, required: true, schema: {type: string}}
+    get:
+      summary: Download invoice
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/fulfillment-action:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Submit customer fulfillment decision
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/cancel:
+    parameters:
+      - {name: orderNumber, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Cancel an eligible customer order
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/privacy/requests:
+    post:
+      summary: Submit privacy action for requests
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/privacy/marketing:
+    post:
+      summary: Submit privacy action for marketing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/privacy/consent:
+    post:
+      summary: Submit privacy action for consent
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/privacy:
+    get:
+      summary: Read privacy choices and requests
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/privacy/requests:
+    post:
+      summary: Submit privacy action for requests
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/privacy/delete:
+    post:
+      summary: Submit privacy action for delete
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/privacy/marketing:
+    post:
+      summary: Submit privacy action for marketing
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/privacy/consent:
+    post:
+      summary: Submit privacy action for consent
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/privacy:
+    get:
+      summary: Read privacy choices and requests
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/addresses/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    patch:
+      summary: Update a delivery address
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove a delivery address
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/following/{sellerId}:
+    parameters:
+      - {name: sellerId, in: path, required: true, schema: {type: string}}
+    post:
+      summary: Submit maker follow preference
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    delete:
+      summary: Remove maker follow preference
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/wishlist/{productId}:
+    parameters:
+      - {name: productId, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Remove a saved product
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/cart/items/{variantId}:
+    parameters:
+      - {name: variantId, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Remove a variant from the current basket
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/sessions/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      summary: Revoke one session
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/checkout/intents:
+    post:
+      summary: Submit checkout intents
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settlements/create:
+    post:
+      summary: Submit ops settlements create
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/checkout-readiness/check:
+    post:
+      summary: Submit ops checkout readiness check
+      security: [{mobileSession: []}]
+      responses:
+        '202': {description: Accepted for processing}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/account/avatar:
+    delete:
+      summary: Delete seller account profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit seller account profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller account profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/profile/avatar:
+    delete:
+      summary: Delete customer profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit customer profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settings:
+    put:
+      summary: Replace ops settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit ops settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops settings
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/checkout/payment/local-complete:
+    post:
+      summary: Simulate a local payment only outside production
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/fulfillment-reviews/batch-tax:
+    post:
+      summary: Submit ops fulfillment reviews batch tax
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/policy:
+    post:
+      summary: Submit ops policy
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/users/export.csv:
+    get:
+      summary: Read ops users export.csv
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/reviews:
+    get:
+      summary: Read ops reviews
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/insights:
+    get:
+      summary: Read ops insights
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/emails:
+    get:
+      summary: Read ops emails
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/customers:
+    get:
+      summary: Read ops customers
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/users:
+    post:
+      summary: Submit ops users
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops users
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/coupons:
+    post:
+      summary: Submit ops coupons
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops coupons
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/commissions:
+    post:
+      summary: Submit ops commissions
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops commissions
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/categories:
+    post:
+      summary: Submit ops categories
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops categories
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/brands:
+    post:
+      summary: Submit ops brands
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops brands
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/reviews:
+    post:
+      summary: Submit customer reviews
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer reviews
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/account:
+    patch:
+      summary: Update seller account profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller account profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/profile:
+    patch:
+      summary: Update customer profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/profile:
+    patch:
+      summary: Update seller profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/packaging/fit:
+    post:
+      summary: Submit seller packaging fit
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                first_variant_id: {type: integer}
+                second_variant_id: {type: integer}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/cart/move-to-wishlist:
+    post:
+      summary: Submit cart move to wishlist
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                variant_id: {type: integer}
+                product_id: {type: integer}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/asset:
+    get:
+      summary: Read public asset
+      parameters:
+        - {name: key, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/notifications/read:
+    post:
+      summary: Submit notifications read
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                all: {type: boolean}
+                notification_id: {type: integer}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/sessions/revoke-all:
+    post:
+      summary: Submit auth sessions revoke all
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/password:
+    post:
+      summary: Submit auth password
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                current_password: {type: string, writeOnly: true}
+                new_password: {type: string, writeOnly: true}
+                confirm_password: {type: string, writeOnly: true}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/email-verification/request:
+    post:
+      summary: Submit auth email verification request
+      security: [{mobileSession: []}]
+      responses:
+        '202': {description: Accepted for processing}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/email-verification/confirm:
+    post:
+      summary: Submit auth email verification confirm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string, writeOnly: true}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/password-reset/confirm:
+    post:
+      summary: Submit auth password reset confirm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string, writeOnly: true}
+                password: {type: string, writeOnly: true}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/password-reset/request:
+    post:
+      summary: Submit auth password reset request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email: {type: string}
+      responses:
+        '202': {description: Accepted for processing}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/firebase/verification:
+    post:
+      summary: Submit auth firebase verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_token: {type: string, writeOnly: true}
+      responses:
+        '202': {description: Accepted for processing}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/firebase/session:
+    post:
+      summary: Submit auth firebase session
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/otp/verify:
+    post:
+      summary: Submit auth otp verify
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                purpose: {type: string}
+                code: {type: string, writeOnly: true}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/otp/send:
+    post:
+      summary: Submit auth otp send
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                purpose: {type: string}
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/register:
+    post:
+      summary: Submit auth register
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/login:
+    post:
+      summary: Sign in with an identifier or legacy email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MobileLogin'}
+      responses:
+        '200':
+          description: Sign in with an identifier or legacy email
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/MobileAccount'}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/checkout/payment/verify:
+    post:
+      summary: Verify checkout response without treating authorization as capture
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MobileVerification'}
+      responses:
+        '200':
+          description: Verify checkout response without treating authorization as capture
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}/refresh:
+    post:
+      summary: Reconcile a saved order with the payment provider
+      security: [{mobileSession: []}]
+      parameters:
+        - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Reconcile a saved order with the payment provider
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/finance/refund:
+    post:
+      summary: Legacy refund submission
+      deprecated: true
+      description: The service checks order ownership and rejects orders with a marketplace return policy. Staff should use the payment review and return queues.
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MobileRefund'}
+      responses:
+        '201':
+          description: Legacy refund accepted
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/delivery-exceptions/action:
+    post:
+      summary: Record a delivery exception action
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DeliveryAction'}
+      responses:
+        '200':
+          description: Record a delivery exception action
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/finance/reconciliation:
+    get:
+      summary: Read daily reconciliation in India time
+      parameters:
+        - {name: date, in: query, schema: {type: string, format: date}, description: Defaults to today in IST}
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read daily reconciliation in India time
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Reconciliation'}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/categories:
+    get:
+      summary: Read public categories
+      responses:
+        '200':
+          description: Read public categories
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/products/{slug}:
+    get:
+      summary: Read public products {slug}
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Read public products {slug}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/makers/{id}:
+    get:
+      summary: Read public makers {id}
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Read public makers {id}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/policies:
+    get:
+      summary: Read public policies
+      responses:
+        '200':
+          description: Read public policies
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/brands:
+    get:
+      summary: Read public brands
+      responses:
+        '200':
+          description: Read public brands
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/public/search/suggest:
+    get:
+      summary: Read public search suggest
+      responses:
+        '200':
+          description: Read public search suggest
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/notifications:
+    get:
+      summary: Read notifications
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read notifications
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/sessions:
+    get:
+      summary: Read auth sessions
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read auth sessions
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/orders/{orderNumber}:
+    get:
+      summary: Read customer orders {orderNumber}
+      security: [{mobileSession: []}]
+      parameters:
+        - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Read customer orders {orderNumber}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/payments:
+    get:
+      summary: Read customer payments
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer payments
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/following:
+    get:
+      summary: Read customer following
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer following
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/wishlist:
+    post:
+      summary: Submit customer wishlist
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer wishlist
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer wishlist
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/addresses:
+    post:
+      summary: Submit customer addresses
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer addresses
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer addresses
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/support:
+    post:
+      summary: Submit customer support
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer support
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer support
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/notification-preferences:
+    put:
+      summary: Replace seller account notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit seller account notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller account notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller account notification preferences
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/notification-preferences:
+    put:
+      summary: Replace customer notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit customer notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer notification preferences
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read customer notification preferences
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/overview:
+    get:
+      summary: Read seller overview
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller overview
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/fulfillment:
+    get:
+      summary: Read seller fulfillment
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller fulfillment
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/packaging:
+    post:
+      summary: Save one verified seller carton or wrapped variant
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [Verified]
+              oneOf:
+                - required: [Carton]
+                - required: [Item]
+              properties:
+                Verified: {type: boolean, enum: [true]}
+                Carton: {type: object, description: Inside and Outside dimensions in mm with Tare Filler and MaxGross in grams and MaterialCents in paise}
+                Item: {type: object, description: Variant with Product and Wrapped dimensions in mm and weights in grams}
+      responses:
+        '200': {description: Measured packaging saved}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller packaging
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller packaging
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/products:
+    post:
+      summary: Submit seller products
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller products
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller products
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/earnings:
+    get:
+      summary: Read seller earnings
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller earnings
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/analytics:
+    get:
+      summary: Read seller analytics
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller analytics
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/returns:
+    get:
+      summary: Read seller returns
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller returns
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/confirmations:
+    get:
+      summary: Read seller confirmations
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller confirmations
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/support:
+    post:
+      summary: Submit seller support
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller support
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read seller support
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/support:
+    get:
+      summary: Read ops support
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops support
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/confirmations:
+    get:
+      summary: Read ops confirmations
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops confirmations
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/sellers:
+    get:
+      summary: Read ops sellers
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops sellers
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/products:
+    post:
+      summary: Submit ops products
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops products
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops products
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/orders:
+    get:
+      summary: Read ops orders
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops orders
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/inventory:
+    get:
+      summary: Read ops inventory
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops inventory
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/finance:
+    get:
+      summary: Read ops finance
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops finance
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/payment-reviews:
+    get:
+      summary: Read ops payment reviews
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops payment reviews
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/delivery-exceptions:
+    get:
+      summary: Read ops delivery exceptions
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops delivery exceptions
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/returns:
+    get:
+      summary: Read ops returns
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops returns
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/settlements:
+    get:
+      summary: Read ops settlements
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops settlements
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/system-health:
+    get:
+      summary: Read ops system health
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops system health
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/audit:
+    get:
+      summary: Read ops audit
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops audit
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/shipping-readiness:
+    post:
+      summary: Record a verified Shiprocket statement line as Super Admin
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [Tracking, Key, Kind, FreightCents]
+              properties:
+                Tracking: {type: string}
+                Key: {type: string}
+                Kind: {type: string, enum: [invoice, weight, rto, credit]}
+                FreightCents: {type: integer, minimum: 1, maximum: 100000000}
+      responses:
+        '200': {description: Saved or identical replay}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops shipping readiness
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops shipping readiness
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/fulfillment-reviews:
+    get:
+      summary: Read ops fulfillment reviews
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Read ops fulfillment reviews
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/auth/session:
+    get:
+      summary: Revalidate current account and role
+      security: [{mobileSession: []}]
+      responses:
+        '200':
+          description: Current authenticated account
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/MobileAccount'}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/auth/logout:
+    post:
+      summary: Revoke current session
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/cart:
+    get:
+      summary: Read basket or empty anonymous basket
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/cart/items:
+    post:
+      summary: Add a variant to the current basket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CartMutation'}
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+    patch:
+      summary: Set variant quantity or remove it at zero
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CartMutation'}
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/customer/orders:
+    get:
+      summary: List orders for the signed-in customer
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/customer/returns:
+    post:
+      summary: Submit customer returns
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: List customer returns
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/seller/inventory:
+    get:
+      summary: List inventory owned by the current seller
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/seller/inventory/adjust:
+    post:
+      parameters:
+        - {name: X-Expected-Stock, in: header, required: false, schema: {type: integer, minimum: 0}, description: Reject stale edits when available stock changes}
+      summary: Adjust a seller-owned variant
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InventoryAdjustment'}
+      responses:
+        '200': {description: Successful operation}
+        '409': {description: Stock changed or insufficient}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/ops/inventory/adjust:
+    post:
+      parameters:
+        - {name: X-Expected-Stock, in: header, required: false, schema: {type: integer, minimum: 0}, description: Reject stale edits when available stock changes}
+      summary: Adjust inventory as a super admin
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InventoryAdjustment'}
+      responses:
+        '200': {description: Successful operation}
+        '409': {description: Stock changed or insufficient}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/ops/dashboard:
+    get:
+      summary: Return role-specific operations totals
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/ops/checkout-readiness:
+    get:
+      summary: Read super admin checkout health and personal issues
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/push:
+    get:
+      summary: Read push opt-in for this session
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+    patch:
+      summary: Rotate FCM registration only if already enabled for this session
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PushRefresh'}
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+    delete:
+      summary: Disable push on this session
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        '401': {description: Missing or expired session}
+        '403': {description: Insufficient permissions or role change}
+  /api/v1/mobile/public/bootstrap:
+    get:
+      summary: Load storefront content, session capabilities and checkout settings
+      parameters:
+        - {name: compact, in: query, schema: {type: integer, enum: [1]}, description: Skip featured products when catalog is fetched separately}
+      responses:
+        '200':
+          description: Private storefront bootstrap. Older servers can omit version fields.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [categories, featured_products, settings, config, session]
+                    properties:
+                      contract_version: {type: integer}
+                      storefront_revision: {type: integer, format: int64}
+                      categories: {type: array, items: {type: object, additionalProperties: true}}
+                      featured_products: {type: array, items: {type: object, additionalProperties: true}}
+                      settings: {type: object, additionalProperties: true}
+                      config: {type: object, additionalProperties: true}
+                      session: {type: object, additionalProperties: true}
+  /api/v1/mobile/public/makers:
+    get:
+      summary: List active makers in stable display order
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        '200': {description: Maker directory}
+        '503': {description: Directory unavailable}
   /api/v1/auth/firebase/verification:
     post:
       summary: Send branded customer verification email using fresh Firebase identity proof
@@ -66,6 +1942,8 @@ paths:
         - {name: limit, in: query, schema: {type: integer, maximum: 48}}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
         - {name: sort, in: query, schema: {type: string, enum: [price_asc, price_desc, newest]}}
+        - {name: price, in: query, schema: {type: string, enum: [under-1000, under-1500, 1000-2500, 2500-5000, over-5000]}}
+        - {name: availability, in: query, schema: {type: string, enum: [in-stock]}}
       responses:
         '200':
           description: Search result
@@ -178,6 +2056,7 @@ paths:
       security: [{cookieSession: []}]
       parameters:
         - {name: postal_code, in: query, schema: {type: string, pattern: "^[1-9][0-9]{5}$"}, description: Indian delivery PIN for serviceability and live shipping rates}
+        - {name: expedited_makers, in: query, schema: {type: string, maxLength: 504}, description: Comma-separated representative variant IDs from offered seller shipments}
         - {name: delivery_by, in: query, schema: {type: string, format: date}, description: Optional requested arrival date in India. Requires live rates and a delivery PIN.}
         - {name: coupon_code, in: query, schema: {type: string, maxLength: 40}}
         - {name: intent, in: query, schema: {type: string, minLength: 48, maxLength: 48}, description: Owned Buy now context; absent uses the normal shopping cart}
@@ -211,6 +2090,7 @@ paths:
                 intent: {type: string}
                 coupon_code: {type: string}
                 use_store_credit: {type: boolean}
+                expedited_makers: {type: string, maxLength: 504}
                 delivery_speed: {type: string, enum: [standard, faster]}
                 delivery_by: {type: string, format: date, description: Use with Standard delivery.}
       responses:
@@ -247,11 +2127,21 @@ paths:
   /api/v1/orders/{orderNumber}/payment:
     post:
       summary: Create or reuse the server-side Razorpay order for a pending order
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}, {mobileSession: []}]
       parameters:
         - {name: orderNumber, in: path, required: true, schema: {type: string}}
       responses:
-        '201': {description: Payment intent with provider order reference}
+        '201':
+          description: Payment intent with provider order reference
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/PaymentResume'}
+        '401': {description: Session expired}
+        '403': {description: Invalid CSRF token}
         '404': {description: Order or payment attempt not found}
         '409': {description: Order is no longer payable or requires operator review (PAYMENT_RECOVERY_REVIEW)}
         '503':
@@ -394,7 +2284,127 @@ components:
     mobileSession: {type: http, scheme: bearer}
     cookieSession: {type: apiKey, in: cookie, name: wecratfs_session}
     csrfHeader: {type: apiKey, in: header, name: X-CSRF-Token}
+  responses:
+    MobileFailure:
+      description: Request denied, invalid or unavailable
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code, message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
   schemas:
+    MobileLogin:
+      type: object
+      required: [password]
+      properties:
+        identifier: {type: string}
+        email: {type: string}
+        password: {type: string, writeOnly: true}
+        remember: {type: boolean}
+      anyOf:
+        - required: [identifier]
+        - required: [email]
+    MobileAccount:
+      type: object
+      required: [token, expires_at, authenticated, capabilities, user]
+      properties:
+        token: {type: string}
+        expires_at: {type: string, format: date-time}
+        authenticated: {type: boolean}
+        capabilities:
+          type: object
+          required: [role]
+          properties:
+            role: {$ref: '#/components/schemas/AccountRole'}
+        user:
+          type: object
+          required: [id, roles]
+          properties:
+            id: {type: integer, format: int64}
+            roles:
+              type: array
+              minItems: 1
+              maxItems: 1
+              items: {$ref: '#/components/schemas/AccountRole'}
+            display_name: {type: string}
+            email: {type: string}
+        unread_count: {type: integer, minimum: 0}
+    MobileVerification:
+      type: object
+      required: [order_number, razorpay_order_id, razorpay_payment_id, razorpay_signature]
+      properties:
+        order_number: {type: string}
+        razorpay_order_id: {type: string}
+        razorpay_payment_id: {type: string}
+        razorpay_signature: {type: string, writeOnly: true}
+    MobileRefund:
+      type: object
+      required: [order_number, reason]
+      properties:
+        order_number: {type: string}
+        reason: {type: string}
+        request_key: {type: string, description: Reuse this identifier after an uncertain response}
+    DeliveryAction:
+      type: object
+      required: [order_id, seller_id, kind, action, reason]
+      properties:
+        order_id: {type: integer}
+        seller_id: {type: integer}
+        kind: {type: string}
+        action: {type: string}
+        reason: {type: string}
+    Reconciliation:
+      type: object
+      required: [date, quoted, payment_started, funded, captured_cents, refunds_cents, shipping_cents, commission_cents, reversals_cents, payouts_cents]
+      properties:
+        date: {type: string, format: date}
+        quoted: {type: integer, format: int64}
+        payment_started: {type: integer, format: int64}
+        funded: {type: integer, format: int64}
+        captured_cents: {type: integer, format: int64}
+        refunds_cents: {type: integer, format: int64}
+        shipping_cents: {type: integer, format: int64}
+        commission_cents: {type: integer, format: int64}
+        reversals_cents: {type: integer, format: int64}
+        payouts_cents: {type: integer, format: int64}
+    InventoryAdjustment:
+      type: object
+      required: [VariantID, Delta, Reason]
+      properties:
+        VariantID: {type: integer, format: int64}
+        Delta: {type: integer}
+        Reason: {type: string}
+    CartMutation:
+      type: object
+      required: [variant_id, quantity]
+      properties:
+        variant_id: {type: integer, format: int64}
+        quantity: {type: integer, minimum: 0}
+    PushRefresh:
+      type: object
+      required: [token, platform]
+      properties:
+        token: {type: string, minLength: 20, maxLength: 2048, writeOnly: true}
+        platform: {type: string, enum: [android, ios]}
+    PaymentResume:
+      type: object
+      required: [order_id, order_number, provider, provider_order_id, amount_cents, currency, status]
+      properties:
+        order_id: {type: integer, format: int64}
+        order_number: {type: string}
+        provider: {type: string}
+        provider_order_id: {type: string}
+        amount_cents: {type: integer, format: int64}
+        currency: {type: string}
+        status: {type: string}
+        razorpay_key_id: {type: string, description: Public checkout identifier only}
     CatalogProductList:
       type: object
       required: [data, source]
@@ -477,6 +2487,7 @@ components:
             item_count: {type: integer}
             available: {type: boolean}
             shipping_pending: {type: boolean}
+            shipping_support_cents: {type: integer, minimum: 0, maximum: 10000, description: Included in discount_cents. Shipping amounts are before support.}
             delivery_plan_key: {type: string}
             estimated_arrival: {type: string, format: date}
             delivery_shipments:
@@ -489,6 +2500,24 @@ components:
                   shipping_cents: {type: integer, format: int64}
                   transit_days: {type: integer}
                   parcel_count: {type: integer}
+                  maker: {type: string}
+                  expedited: {type: boolean}
+                  alternative:
+                    type: object
+                    properties:
+                      speed: {type: string, enum: [standard, faster]}
+                      shipping_cents: {type: integer, format: int64}
+                      transit_days: {type: integer}
+                  parcels:
+                    type: array
+                    items:
+                      type: object
+                      required: [contents, shipping_cents]
+                      properties:
+                        contents: {type: array, items: {type: string}}
+                        shipping_cents: {type: integer, format: int64}
+                        transit_days: {type: integer}
+                        arrival: {type: string, format: date}
                   included_with_variant_id: {type: integer, format: int64}
                   shipping_savings_cents: {type: integer, format: int64, minimum: 1, description: Estimated difference compared with shipping each item individually on the same delivery terms}
     CheckoutRequest:
@@ -501,6 +2530,7 @@ components:
         expected_total_cents: {type: integer, format: int64, minimum: 0, description: Reviewed quote total; changed totals reject placement without reserving inventory}
         expected_shipping_cents: {type: integer, format: int64, minimum: 0, description: Reviewed Shiprocket shipping charge; changed charges reject placement even when a coupon absorbs the difference}
         delivery_by: {type: string, format: date, description: Same date sent with the reviewed quote}
+        expedited_makers: {type: string, maxLength: 504}
         delivery_speed: {type: string, enum: [standard, faster], description: Same speed sent with the reviewed quote}
         expected_delivery_plan_key: {type: string, minLength: 64, maxLength: 64, description: Required when delivery_by is set}
         cart_id: {type: integer, format: int64, minimum: 1}

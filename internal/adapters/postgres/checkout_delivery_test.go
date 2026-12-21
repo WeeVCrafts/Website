@@ -64,7 +64,7 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 		t.Fatalf("pending=%+v calls=%d err=%v", pending, provider.calls, err)
 	}
 	quote, err := repo.QuoteOrderForDelivery(ctx, user, cart, "", address.PostalCode)
-	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7543 || quote.TransitDays != 2 || quote.ReadyToShipBy == "" {
+	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7483 || quote.ShippingSupportCents != 60 || quote.TransitDays != 2 || quote.ReadyToShipBy == "" {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 	if len(quote.Shipments) != 1 || quote.Shipments[0].VariantID != fixture.variantID || quote.Shipments[0].ShippingCents != 6543 || quote.Shipments[0].TransitDays != 2 {
@@ -88,7 +88,7 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	}
 	provider.err = nil
 	quote, err = repo.QuoteOrderForDelivery(ctx, user, cart, "", address.PostalCode)
-	if err != nil || quote.ShippingCents != 5041 || quote.TotalCents != 6041 {
+	if err != nil || quote.ShippingCents != 5041 || quote.TotalCents != 5981 {
 		t.Fatalf("updated quote=%+v err=%v", quote, err)
 	}
 	order, err := repo.CreateQuotedOrder(domain.WithExpectedShipping(ctx, quote.ShippingCents), user, cart, "live-rate-test", address, "", quote.TotalCents)
@@ -98,6 +98,11 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM order_delivery_decisions WHERE order_id=$1`, order.ID)
 	})
+	var support, freightDiscount, merchDiscount, commission, paid int64
+	if err := pool.QueryRow(ctx, `SELECT o.shipping_support_cents,o.shipping_discount_cents,i.allocated_discount_cents,i.checkout_commission_bps,a.paid
+ FROM orders o JOIN order_items i ON i.order_id=o.id JOIN seller_shipping_allocations a ON a.order_id=o.id WHERE o.id=$1`, order.ID).Scan(&support, &freightDiscount, &merchDiscount, &commission, &paid); err != nil || support != 60 || freightDiscount != 60 || merchDiscount != 0 || commission != 1500 || paid != 4981 {
+		t.Fatal(err, support, freightDiscount, merchDiscount, commission, paid)
+	}
 	var readyToShipBy string
 	if err := pool.QueryRow(ctx, `SELECT estimate->>'ready_to_ship_by' FROM order_delivery_decisions WHERE order_id=$1 AND seller_id=$2`, order.ID, seller).Scan(&readyToShipBy); err != nil || readyToShipBy != quote.ReadyToShipBy {
 		t.Fatalf("saved readiness = %q, expected %q: %v", readyToShipBy, quote.ReadyToShipBy, err)
@@ -190,7 +195,7 @@ func TestCheckoutQuotesMatchParcelGrouping(t *testing.T) {
 				charges = append(charges, shipment.ShippingCents)
 				total += shipment.ShippingCents
 			}
-			if err != nil || !slices.Equal(charges, tc.charges) || quote.ShippingCents != total || quote.TotalCents != 2000+total {
+			if err != nil || !slices.Equal(charges, tc.charges) || quote.ShippingCents != total || quote.ShippingSupportCents != 120 || quote.TotalCents != 1880+total {
 				t.Fatalf("quote=%+v err=%v, expected shipment charges=%v", quote, err, tc.charges)
 			}
 		})

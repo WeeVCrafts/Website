@@ -67,9 +67,10 @@ func (h *Handler) sessionPayload(r *http.Request, user domainidentity.User, sess
 	var phone string
 	var phoneVerified bool
 	if h.deps.Pool != nil {
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COALESCE(phone,''), phone_verified_at IS NOT NULL FROM users WHERE id=$1`, user.ID).Scan(&phone, &phoneVerified)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1)`, user.ID).Scan(&hasAvatar)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM notifications WHERE user_id=$1 AND read_at IS NULL`, user.ID).Scan(&unreadCount)
+		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COALESCE(phone,''), phone_verified_at IS NOT NULL,
+      EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1),
+      (SELECT COUNT(*) FROM notifications WHERE user_id=$1 AND read_at IS NULL)
+      FROM users WHERE id=$1`, user.ID).Scan(&phone, &phoneVerified, &hasAvatar, &unreadCount)
 	}
 	return map[string]any{
 		"token":          session.ID,

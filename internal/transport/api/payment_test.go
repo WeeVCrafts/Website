@@ -181,3 +181,21 @@ func TestVerifyCheckoutPaymentRejectsTamperedCallbacksWithoutMutation(t *testing
 		t.Fatalf("rejected callbacks mutated payment state %d times", repository.webhooks)
 	}
 }
+
+func TestMobilePaymentResumeReusesSavedIntent(t *testing.T) {
+	gateway := &paymentHTTPGateway{}
+	handler, _, session := newPaymentHTTPHandler(ports.PaymentOrderRecord{
+		OrderID: 42, OrderNumber: "WC-42", OrderStatus: "pending_payment", Provider: "razorpay",
+		ProviderOrderID: "order_saved", PaymentStatus: "pending", Currency: "INR", AmountCents: 10900,
+	}, gateway)
+	handler.WithRazorpayKeyID("rzp_test_public")
+	for i := 0; i < 2; i++ {
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/orders/WC-42/payment", nil)
+		r.Header.Set("Authorization", "Bearer "+session.ID)
+		w := httptest.NewRecorder()
+		handler.PaymentOrder(w, r)
+		if w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"razorpay_key_id":"rzp_test_public"`) || !strings.Contains(w.Body.String(), `"provider_order_id":"order_saved"`) || !strings.Contains(w.Body.String(), `"amount_cents":10900`) || gateway.created != 0 {
+			t.Fatalf("resume contract: status=%d response=%s creates=%d", w.Code, w.Body.String(), gateway.created)
+		}
+	}
+}

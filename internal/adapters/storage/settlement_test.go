@@ -50,7 +50,7 @@ func TestSettlementEvidenceAgainstS3CompatibleStorage(t *testing.T) {
 	if os.Getenv("S3_INTEGRATION") != "1" {
 		t.Skip("S3_INTEGRATION=1 required for isolated object-store integration")
 	}
-	storage, err := NewS3(envOrDefault("S3_ADDR", "127.0.0.1:3900"), envOrDefault("S3_ACCESS_KEY", "unused"), envOrDefault("S3_SECRET_KEY", "unused"), envOrDefault("S3_BUCKET", "finance-isolated-test"), false)
+	storage, err := NewS3WithCARegion(envOrDefault("S3_ADDR", "127.0.0.1:3900"), envOrDefault("S3_ACCESS_KEY", "unused"), envOrDefault("S3_SECRET_KEY", "unused"), envOrDefault("S3_BUCKET", "finance-isolated-test"), false, "", os.Getenv("S3_TEST_REGION"))
 	if err != nil {
 		t.Fatal(err)
 	}

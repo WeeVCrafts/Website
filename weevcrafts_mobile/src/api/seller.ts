@@ -20,9 +20,10 @@ export type SellerOrderView = {
   Number: string;
   Status: string;
   Payment?: string;
-  Lines: { ID: number; VariantID: number; Name: string; Quantity: number; CancelledQuantity?: number }[] | null;
+  Lines: { ID: number; VariantID: number; Name: string; Quantity: number; CancelledQuantity?: number; Cancelled?: number }[] | null;
   Sellers: {
     SellerID: number;
+    Status?: string;
     LifecycleStatus?: string;
     Revision?: number;
     PackingReviewKey?: string;
@@ -32,6 +33,12 @@ export type SellerOrderView = {
     ID: number;
     SellerID: number;
     Status: string;
+    CancellationRequested?: boolean;
+    CancellationNeedsReview?: boolean;
+    Items?: {Name:string; SKU:string; Quantity:number}[];
+    Scans?: {Location:string; Activity:string; ScannedAt:string; Status:string}[];
+    LastScanLocation?: string;
+    EstimatedDeliveryAt?: string;
     Courier?: string;
     AWB?: string;
     DeliveryMethod?: string;
@@ -46,6 +53,11 @@ export type ProductOption = {
 };
 
 export type PackagingSetup = {
+  Cartons?: { ID: number; Name: string; Pickup: string; Available?: number | null }[] | null;
+  PackingPickups?: string[] | null;
+  TotalVariants?: number;
+  WrappedVariants?: number;
+  MissingVariants?: number;
   Options: ProductOption[] | null;
   Next: number;
 };
@@ -58,6 +70,10 @@ export type FitResultData = {
 };
 
 export type SellerProductDraft = {
+  product_type?: string;
+  craft_attributes?: Record<string,string>;
+  search_tags?: string[];
+  image_url?: string;
   id: number;
   variant_id?: number;
   seller_id?: number;
@@ -77,6 +93,7 @@ export type SellerProductDraft = {
 };
 
 export type SellerInventoryRow = {
+  image_url?: string;
   VariantID: number;
   ProductID: number;
   ProductName: string;

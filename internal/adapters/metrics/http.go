@@ -12,7 +12,7 @@ import (
 
 // Groups are a fixed vocabulary. Never retain a URL, method supplied by a
 // client, account identifier, query, header or SQL statement as a label.
-var httpGroups = [...]string{"other", "catalog", "search", "cart", "checkout", "account", "seller", "admin", "assets", "media"}
+var httpGroups = [...]string{"other", "catalog", "search", "cart", "checkout", "account", "seller", "admin", "assets", "media", "mobile_public", "mobile_checkout", "mobile_customer", "mobile_seller", "mobile_ops", "mobile_other"}
 var latencyLimits = [...]time.Duration{100 * time.Millisecond, 250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2500 * time.Millisecond, 5 * time.Second}
 var latencyLabels = [...]string{"100", "250", "500", "1000", "2500", "5000", "+Inf"}
 
@@ -21,8 +21,11 @@ type httpCounters struct {
 	buckets                         [7]atomic.Int64
 }
 type HTTPMetrics struct {
+	reportWorker                                        func(bool)
+	reportWhatsApp                                      func()
+	report                                              func(int, int, bool)
 	counters                                            httpCounters
-	groups                                              [10]httpCounters
+	groups                                              [len(httpGroups)]httpCounters
 	readRequests, writeRequests, inFlight, peakInFlight atomic.Int64
 }
 type LatencyBucket struct {
@@ -90,6 +93,18 @@ func (m *HTTPMetrics) observe(group int, method string, status int, elapsed time
 func routeGroup(path string) int {
 	match := func(prefix string) bool { return path == prefix || strings.HasPrefix(path, prefix+"/") }
 	switch {
+	case match("/api/v1/mobile/public"):
+		return 10
+	case match("/api/v1/mobile/checkout"):
+		return 11
+	case match("/api/v1/mobile/customer"):
+		return 12
+	case match("/api/v1/mobile/seller"):
+		return 13
+	case match("/api/v1/mobile/ops"), match("/api/v1/mobile/admin"), match("/api/v1/mobile/support"):
+		return 14
+	case match("/api/v1/mobile"):
+		return 15
 	case match("/products") || match("/api/v1/products") || match("/categories") || match("/makers"):
 		return 1
 	case match("/api/v1/search") || match("/search"):
@@ -135,7 +150,11 @@ func (m *HTTPMetrics) Middleware(next http.Handler) http.Handler {
 			if !completed && status < 500 {
 				status = 500
 			}
-			m.observe(routeGroup(r.URL.Path), r.Method, status, time.Since(started))
+			group := routeGroup(r.URL.Path)
+			m.observe(group, r.Method, status, time.Since(started))
+			if m.report != nil && status >= 500 && r.Context().Err() == nil {
+				m.report(group, status, !completed)
+			}
 			m.inFlight.Add(-1)
 		}()
 		next.ServeHTTP(capture, r)

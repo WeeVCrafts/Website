@@ -11,13 +11,17 @@ import { AppState, Linking, Platform, View } from 'react-native';
 import { CatalogError } from '@/api/catalog';
 import { SessionProvider, useAccount } from '@/features/workspace/session';
 import { subscribeNotificationTaps } from '@/platform/notifications';
+import { startMonitoring } from '@/platform/monitoring';
 import { colors, fonts } from '@/ui/theme';
 
+startMonitoring();
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function routeIncomingURL(rawUrl: string) {
   try {
     const url = rawUrl.startsWith('/') ? new URL(rawUrl, 'https://weevcrafts.com') : new URL(rawUrl);
+    if (url.username || url.password || url.port ||
+        (url.protocol !== 'weevcrafts:' && !['https://weevcrafts.com', 'https://www.weevcrafts.com'].includes(url.origin))) return;
     const p =
       url.protocol === 'weevcrafts:' && url.host
         ? `/${url.host}${url.pathname === '/' ? '' : url.pathname}`
@@ -25,6 +29,10 @@ function routeIncomingURL(rawUrl: string) {
     if (p.startsWith('/products/')) {
       const slug = decodeURIComponent(p.slice('/products/'.length)).split('/')[0];
       if (slug) router.push({ pathname: '/products/[slug]', params: { slug } });
+      return;
+    }
+    if (p === '/makers' || p === '/makers/') {
+      router.push('/makers');
       return;
     }
     if (p.startsWith('/makers/')) {
@@ -101,6 +109,7 @@ function RootShell({ fontsReady }: { fontsReady: boolean }) {
       >
         <Stack.Screen name="(shop)" options={{ title: 'WeevCrafts', headerShown: false }} />
         <Stack.Screen name="products/[slug]" options={{ title: 'Craft details' }} />
+        <Stack.Screen name="makers/index" options={{ title: 'Meet the makers' }} />
         <Stack.Screen name="makers/[id]" options={{ title: 'Artisan studio' }} />
         <Stack.Screen name="policies" options={{ title: 'Policies & Support' }} />
         <Stack.Screen name="workspace/[section]" options={{ title: 'Workspace' }} />

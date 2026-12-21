@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { CatalogError, catalogOrigin, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
+import { CatalogError, catalogOrigin, getPublicBootstrap, getPublicMakers, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
 
 globalThis.__DEV__ = false;
 const originalOrigin = process.env.EXPO_PUBLIC_API_URL;
@@ -64,4 +64,22 @@ test('origin and media URLs enforce production HTTPS and resolve backend-relativ
   assert.equal(productImageURL('https://secret:secret@stage.example/photos/1'), undefined);
   globalThis.__DEV__ = true;
   assert.equal(catalogOrigin('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
+});
+
+test('compact home accepts legacy servers and requests only eight maker previews', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  const signal = new AbortController().signal;
+  const legacy = { categories: [], featured_products: [product], settings: {}, config: {}, session: {} };
+  globalThis.fetch = async url => {
+    assert.equal(new URL(url).searchParams.get('compact'), '1');
+    return Response.json({ data: legacy });
+  };
+  assert.deepEqual(await getPublicBootstrap(signal), legacy);
+  globalThis.fetch = async url => {
+    assert.equal(new URL(url).searchParams.get('limit'), '8');
+    return Response.json({ data: [] });
+  };
+  assert.deepEqual(await getPublicMakers(signal, undefined, 8), []);
+  globalThis.fetch = async () => Response.json({ data: { ...legacy, categories: 'wrong' } });
+  await assert.rejects(getPublicBootstrap(signal), /marketplace home/);
 });

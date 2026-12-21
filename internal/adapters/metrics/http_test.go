@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"encoding/json"
+	"github.com/getsentry/sentry-go"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,7 +31,7 @@ func TestHTTPMetricsKeepBoundedGroupsAndExcludePrivateData(t *testing.T) {
 	if s.Requests != 252 || s.WriteRequests != 250 || s.ReadRequests != 2 || s.Errors != 0 || s.InFlight != 0 {
 		t.Fatalf("unexpected counters: %+v", s)
 	}
-	if len(s.Groups) != 10 {
+	if len(s.Groups) != len(httpGroups) {
 		t.Fatal("unbounded groups")
 	}
 	b, _ := json.Marshal(s)
@@ -115,5 +116,93 @@ func TestOperationalSnapshotPreservesSearchFields(t *testing.T) {
 		if _, ok := data[key]; !ok {
 			t.Errorf("missing compatibility field %s", key)
 		}
+	}
+}
+
+func TestMobileRouteGroups(t *testing.T) {
+	for path, want := range map[string]string{"public/bootstrap": "mobile_public", "checkout/quote": "mobile_checkout", "customer/orders/123": "mobile_customer", "seller/products": "mobile_seller", "ops/finance": "mobile_ops", "unknown/private": "mobile_other"} {
+		if got := httpGroups[routeGroup("/api/v1/mobile/"+path)]; got != want {
+			t.Errorf("%s: %s", path, got)
+		}
+	}
+}
+
+func TestErrorReportingIsSanitizedAndBounded(t *testing.T) {
+	m := NewHTTPMetrics()
+	var events []string
+	m.report = errorReporter(func(event *sentry.Event) {
+		raw, _ := json.Marshal(event)
+		events = append(events, string(raw))
+		panic("collector offline")
+	})
+	for _, status := range []int{401, 403, 422, 500, 500, 500} {
+		w := httptest.NewRecorder()
+		h := m.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+		r := httptest.NewRequest("POST", "/api/v1/mobile/checkout/PRIVATE?email=PRIVATE", strings.NewReader("PRIVATE"))
+		r.Header.Set("Authorization", "Bearer PRIVATE")
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatal("reporting changed response")
+		}
+	}
+	if len(events) != 1 || strings.Contains(events[0], "PRIVATE") || !strings.Contains(events[0], "mobile_checkout") {
+		t.Fatal("unexpected monitoring envelope")
+	}
+	m = NewHTTPMetrics()
+	if _, err := m.EnableErrors("", "test", ""); err != nil || m.report != nil {
+		t.Fatal("empty DSN must stay off")
+	}
+	if _, err := m.EnableErrors("https://key@invalid.test/1", "test", ""); err == nil || m.report != nil {
+		t.Fatal("invalid destination enabled")
+	}
+}
+
+func TestMonitoringPreservesPanicAndRemovesPrivateValues(t *testing.T) {
+	m := NewHTTPMetrics()
+	var envelope []byte
+	m.report = errorReporter(func(e *sentry.Event) { envelope, _ = json.Marshal(e) })
+	const marker = "CANARY_PRIVATE_781"
+	handler := m.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(marker)
+	}))
+	defer func() {
+		if recover() != marker {
+			t.Error("original panic did not reach application recovery")
+		}
+		if strings.Contains(string(envelope), marker) || !strings.Contains(string(envelope), "HandlerPanic") || !strings.Contains(string(envelope), "stacktrace") {
+			t.Error("unexpected panic envelope")
+		}
+	}()
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/account/"+marker, nil))
+}
+
+func TestReconciliationFailureIsolation(t *testing.T) {
+	m := NewHTTPMetrics()
+	m.ReportReconciliationFailure(false)
+	jobs := map[string]int{}
+	m.reportWorker = reconciliationReporter(func(e *sentry.Event) { jobs[e.Tags["job"]]++; panic("offline") })
+	for _, refund := range []bool{false, false, true, true} {
+		m.ReportReconciliationFailure(refund)
+	}
+	if jobs["payment-reconciliation"] != 1 || jobs["refund-reconciliation"] != 1 {
+		t.Fatal(jobs)
+	}
+}
+
+func TestWhatsAppFailureIsolation(t *testing.T) {
+	m := NewHTTPMetrics()
+	m.ReportWhatsAppFailure()
+	calls := 0
+	m.reportWhatsApp = whatsAppReporter(func(e *sentry.Event) {
+		calls++
+		if e.Tags["job"] != "whatsapp-notifications" || len(e.Tags) != 2 || e.Exception[0].Value != "Check delivery queue" {
+			t.Error("unexpected telemetry")
+		}
+		panic("offline")
+	})
+	m.ReportWhatsAppFailure()
+	m.ReportWhatsAppFailure()
+	if calls != 1 {
+		t.Fatal(calls)
 	}
 }

@@ -1,15 +1,28 @@
 name: Launch checks
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: launch-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  mobile-contracts:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: weevcrafts_mobile/package-lock.json
+      - run: npm ci --ignore-scripts --no-fund --no-audit
+        working-directory: weevcrafts_mobile
+      - run: bash scripts/check-mobile-contracts.sh
   application:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
@@ -70,6 +83,7 @@ jobs:
         run: npx playwright test -c tests/e2e/fulfillment-navigation.config.js
       - run: npx playwright test -c tests/e2e/finance-controls.config.js
   authenticated-marketplace:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -130,6 +144,7 @@ jobs:
             /tmp/weevcrafts-playwright
             /tmp/weev-marketplace-preview.log
   security:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

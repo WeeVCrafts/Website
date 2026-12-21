@@ -1,0 +1,58 @@
+# Always use scripts/phase0.sh so no host provider settings are inherited.
+name: weevqa
+services:
+  app:
+    image: weevqa-app:${QA_REV:?Run scripts/phase0.sh}
+    pull_policy: never
+    build:
+      args:
+        SOURCE_COMMIT: ${QA_COMMIT:?Run scripts/phase0.sh}
+    restart: "no"
+    volumes: !override
+      - product_uploads:/app/web/assets/images/uploads
+    ports: !reset []
+    environment: !override
+      WECRATFS_ENV: development
+      WECRATFS_ADDR: ":8080"
+      WECRATFS_PUBLIC_URL: http://127.0.0.1:19080
+      WECRATFS_LOCAL_MODE: "true"
+      WECRATFS_CHECKOUT_ENABLED: "true"
+      WECRATFS_PAYMENT_MODE: local
+      WECRATFS_SHIPROCKET_MODE: disabled
+      WECRATFS_SHIPROCKET_BOOKINGS_ENABLED: "false"
+      WECRATFS_SMTP_ADDR: mailpit:1025
+      WECRATFS_SMTP_FROM: qa@example.invalid
+      DATABASE_URL: postgres://wecratfs:wecratfs@postgres:5432/wecratfs?sslmode=disable
+      REDIS_ADDR: redis:6379
+      MEILI_ADDR: meilisearch:7700
+      S3_ADDR: garage:3900
+      # Synthetic credentials matching scripts/garage-init.sh
+      S3_ACCESS_KEY: GK0123456789abcdef01234567
+      S3_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      S3_BUCKET: wecratfs-media
+  # Only this fixed upstream proxy joins the host-facing network.
+  gateway:
+    image: caddy:2-alpine
+    command: ["caddy", "reverse-proxy", "--from", ":8080", "--to", "app:8080"]
+    networks: [default, ingress]
+    ports: ["127.0.0.1:19080:8080"]
+    depends_on:
+      app:
+        condition: service_healthy
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  meilisearch:
+    ports: !reset []
+  garage:
+    ports: !reset []
+  mailpit:
+    profiles: !reset []
+    ports: !reset []
+volumes:
+  firebase_credentials: !reset null
+networks:
+  default:
+    internal: true
+  ingress: {}

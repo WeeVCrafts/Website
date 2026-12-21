@@ -1,3 +1,5 @@
+import { StudioRow, studioTitle } from './studio';
+import { StudioState } from './studio-parts';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
@@ -67,6 +69,10 @@ export function SignInView() {
   const [linkPassword, setLinkPassword] = useState('');
   const [linkErr, setLinkErr] = useState('');
 
+  const [dismissed,setDismissed]=useState(false);
+  if (!dismissed && sessionNotice && /session (ended|expired)/i.test(sessionNotice)) {
+    return <StudioState icon="lock" title="Sign in again" body={sessionNotice} action="Back to sign in" onPress={()=>setDismissed(true)}/>;
+  }
   if (mode === 'register') {
     return <RegisterView onBack={() => setMode('login')} />;
   }
@@ -202,7 +208,7 @@ export function SignInView() {
   return (
     <>
       <Card>
-        <Subheading>Sign in to WeevCrafts</Subheading>
+        <Text accessibilityRole="header" style={studioTitle}>Welcome back</Text><Copy>Sign in to WeevCrafts</Copy>
         <Copy>Shop handcrafted goods or open your artisan studio.</Copy>
         <Alert>{error || sessionNotice}</Alert>
         <Field
@@ -299,7 +305,7 @@ export function SignInView() {
 
       <SheetModal
         visible={googleSignupOpen}
-        title="Finish creating your account"
+        title="Choose a username"
         subtitle={googleEmail ? `Google account: ${googleEmail}` : undefined}
         onClose={() => setGoogleSignupOpen(false)}
       >
@@ -349,7 +355,7 @@ export function SignInView() {
 
       <SheetModal
         visible={googleLinkOpen}
-        title="Connect your existing account"
+        title="Connect Google"
         subtitle="Enter your current WeevCrafts password once to link Google sign-in."
         onClose={() => setGoogleLinkOpen(false)}
       >
@@ -535,7 +541,7 @@ function RegisterView({ onBack }: { onBack: () => void }) {
     <>
       <Action label="Back to sign in" secondary onPress={onBack} />
       <Card>
-        <Subheading>Create WeevCrafts account</Subheading>
+        <Text style={studioTitle}>Create account</Text><Copy>Create a shopping account. Existing sellers can sign in to open their studio.</Copy>
         <Alert>{error}</Alert>
         <Field label="Username" value={username} onChangeText={setUsername} autoCapitalize="none" autoCorrect={false} />
         <Field label="Full name" value={displayName} onChangeText={setDisplayName} />
@@ -676,7 +682,7 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
     <>
       <Action label="Back to sign in" secondary onPress={onBack} />
       <Card>
-        <Subheading>Reset password</Subheading>
+        <Text style={studioTitle}>{step==='request'?'Reset password':'Set new password'}</Text>
         <Alert>{error}</Alert>
         <Alert tone="success">{done}</Alert>
         {step === 'request' ? (
@@ -700,8 +706,11 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
 export function ProfileAndSecurityScreen() {
   const { account, request, refreshSession, signOut } = useAccount();
   const client = useQueryClient();
-  const isCustomer = account?.role === 'customer';
-  const profileQuery = useWorkspaceQuery<CustomerProfile>('/customer/profile', isCustomer);
+  const seller=account?.role==='seller';
+  const isCustomer = seller || account?.role === 'customer';
+  const profilePath=seller?'/seller/account':'/customer/profile';
+  const [panel,setPanel]=useState<'profile'|'password'|null>(null);
+  const profileQuery = useWorkspaceQuery<CustomerProfile>(profilePath, isCustomer);
 
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
@@ -718,11 +727,11 @@ export function ProfileAndSecurityScreen() {
     setError('');
     setNotice('');
     try {
-      await request('/customer/profile/avatar', { method: 'DELETE' });
+      await request(profilePath+'/avatar', { method: 'DELETE' });
       hapticSuccess();
       setNotice('Profile photo removed.');
       await refreshSession();
-      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, '/customer/profile'] });
+      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     } catch (e) {
       hapticError();
       setError((e as Error).message);
@@ -731,7 +740,7 @@ export function ProfileAndSecurityScreen() {
 
   const saveProfile = useMutation({
     mutationFn: () =>
-      request('/customer/profile', {
+      request(profilePath, {
         method: 'PATCH',
         body: { display_name: effectiveDisplayName.trim(), phone: effectivePhone.trim() },
       }),
@@ -740,7 +749,7 @@ export function ProfileAndSecurityScreen() {
       setNotice('Profile saved.');
       setError('');
       await refreshSession();
-      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, '/customer/profile'] });
+      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     },
     onError: (e: Error) => {
       hapticError();
@@ -764,7 +773,7 @@ export function ProfileAndSecurityScreen() {
       type: asset.mimeType || 'image/jpeg',
     } as unknown as Blob);
     try {
-      await request('/customer/profile/avatar', { method: 'POST', body: form });
+      await request(profilePath+'/avatar', { method: 'POST', body: form });
       hapticSuccess();
       setNotice('Profile photo updated.');
       await refreshSession();
@@ -800,11 +809,21 @@ export function ProfileAndSecurityScreen() {
     <>
       <Alert>{error}</Alert>
       <Alert tone="success">{notice}</Alert>
-      {isCustomer ? (
+      {seller ? <>
+        <Card><Subheading>{account.displayName || 'Account'}</Subheading><Copy>{account.email}</Copy></Card>
+        <Card>
+          <StudioRow icon="user" label="My profile" onPress={()=>setPanel('profile')}/>
+          <StudioRow icon="lock" label="Change password" onPress={()=>setPanel('password')}/>
+          <StudioRow icon="smartphone" label="Devices & sessions" onPress={()=>router.push('/workspace/sessions')}/>
+          <StudioRow icon="shield" label="Privacy centre" onPress={()=>router.push('/workspace/privacy')}/>
+        </Card>
+      </> : null}
+      {!seller || panel==='profile' ? isCustomer ? (
         <ReadResult query={profileQuery}>
           {(p) => (
             <Card>
-              <Subheading>Profile details</Subheading>
+              <Subheading>{seller?'My profile':'Profile details'}</Subheading>
+              {p.username ? <Copy>@{p.username}</Copy> : null}
               <Copy>Email: {p.email} ({p.email_verified ? 'Verified' : 'Unverified'})</Copy>
               {!p.email_verified ? (
                 <Action
@@ -849,9 +868,9 @@ export function ProfileAndSecurityScreen() {
           <Copy>{account?.displayName || account?.email}</Copy>
           <StatusBadge status={account?.role ?? ''} />
         </Card>
-      )}
+      ) : null}
 
-      <Card>
+      {!seller || panel==='password' ? <Card>
         <Subheading>Change password</Subheading>
         <Copy>Changing your password ends all active sessions across web and mobile.</Copy>
         <Field label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
@@ -862,7 +881,7 @@ export function ProfileAndSecurityScreen() {
           disabled={changePassword.isPending || !currentPassword || newPassword.length < 12 || newPassword !== confirmPassword}
           onPress={() => changePassword.mutate()}
         />
-      </Card>
+      </Card> : null}
     </>
   );
 }
@@ -918,9 +937,13 @@ export function NotificationsScreen() {
     `/notifications?filter=${filter}${before ? `&before=${before}` : ''}`,
   );
   const pushStatus = useWorkspaceQuery<{ enabled: boolean; device_count: number }>('/push');
-  const isCustomer = account?.role === 'customer';
+  const seller=account?.role==='seller';
+  const isCustomer = seller || account?.role === 'customer';
+  const [prefs,setPrefs]=useState(false);
+  const [detail,setDetail]=useState<NotificationItem|null>(null);
+  const path=seller?'/seller/notification-preferences':'/customer/notification-preferences';
   const prefsQuery = useWorkspaceQuery<{ order_updates: boolean; maker_messages: boolean; maker_stories: boolean }>(
-    '/customer/notification-preferences',
+    path,
     isCustomer,
   );
 
@@ -929,7 +952,7 @@ export function NotificationsScreen() {
     setPrefsBusy(true);
     setError('');
     try {
-      await request('/customer/notification-preferences', {
+      await request(path, {
         method: 'PUT',
         body: { ...prefsQuery.data, [key]: nextVal },
       });
@@ -990,6 +1013,14 @@ export function NotificationsScreen() {
     <>
       <Alert>{error}</Alert>
       <Alert tone="info">{pushMsg}</Alert>
+      {seller ? <Action secondary label={prefs?'Back to notifications':'Alert preferences'} onPress={()=>setPrefs(!prefs)}/> : null}
+      <SheetModal title="Notification details" visible={!!detail} onClose={()=>setDetail(null)}>
+        {detail ? <><Subheading>{detail.title}</Subheading><Copy>{detail.body}</Copy>
+          <Copy>{new Date(detail.created_at).toLocaleString()}</Copy>
+          {detail.link_url ? <Action label="Open" onPress={()=>{setDetail(null);routeNotificationLink(detail.link_url);}}/> : null}
+        </> : null}
+      </SheetModal>
+      {!seller || prefs ? <>
       <Card>
         <View style={workspaceStyles.between}>
           <Subheading>Device alerts</Subheading>
@@ -1045,6 +1076,8 @@ export function NotificationsScreen() {
         </Card>
       ) : null}
 
+      </> : null}
+      {seller && prefs ? null : <>
       <ChipBar
         value={filter}
         onChange={(next) => {
@@ -1065,7 +1098,7 @@ export function NotificationsScreen() {
 
       <ReadResult query={query}>
         {({ items, next_before }) =>
-          items.length === 0 ? (
+          !items?.length ? (
             <Card>
               <Copy>You have no notifications here.</Copy>
             </Card>
@@ -1077,7 +1110,7 @@ export function NotificationsScreen() {
                     <Text style={workspaceStyles.emphasis}>{item.title}</Text>
                     {item.unread ? <StatusBadge status="unread" tone="clay" /> : null}
                   </View>
-                  <Copy>{item.body}</Copy>
+                  {seller ? <Action secondary compact label="View notification" onPress={()=>setDetail(item)}/> : <Copy>{item.body}</Copy>}
                   <View style={workspaceStyles.between}>
                     <Text style={workspaceStyles.muted}>{new Date(item.created_at).toLocaleDateString()}</Text>
                     <View style={workspaceStyles.row}>
@@ -1101,7 +1134,7 @@ export function NotificationsScreen() {
                             }).then(() => {
                               void query.refetch();
                               void refreshSession();
-                            });
+                            }).catch((e:Error)=>setError(e.message));
                           }}
                         />
                       ) : null}
@@ -1115,7 +1148,7 @@ export function NotificationsScreen() {
             </>
           )
         }
-      </ReadResult>
+      </ReadResult></>}
     </>
   );
 }
@@ -1123,6 +1156,7 @@ export function NotificationsScreen() {
 export function SessionsScreen() {
   const { request, signOut } = useAccount();
   const query = useWorkspaceQuery<ActiveSessionItem[]>('/auth/sessions');
+  const [ending,setEnding]=useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -1165,7 +1199,9 @@ export function SessionsScreen() {
         label={busyId === 'all' ? 'Revoking sessions…' : 'Revoke all sessions (sign out everywhere)'}
         danger
         disabled={!!busyId}
-        onPress={() => void revokeAll()}
+        onPress={() => setEnding(true)}
+      />
+      <ConfirmActionModal visible={ending} title="End all sessions?" message="This signs you out here and on every other device." confirmLabel="Revoke all sessions" danger busy={!!busyId} onCancel={()=>setEnding(false)} onConfirm={()=>{setEnding(false);void revokeAll();}}
       />
       <ReadResult query={query} empty="No active sessions.">
         {(sessions) =>
@@ -1196,8 +1232,12 @@ export function SessionsScreen() {
 
 export function PrivacyCenterScreen() {
   const { account, request, signOut } = useAccount();
-  const isCustomer = account?.role === 'customer';
-  const query = useWorkspaceQuery<PrivacyCenter>('/customer/privacy', isCustomer);
+  const seller=account?.role==='seller';
+  const [history,setHistory]=useState(false);
+  const [confirmRequest,setConfirmRequest]=useState(false);
+  const isCustomer=seller || account?.role==='customer';
+  const privacyPath=seller?'/seller/privacy':'/customer/privacy';
+  const query = useWorkspaceQuery<PrivacyCenter>(privacyPath, isCustomer);
   const [reqType, setReqType] = useState<'access' | 'correction' | 'grievance' | 'deletion'>('access');
   const [details, setDetails] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -1223,7 +1263,7 @@ export function PrivacyCenterScreen() {
     setError('');
     setNotice('');
     try {
-      const created = await request<{ id: number }>('/customer/privacy/requests', {
+      const created = await request<{ id: number }>(privacyPath+'/requests', {
         method: 'POST',
         body: {
           request_type: reqType,
@@ -1231,7 +1271,7 @@ export function PrivacyCenterScreen() {
         },
       });
       setDetails('');
-      if (reqType === 'deletion') {
+      if (!seller && reqType === 'deletion') {
         setConfirmDeleteId(created.id);
       } else {
         setNotice(`Submitted ${reqType} request #${created.id}.`);
@@ -1247,7 +1287,7 @@ export function PrivacyCenterScreen() {
   };
 
   const executeDeletion = async () => {
-    if (!confirmDeleteId) return;
+    if (seller || !confirmDeleteId) return;
     setBusy(true);
     setError('');
     try {
@@ -1277,23 +1317,29 @@ export function PrivacyCenterScreen() {
             <Card>
               <Subheading>Marketing & data preferences</Subheading>
               <View style={workspaceStyles.between}>
-                <Copy>Marketing updates: {center.marketing_enabled ? 'Enabled' : 'Disabled'}</Copy>
+                <Copy>Marketing updates: {(center.email_marketing ?? center.marketing_enabled) ? 'Enabled' : 'Disabled'}</Copy>
                 <Action
-                  label={center.marketing_enabled ? 'Turn off' : 'Turn on'}
+                  label={(center.email_marketing ?? center.marketing_enabled) ? 'Turn off' : 'Turn on'}
                   secondary
                   compact
                   onPress={() => {
-                    void request('/customer/privacy/marketing', {
+                    void request(privacyPath+'/marketing', {
                       method: 'POST',
-                      body: { enabled: !center.marketing_enabled },
+                      body: { enabled: !(center.email_marketing ?? center.marketing_enabled) },
                     }).then(() => {
                       setNotice('Marketing preference updated.');
                       void query.refetch();
-                    });
+                    }).catch((e:Error)=>setError(e.message));
                   }}
                 />
               </View>
-              {center.consents?.map((c) => (
+              <SiteAction label="Privacy policy" path="/privacy"/>
+              <Action secondary label="Consent history" onPress={()=>setHistory(true)}/>
+              <SheetModal title="Consent history" visible={history} onClose={()=>setHistory(false)}>
+                {!center.consents?.length ? <Copy>No consent records.</Copy> : null}
+                {center.consents?.map((c,i)=><View key={i} style={workspaceStyles.between}><Copy>{c.purpose} · {c.created_at?.slice(0,10)}</Copy><StatusBadge status={c.granted?'granted':'declined'}/></View>)}
+              </SheetModal>
+              {center.consents?.filter((c,i,rows)=>rows.findIndex(x=>x.purpose===c.purpose)===i).map((c) => (
                 <View key={c.purpose} style={workspaceStyles.between}>
                   <Copy>{c.purpose}</Copy>
                   <Action
@@ -1301,13 +1347,13 @@ export function PrivacyCenterScreen() {
                     secondary={!c.granted}
                     compact
                     onPress={() => {
-                      void request('/customer/privacy/consent', {
+                      void request(privacyPath+'/consent', {
                         method: 'POST',
                         body: { purpose: c.purpose, granted: !c.granted },
                       }).then(() => {
                         setNotice('Consent preference saved.');
                         void query.refetch();
-                      });
+                      }).catch((e:Error)=>setError(e.message));
                     }}
                   />
                 </View>
@@ -1315,11 +1361,11 @@ export function PrivacyCenterScreen() {
             </Card>
 
             <Card accent>
-              <Subheading>Data rights & account deletion</Subheading>
-              <Copy>
+              <Subheading>Privacy requests</Subheading>
+              {seller ? <Copy>Request a copy, correction or deletion of your data. The team reviews deletion requests against open orders and payouts.</Copy> : <Copy>
                 Request a copy of your data, ask for a correction, file a privacy grievance, or permanently delete your
                 account. Completed tax invoices and legal order records are retained as required by Indian commerce law.
-              </Copy>
+              </Copy>}
               <ChipBar
                 value={reqType}
                 onChange={setReqType}
@@ -1338,10 +1384,14 @@ export function PrivacyCenterScreen() {
                 multiline
               />
               <Action
-                label={busy ? 'Submitting…' : reqType === 'deletion' ? 'Delete my account' : `Submit ${reqType} request`}
+                label={busy ? 'Submitting…' : reqType === 'deletion' ? seller?'Request account deletion':'Delete my account' : `Submit ${reqType} request`}
                 danger={reqType === 'deletion'}
                 disabled={busy}
-                onPress={() => void submitPrivacyRequest()}
+                onPress={() => seller && reqType==='deletion' ? setConfirmRequest(true) : void submitPrivacyRequest()}
+              />
+              <ConfirmActionModal title="Delete account?" visible={confirmRequest} onCancel={()=>setConfirmRequest(false)}
+                message="This sends a deletion request for review. Check outstanding orders and payouts first." danger confirmLabel="Submit request" busy={busy}
+                onConfirm={()=>{setConfirmRequest(false);void submitPrivacyRequest();}}
               />
             </Card>
 
@@ -1351,9 +1401,9 @@ export function PrivacyCenterScreen() {
                 {center.requests.map((r) => (
                   <View key={r.id} style={workspaceStyles.between}>
                     <Copy>
-                      #{r.id} · {r.request_type} · {r.status}
+                      #{r.id} · {(r.type ?? r.request_type)} · {r.status}
                     </Copy>
-                    {r.request_type === 'deletion' && r.status === 'pending' ? (
+                    {!seller && (r.type ?? r.request_type) === 'deletion' && r.status === 'pending' ? (
                       <Action label="Execute" danger compact onPress={() => setConfirmDeleteId(r.id)} />
                     ) : null}
                   </View>

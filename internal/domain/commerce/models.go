@@ -155,26 +155,26 @@ func (p ParcelDimensions) Valid() bool {
 }
 
 type ManagedProduct struct {
-	SearchTags      []string          `json:"search_tags"`
-	FeaturedPinned  bool              `json:"featured_pinned"`
-	ID              int64             `json:"id"`
-	VariantID       int64             `json:"variant_id"`
-	SellerID        int64             `json:"seller_id"`
-	SellerName      string            `json:"seller_name"`
-	Slug            string            `json:"slug"`
-	BrandSlug       string            `json:"brand_slug"`
-	BrandName       string            `json:"brand_name"`
-	Name            string            `json:"name"`
-	Description     string            `json:"description"`
-	SKU             string            `json:"sku"`
-	PriceCents      int64             `json:"price_cents"`
-	CompareAtCents  int64             `json:"compare_at_cents"`
-	HasCompareAt    bool              `json:"has_compare_at"`
-	Stock           int               `json:"stock"`
-	Status          string            `json:"status"`
-	CategorySlug    string            `json:"category_slug"`
-	CategoryName    string            `json:"category_name"`
-	DeliveryLabel   string            `json:"delivery_label"`
+	SearchTags       []string          `json:"search_tags"`
+	FeaturedPinned   bool              `json:"featured_pinned"`
+	ID               int64             `json:"id"`
+	VariantID        int64             `json:"variant_id"`
+	SellerID         int64             `json:"seller_id"`
+	SellerName       string            `json:"seller_name"`
+	Slug             string            `json:"slug"`
+	BrandSlug        string            `json:"brand_slug"`
+	BrandName        string            `json:"brand_name"`
+	Name             string            `json:"name"`
+	Description      string            `json:"description"`
+	SKU              string            `json:"sku"`
+	PriceCents       int64             `json:"price_cents"`
+	CompareAtCents   int64             `json:"compare_at_cents"`
+	HasCompareAt     bool              `json:"has_compare_at"`
+	Stock            int               `json:"stock"`
+	Status           string            `json:"status"`
+	CategorySlug     string            `json:"category_slug"`
+	CategoryName     string            `json:"category_name"`
+	DeliveryLabel    string            `json:"delivery_label"`
 	ProductType      string            `json:"product_type,omitempty"`
 	CraftAttributes  map[string]string `json:"craft_attributes,omitempty"`
 	Returnable       bool              `json:"returnable,omitempty"`
@@ -197,9 +197,10 @@ type InventoryItem struct {
 }
 
 type InventoryAdjustment struct {
-	VariantID int64
-	Delta     int
-	Reason    string
+	ExpectedAvailable *int `json:"-"`
+	VariantID         int64
+	Delta             int
+	Reason            string
 }
 
 type SellerOrderItem struct {

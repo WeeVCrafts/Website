@@ -55,3 +55,15 @@ func TestPlansRequireSafeFitAndSupport(t *testing.T) {
 		t.Fatal("packed past the gross limit")
 	}
 }
+
+func TestSturdyBaseBeforeTallFragileItem(t *testing.T) {
+	base := Item{Variant: 1, Quantity: 1, Product: Size{80, 80, 20}, Wrapped: Size{80, 80, 20}, Weight: 100, WrappedWeight: 100, TopLoad: 200}
+	fragile := Item{Variant: 2, Quantity: 1, Product: Size{80, 80, 90}, Wrapped: Size{80, 80, 90}, Weight: 150, WrappedWeight: 150, Fragile: true}
+	box := Carton{ID: 1, Inside: Size{80, 80, 110}, Outside: Size{90, 90, 120}, Tare: 50, MaxGross: 400}
+	for _, plan := range Plans([]Item{fragile, base}, []Carton{box}) {
+		if len(plan) == 1 && plan[0].Placements[0].Variant == 1 && plan[0].Placements[1].Offset.H == 20 {
+			return
+		}
+	}
+	t.Fatal("no safe single-box layout")
+}

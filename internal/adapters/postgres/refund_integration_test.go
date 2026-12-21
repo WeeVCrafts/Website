@@ -48,6 +48,12 @@ func TestRefundAfterReceivedReturnTransitionsDeliveredOrderAndReplays(t *testing
 	if err != nil {
 		t.Fatalf("create pending order: %v", err)
 	}
+	// A fresh database has no published policy. Model a versioned snapshot
+	// on this order alone, leaving global publication settings untouched.
+	if _, err := pool.Exec(ctx, `UPDATE orders SET policy_snapshot=coalesce(policy_snapshot,'{}'::jsonb)
+ || jsonb_build_object('return_policy_version',1) WHERE id=$1 AND NOT coalesce(policy_snapshot ? 'return_policy_version',false)`, order.ID); err != nil {
+		t.Fatalf("prepare versioned return fixture: %v", err)
+	}
 	paymentRepository := NewPaymentRepository(pool)
 	providerOrderID := "order_refund_fixture_" + fmt.Sprint(order.ID)
 	providerPaymentID := "pay_refund_fixture_" + fmt.Sprint(order.ID)
@@ -77,6 +83,17 @@ func TestRefundAfterReceivedReturnTransitionsDeliveredOrderAndReplays(t *testing
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO return_requests(order_id,user_id,reason,status) VALUES($1,$2,'fixture return','received')`, order.ID, fixture.userIDs[0]); err != nil {
 		t.Fatalf("record received return: %v", err)
+	}
+	// Current orders use the marketplace return policy. A received item alone
+	// must never enable the legacy full-refund path for such an order.
+	if _, err := service.Refund(ctx, fixture.userIDs[0], order.OrderNumber, "refund-request-key-1234", "customer request"); !errors.Is(err, ports.ErrRefundState) || gateway.calls != 0 {
+		t.Fatalf("policy order reached legacy refund: error=%v calls=%d", err, gateway.calls)
+	}
+	// Model an order placed before the policy snapshot rollout, in this fixture only.
+	tag, err := pool.Exec(ctx, `UPDATE orders SET policy_snapshot=policy_snapshot-'return_policy_version'
+ WHERE id=$1 AND policy_snapshot ? 'return_policy_version' AND credit_cents=0`, order.ID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("prepare legacy return fixture: %v", err)
 	}
 	refund, err := service.Refund(ctx, fixture.userIDs[0], order.OrderNumber, "refund-request-key-1234", "customer request")
 	if err != nil {

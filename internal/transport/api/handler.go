@@ -37,6 +37,7 @@ type Handler struct {
 	commerceCatalog *applicationcommerce.CatalogService
 	sellerStudio    ports.SellerStudioStore
 	payment         *applicationpayment.OrderService
+	razorpayKeyID   string
 	checkoutPayment *applicationpayment.CheckoutVerificationService
 	noPaymentDemo   bool
 	refunds         *applicationpayment.RefundService
@@ -162,7 +163,10 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 			offset = parsed
 		}
 	}
-	products, total, facets, err := h.search.SearchWithOptionsAndFacets(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("category"), r.URL.Query().Get("sort"), limit, offset)
+	products, total, facets, err := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{
+		Query: r.URL.Query().Get("q"), CategorySlug: r.URL.Query().Get("category"), Sort: r.URL.Query().Get("sort"), Limit: limit, Offset: offset,
+		PriceRange: r.URL.Query().Get("price"), InStock: r.URL.Query().Get("availability") == "in-stock",
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "SEARCH_UNAVAILABLE", "Search could not be completed.")
 		return
@@ -402,6 +406,7 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		ExpectedPolicy   *int64                      `json:"expected_policy_revision"`
 		ExpectedTotal    *int64                      `json:"expected_total_cents"`
 		ExpectedShipping *int64                      `json:"expected_shipping_cents"`
+		ExpeditedMakers  string                      `json:"expedited_makers"`
 		DeliverySpeed    string                      `json:"delivery_speed"`
 		DeliveryPlan     string                      `json:"expected_delivery_plan_key"`
 		DeliveryBy       string                      `json:"delivery_by"`
@@ -420,6 +425,7 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		return
 	}
 	r = r.WithContext(domaincommerce.WithDeliverySelection(r.Context(), input.DeliverySpeed, input.DeliveryPlan))
+	r = r.WithContext(domaincommerce.WithExpeditedMakers(r.Context(), input.ExpeditedMakers))
 	r = r.WithContext(domaincommerce.WithDeliveryBy(r.Context(), input.DeliveryBy))
 	if headerKey := strings.TrimSpace(r.Header.Get("Idempotency-Key")); headerKey != "" {
 		input.IdempotencyKey = headerKey
@@ -494,6 +500,10 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 		}
 		if errors.Is(err, ports.ErrInsufficientStock) {
 			writeError(w, http.StatusUnprocessableEntity, "INSUFFICIENT_STOCK", "One or more items in your cart are currently out of stock.")
+			return
+		}
+		if errors.Is(err, ports.ErrPackingLimit) {
+			writeError(w, http.StatusUnprocessableEntity, "PACKING_LIMIT", "Split this purchase into orders of up to 32 units per maker for automatic packing. Your cart is saved.")
 			return
 		}
 		if errors.Is(err, ports.ErrShippingParcelMissing) {
@@ -641,6 +651,12 @@ func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
 }
 
+// WithRazorpayKeyID supplies only the public checkout identifier.
+func (h *Handler) WithRazorpayKeyID(id string) *Handler {
+	h.razorpayKeyID = strings.TrimSpace(id)
+	return h
+}
+
 func (h *Handler) PaymentOrder(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.session(r)
 	if r.Method != http.MethodPost {
@@ -695,7 +711,15 @@ func (h *Handler) PaymentOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "PAYMENT_ORDER_FAILED", "The payment order could not be prepared.")
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"data": intent})
+	response := struct {
+		domaincommerce.PaymentIntent
+		KeyID string `json:"razorpay_key_id,omitempty"`
+	}{PaymentIntent: intent}
+	if intent.Provider == "razorpay" && intent.ProviderOrderID != "" && !h.noPaymentDemo {
+		response.KeyID = h.razorpayKeyID
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusCreated, map[string]any{"data": response})
 }
 
 func (h *Handler) PrivacyCenter(w http.ResponseWriter, r *http.Request) {

@@ -93,6 +93,9 @@ func setSellerDraftStock(ctx context.Context, tx pgx.Tx, userID int64, product d
 }
 
 func writeInventoryAdjustment(ctx context.Context, tx pgx.Tx, sellerID, userID int64, adjustment domaincommerce.InventoryAdjustment, before, reserved int) error {
+	if adjustment.ExpectedAvailable != nil && *adjustment.ExpectedAvailable != before {
+		return ports.ErrDraftStockConflict
+	}
 	after := before + adjustment.Delta
 	if after < 0 {
 		return ports.ErrInsufficientStock

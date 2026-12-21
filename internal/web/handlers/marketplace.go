@@ -206,6 +206,20 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				http.Error(w, "Courier booking is paused. Try again when shipping resumes.", http.StatusUnprocessableEntity)
 				return
 			}
+			if c.Action == "record_freight" {
+				if view.Role != "super_admin" || f.Get("confirmed") != "yes" {
+					http.Error(w, "Confirmation required", 403)
+					return
+				}
+				c.Kind = f.Get("entry_kind")
+				c.Key = strings.TrimSpace(f.Get("reference"))
+				amount, parseErr := parseStorefrontMoney(f.Get("amount"))
+				if parseErr != nil {
+					http.Error(w, "Invalid amount", 422)
+					return
+				}
+				c.FreightCents = amount
+			}
 			c.Status = f.Get("status")
 			c.Restock = f.Get("restock") == "yes"
 			c.InspectionPassed = f.Get("inspection_passed") == "yes"
@@ -360,6 +374,9 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				return
 			} else {
 				target := root + "?saved=1"
+				if c.Action == "record_freight" {
+					target += "&tab=analytics"
+				}
 				if c.Action == "retry_job" {
 					target += "&tab=operations&saved_action=retry_job"
 				}
@@ -491,6 +508,9 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 		p.Tab = "operations"
 		if view.Role == "super_admin" && number == "" && r.URL.Query().Get("tab") == "analytics" {
 			p.Tab = "analytics"
+			if f, e := h.Repository.FreightOverview(r.Context(), session.UserID); e == nil {
+				p.Freight = &f
+			}
 			analytics, err := h.Repository.LoadFulfillmentAnalytics(r.Context())
 			if err != nil {
 				p.AnalyticsUnavailable = true

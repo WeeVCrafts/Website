@@ -38,3 +38,15 @@ type FulfillmentAnalytics struct {
 	SellerSLAs      []SellerSLAMetric
 	ShippingMargins []ShippingMarginMetric
 }
+
+type FreightOverview struct {
+	MatchedSellerOrders, CustomerShipping, CarrierCost, ShippingDiscount              int64
+	Variants, Missing, Wrapped, Cartons, PendingInvoices, Discrepancies, MissingCosts int64
+	Billed, Material, WeightCharges, Booked, MatchedBill, MatchedBooking              int64
+	Review                                                                            []FreightReview
+}
+type FreightReview struct {
+	AWB, Courier                  string
+	Booked, Billed, WeightCharges int64
+	Invoiced                      bool
+}

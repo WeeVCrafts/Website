@@ -1,6 +1,9 @@
 package mobileapi
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -47,8 +50,9 @@ func (h *Handler) servePublic(w http.ResponseWriter, r *http.Request, path strin
 }
 
 func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	var featured []domaincatalog.Product
-	if h.deps.Catalog != nil {
+	if r.URL.Query().Get("compact") != "1" && h.deps.Catalog != nil {
 		if items, err := h.deps.Catalog.List(r.Context(), "", 12); err == nil {
 			featured = items
 		}
@@ -65,9 +69,11 @@ func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var revision int64
 	heroConfig := domainstorefront.Defaults()
 	if h.deps.Pool != nil {
 		if rev, err := postgres.ReadPublishedStorefront(r.Context(), h.deps.Pool); err == nil && len(rev.Config.Slides) > 0 {
+			revision = rev.ID
 			heroConfig = rev.Config
 		}
 	}
@@ -117,10 +123,12 @@ func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
-			"featured_products": featured,
-			"categories":        categories,
-			"hero_slides":       heroSlides,
-			"hero_motion":       heroConfig.HeroMotion,
+			"contract_version":    1,
+			"storefront_revision": revision,
+			"featured_products":   featured,
+			"categories":          categories,
+			"hero_slides":         heroSlides,
+			"hero_motion":         heroConfig.HeroMotion,
 			"settings": map[string]any{
 				"support_email":        settings.SupportEmail,
 				"shipping_information": settings.ShippingInformation,
@@ -148,13 +156,22 @@ func (h *Handler) loadPublicCategories(r *http.Request) []map[string]any {
 	if h.deps.Pool == nil {
 		return categories
 	}
+	// The subquery groups by category and product before the outer counts.
 	rows, err := h.deps.Pool.Query(r.Context(), `
 		SELECT c.slug, c.name, COALESCE(c.description,''), COALESCE(c.image_url,''), c.display_order, c.show_in_navigation,
-		       COUNT(DISTINCT p.id) FILTER (WHERE p.status='approved')
+		       COUNT(eligible.product_id), COUNT(eligible.product_id) FILTER (WHERE eligible.stocked)
 		FROM categories c
-		LEFT JOIN product_categories pc ON pc.category_slug=c.slug
-		LEFT JOIN products p ON (p.id=pc.product_id OR p.category_slug=c.slug)
-		GROUP BY c.slug, c.name, c.description, c.image_url, c.display_order, c.show_in_navigation
+		LEFT JOIN (
+			SELECT pc.category_slug, p.id AS product_id, bool_or(COALESCE(i.available_quantity,0)>0) AS stocked
+			FROM product_categories pc
+			JOIN products p ON p.id=pc.product_id AND p.status='approved'
+			JOIN sellers s ON s.id=p.seller_id AND s.status='active'
+			JOIN product_search_documents sd ON sd.product_id=p.id
+			JOIN product_variants v ON v.product_id=p.id AND v.status='active'
+			LEFT JOIN inventory_stock i ON i.variant_id=v.id
+			GROUP BY pc.category_slug,p.id
+		) eligible ON eligible.category_slug=c.slug
+		GROUP BY c.slug,c.name,c.description,c.image_url,c.display_order,c.show_in_navigation
 		ORDER BY c.display_order, c.name`)
 	if err != nil {
 		return categories
@@ -164,8 +181,8 @@ func (h *Handler) loadPublicCategories(r *http.Request) []map[string]any {
 		var slug, name, desc, imageURL string
 		var order int
 		var nav bool
-		var count int64
-		if rows.Scan(&slug, &name, &desc, &imageURL, &order, &nav, &count) == nil {
+		var count, stocked int64
+		if rows.Scan(&slug, &name, &desc, &imageURL, &order, &nav, &count, &stocked) == nil {
 			categories = append(categories, map[string]any{
 				"slug":               slug,
 				"name":               name,
@@ -174,6 +191,7 @@ func (h *Handler) loadPublicCategories(r *http.Request) []map[string]any {
 				"display_order":      order,
 				"show_in_navigation": nav,
 				"product_count":      count,
+				"in_stock_count":     stocked,
 			})
 		}
 	}
@@ -181,11 +199,37 @@ func (h *Handler) loadPublicCategories(r *http.Request) []map[string]any {
 }
 
 func (h *Handler) publicCategories(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"data": h.loadPublicCategories(r)})
+	writeCategories(w, r, h.loadPublicCategories(r))
+}
+
+func writeCategories(w http.ResponseWriter, r *http.Request, categories []map[string]any) {
+	// Recompute inventory before validation. No shared caching and no stale stock window.
+	body, err := json.Marshal(map[string]any{"data": categories})
+	if err != nil {
+		writeError(w, 500, "CATEGORY_ERROR", "Categories unavailable.")
+		return
+	}
+	tag := fmt.Sprintf(`W/"%x"`, sha256.Sum256(body))
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", tag)
+	for _, candidate := range strings.Split(r.Header.Get("If-None-Match"), ",") {
+		if strings.TrimPrefix(strings.TrimSpace(candidate), "W/") == tag[2:] {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(append(body, '\n'))
 }
 
 func (h *Handler) publicMakers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	makers := []map[string]any{}
+	var limit any // NULL preserves the original unbounded directory for old clients.
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+		limit = min(n, 100)
+	}
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
 	if h.deps.Pool == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"data": makers})
 		return
@@ -207,7 +251,7 @@ func (h *Handler) publicMakers(w http.ResponseWriter, r *http.Request) {
 		LEFT JOIN product_reviews pr ON pr.product_id=p.id AND pr.status='published'
 		WHERE s.status='active'
 		GROUP BY s.id, s.display_name, s.public_location, s.public_story, s.public_technique, s.public_portrait
-		ORDER BY s.display_name`, userID)
+		ORDER BY s.display_name, s.id LIMIT $2 OFFSET $3`, userID, limit, max(offset, 0))
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "MAKERS_UNAVAILABLE", "Makers could not be loaded.")
 		return

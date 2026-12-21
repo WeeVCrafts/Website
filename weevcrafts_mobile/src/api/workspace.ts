@@ -206,3 +206,15 @@ export async function workspaceRawRequest<T = unknown>(
     options.signal?.removeEventListener('abort', abort);
   }
 }
+
+// A remembered session lasts 30 days, longer than the signed 32-bit timer limit.
+export function watchExpiry(expiresAt: number, expire: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    const remaining = expiresAt - Date.now();
+    if (remaining <= 0) { expire(); return; }
+    timer = setTimeout(schedule, Math.min(remaining, 86_400_000));
+  };
+  schedule();
+  return () => clearTimeout(timer);
+}

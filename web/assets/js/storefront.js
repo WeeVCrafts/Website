@@ -762,6 +762,7 @@
 
   let quotedShippingPIN = "";
   let checkoutDeliverySpeed = "standard";
+  const expeditedMakers = new Set();
   let reviewedDeliveryBy = "";
   let checkingDeliveryDate = false;
   const deliveryByField = () => document.querySelector("[data-checkout-delivery-by]");
@@ -806,7 +807,7 @@
         cost.textContent = "Unavailable";
         return;
       }
-      cost.textContent = checkoutMoney(quote.shipping_cents);
+      cost.textContent = checkoutMoney(quote.shipping_cents - (quote.shipping_support_cents || 0));
       total.textContent = checkoutMoney(quote.total_cents);
       status.textContent = "Checkout confirms the delivery fee.";
     } catch (_) {
@@ -818,8 +819,10 @@
 
   function resetCheckoutShipping() {
     quotedShippingPIN = "";
+    document.querySelectorAll("[data-shipping-support]").forEach(row => { row.hidden = true; });
     reviewedDeliveryBy = "";
     checkoutDeliverySpeed = "standard";
+    expeditedMakers.clear();
     checkoutDeliveryPlan = "";
     updateCheckoutDeliveryOptions([]);
     updateCheckoutDelivery(null);
@@ -843,6 +846,46 @@
       if (!shipment) return;
       const days = shipment.transit_days;
       label.textContent = `Shipping ${checkoutMoney(shipment.shipping_cents)}${shipment.parcel_count > 1 ? ` · ${shipment.parcel_count} parcels` : ''}${days > 0 ? ` · about ${days} ${days === 1 ? 'day' : 'days'} in transit` : ''}`;
+      const option = shipment.alternative;
+      if (option) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "text-link";
+        button.textContent = (shipment.expedited ? "Use standard" : "Get faster delivery") +
+          " · " + checkoutMoney(option.shipping_cents) + " · " + option.transit_days + " days in transit";
+        button.setAttribute("aria-label", (shipment.maker || "Shipment") + " · " + button.textContent);
+        button.addEventListener("click", async () => {
+          const id = shipment.variant_id;
+          button.disabled = true;
+          if (shipment.expedited) expeditedMakers.delete(id);
+          else expeditedMakers.add(id);
+          try {
+            await previewCheckoutQuote();
+            label.querySelector("button")?.focus();
+          } catch (error) {
+            if (button.isConnected) {
+              if (shipment.expedited) expeditedMakers.add(id);
+              else expeditedMakers.delete(id);
+              button.disabled = false;
+              notice(error.message, true);
+            }
+          }
+        });
+        label.append(document.createElement("br"), button);
+      }
+      const parcels = shipment.parcels || [];
+      if (parcels.length > 1 || parcels[0]?.arrival) {
+        for (const [i, parcel] of parcels.entries()) {
+          const detail = document.createElement('span');
+          const arrival = parcel.arrival ? 'Estimated arrival ' + new Date(parcel.arrival + 'T12:00:00').toLocaleDateString('en-IN', {day:'numeric',month:'short'}) :
+            parcel.transit_days ? parcel.transit_days + ' days in transit' : '';
+          detail.textContent = [
+            parcels.length > 1 ? 'Parcel ' + (i + 1) + ' · ' + checkoutMoney(parcel.shipping_cents) : '',
+            parcels.length > 1 ? parcel.contents.join(', ') : '', arrival
+          ].filter(Boolean).join(' · ');
+          label.append(document.createElement('br'), detail);
+        }
+      }
     });
     const saving = document.querySelector("[data-checkout-box-saving]");
     if (saving) {
@@ -894,7 +937,7 @@
   function updateCheckoutDeliveryOptions(options) {
     const select = document.querySelector("[data-checkout-delivery-speed]");
     if (!select) return;
-    select.closest("label").hidden = options.length < 2;
+    select.closest("label").hidden = options.length < 2 || expeditedMakers.size > 0;
     select.replaceChildren(...options.map(option => {
       const name = option.speed === "faster" ? "Faster delivery" : "Cheapest standard";
       const days = option.transit_days;
@@ -911,13 +954,15 @@
     const useCredit=!!document.querySelector('[name="use_store_credit"]')?.checked;
     const deliveryBy = deliveryByField()?.value || "";
     const speed = pin && !deliveryBy ? checkoutDeliverySpeed : "standard";
+    const makers = Array.from(expeditedMakers).sort().join(",");
     const query = new URLSearchParams({coupon_code: code, use_store_credit: String(useCredit), delivery_speed: speed});
     if (pin) query.set("postal_code", pin);
+    if (makers) query.set("expedited_makers", makers);
     if (deliveryBy) query.set("delivery_by", deliveryBy);
     if (checkoutIntent) query.set("intent", checkoutIntent);
     const response = await fetch("/api/v1/checkout/quote?" + query, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
     const body = await response.json().catch(() => null);
-    if (pin !== (pinField?.value.trim() || "") ||
+    if (makers !== Array.from(expeditedMakers).sort().join(",") || pin !== (pinField?.value.trim() || "") ||
         code !== (document.getElementById("checkout-coupon-code")?.value.trim() || "") ||
         useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked ||
         deliveryBy !== (deliveryByField()?.value || "") ||
@@ -941,6 +986,7 @@
     updateCheckoutDelivery(pin ? quote : null);
     checkoutDeliveryPlan = quote.delivery_plan_key || "";
     quote.delivery_speed = speed;
+    quote.expedited_makers = makers || undefined;
     quote.delivery_by = deliveryBy;
     reviewedDeliveryBy = deliveryBy;
     if (deliveryBy) deliveryByField().removeAttribute("aria-invalid");
@@ -951,9 +997,14 @@
     document.querySelectorAll('[data-quote-credit]').forEach(el=>{el.textContent=checkoutMoney(quote.credit_cents||0);});
     document.querySelectorAll('[data-quote-credit-available]').forEach(el=>{el.textContent=checkoutMoney(quote.credit_available_cents||0);});
     document.querySelectorAll('[data-quote-cash]').forEach(el=>{el.textContent=checkoutMoney(quote.cash_due_cents);});
+    const support = quote.shipping_support_cents || 0;
+    document.querySelectorAll("[data-shipping-support]").forEach(row => {
+      row.hidden = !support;
+      row.querySelector("b").textContent = "−" + checkoutMoney(support);
+    });
     for (const field of ["subtotal", "shipping", "discount", "total"]) {
       const elements = document.querySelectorAll("[data-quote-" + field + "]");
-      elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"]); element.dataset.cents = String(quote[field + "_cents"]); });
+      elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"] - (field === "discount" ? support : 0)); element.dataset.cents = String(quote[field + "_cents"]); });
     }
     const payLabel = document.querySelector("[data-checkout-pay-label]");
     if (payLabel) payLabel.textContent = quote.cash_due_cents===0 ? "Confirm prepaid order" : "Pay " + checkoutMoney(quote.cash_due_cents);
@@ -1076,7 +1127,7 @@
       deliveryByField().focus();
       return;
     }
-    const fingerprint = JSON.stringify({ address, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked, ...(checkoutDeliverySpeed === "faster" ? {deliverySpeed: "faster"} : {}), ...(deliveryBy ? {deliveryBy} : {}) });
+    const fingerprint = JSON.stringify({ address, makers: Array.from(expeditedMakers).sort().join(",") || undefined, couponCode: acceptedCoupon, useCredit:!!document.querySelector('[name="use_store_credit"]')?.checked, ...(checkoutDeliverySpeed === "faster" ? {deliverySpeed: "faster"} : {}), ...(deliveryBy ? {deliveryBy} : {}) });
     let pending = null;
     try { pending = JSON.parse(global.sessionStorage.getItem(CHECKOUT_KEY)); } catch (_) { /* Invalid stored draft. */ }
     const retry = pending && pending.fingerprint === fingerprint && pending.key && pending.quote;
@@ -1102,7 +1153,7 @@
       const key = pending.key;
       const backend = ensureBackend();
       const placeOrder = noPaymentDemo ? backend.checkoutNoPayment : backend.checkout;
-      const delivery = {speed: currentQuote.delivery_speed, key: currentQuote.delivery_plan_key, by: currentQuote.delivery_by || undefined};
+      const delivery = {makers: currentQuote.expedited_makers, speed: currentQuote.delivery_speed, key: currentQuote.delivery_plan_key, by: currentQuote.delivery_by || undefined};
       const result = unwrap(await placeOrder.call(backend, address, key, couponCode.trim(), currentQuote.total_cents, pending.cartID, currentQuote.policy_revision, currentQuote.cart_items_key, currentQuote.shipping_cents, delivery)) || {};
       orderNumber = result.order_number || result.orderNumber || "";
       if (!orderNumber) throw new Error("The order was created, but the server did not return its number. Open your orders to check its status.");
@@ -1178,6 +1229,7 @@
       });
     }
     document.querySelector("[data-checkout-delivery-speed]")?.addEventListener("change", async event => {
+      expeditedMakers.clear();
       checkoutDeliverySpeed = event.target.value;
       checkoutDeliveryPlan = "";
       try {

@@ -281,3 +281,19 @@ func TestMarketplaceWorkerCancelItemsRetriesOrderCancelWhenAWBCleared(t *testing
 		t.Fatalf("expected order-level cancel retry when AWB cleared: cancelCalls=%d completed=%t", gateway.cancelCalls, store.completed)
 	}
 }
+
+func TestShippingEquivalentRecommendedCourier(t *testing.T) {
+	s := ports.Shipment{CheckoutCourierID: 1, CheckoutRateCents: 7000, CheckoutTransitDays: 3}
+	for _, tc := range []struct {
+		rate            int64
+		days            string
+		recommended, ok bool
+	}{
+		{6900, "3", true, true}, {7001, "2", true, false}, {6900, "4", true, false}, {6900, "", true, false}, {6900, "2", false, false},
+	} {
+		got := approvedCheckoutCourier(s, []ports.CourierOption{{ID: 2, Recommended: tc.recommended, RateCents: tc.rate, EstimatedDays: tc.days}})
+		if (got.ID == 2) != tc.ok {
+			t.Fatal(tc, got)
+		}
+	}
+}

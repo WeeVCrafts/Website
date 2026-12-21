@@ -21,12 +21,14 @@ export default function BrowseScreen() {
   });
 
   const makersQuery = useQuery({
-    queryKey: ['makers', account?.generation ?? 'guest'],
-    queryFn: ({ signal }) => getPublicMakers(signal, account?.token),
+    queryKey: ['makers', 'preview', account?.generation ?? 'guest'],
+    queryFn: ({ signal }) => getPublicMakers(signal, account?.token, 8),
     staleTime: 60_000,
   });
 
-  const categories = bootstrapQuery.data?.categories ?? [];
+  const categories = (bootstrapQuery.data?.categories ?? []).filter(
+    (category) => category.show_in_navigation !== false || category.slug === selectedCategory,
+  );
   const heroSlides = bootstrapQuery.data?.hero_slides;
   const heroMotion = bootstrapQuery.data?.hero_motion;
   const makers = makersQuery.data ?? [];
@@ -34,13 +36,24 @@ export default function BrowseScreen() {
   const handleHeroAction = (rawUrl: string) => {
     try {
       const parsed = new URL(rawUrl, 'https://weevcrafts.com');
+      if (!['https://weevcrafts.com', 'https://www.weevcrafts.com'].includes(parsed.origin)) return;
       const cat = parsed.searchParams.get('category');
       if (cat) {
         setSelectedCategory(cat);
         return;
       }
-      if (parsed.pathname === '/makers' && makers.length > 0) {
-        router.push({ pathname: '/makers/[id]', params: { id: String(makers[0].id) } });
+      if (parsed.pathname === '/makers' || parsed.pathname === '/makers/') {
+        router.push('/makers');
+        return;
+      }
+      const studio = parsed.pathname.match(/^\/makers\/(\d+)\/?$/);
+      if (studio) {
+        router.push({ pathname: '/makers/[id]', params: { id: studio[1] } });
+        return;
+      }
+      const product = parsed.pathname.match(/^\/products\/([a-z0-9-]+)\/?$/i);
+      if (product) {
+        router.push({ pathname: '/products/[slug]', params: { slug: product[1] } });
         return;
       }
       if (parsed.pathname === '/products' || parsed.pathname === '/categories') {
@@ -73,10 +86,16 @@ export default function BrowseScreen() {
 
       <CatalogGrid
         result={result}
+        onClearFilters={selectedCategory ? () => setSelectedCategory('') : undefined}
         emptyMessage="No crafts available in this category yet."
         header={
           <View style={styles.header}>
-            {categories.length > 0 ? (
+            {bootstrapQuery.isError ? (
+              <Pressable accessibilityRole="button" onPress={() => void bootstrapQuery.refetch()} style={styles.chip}>
+                <Text style={styles.chipText}>Collections unavailable. Tap to retry.</Text>
+              </Pressable>
+            ) : null}
+            {categories.length > 0 || selectedCategory ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
                 <Pressable
                   accessibilityRole="button"
@@ -109,7 +128,7 @@ export default function BrowseScreen() {
               </ScrollView>
             ) : null}
 
-            {!selectedCategory ? (
+            {!selectedCategory && heroSlides?.length ? (
               <HeroBannerCarousel slides={heroSlides} motion={heroMotion} onNavigateUrl={handleHeroAction} />
             ) : null}
 

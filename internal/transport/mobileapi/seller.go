@@ -14,6 +14,7 @@ import (
 
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
+	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
 	webhandlers "github.com/wecratfs/commerce/internal/web/handlers"
 )
@@ -24,6 +25,15 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 		return
 	}
 	switch {
+	case path == "/seller/account":
+		h.customerProfile(w, r, session)
+	case path == "/seller/account/avatar":
+		h.customerAvatar(w, r, session)
+	case path == "/seller/notification-preferences":
+		h.customerNotificationPrefs(w, r, session)
+	case path == "/seller/privacy", path == "/seller/privacy/requests", path == "/seller/privacy/marketing", path == "/seller/privacy/consent":
+		// A seller can request offboarding but cannot execute account deletion here.
+		h.customerPrivacy(w, r, session, strings.TrimPrefix(path, "/seller/privacy"))
 	case r.Method == http.MethodGet && (path == "/seller/overview" || path == "/seller/fulfillment"):
 		if h.deps.Marketplace == nil {
 			writeError(w, http.StatusServiceUnavailable, "SELLER_UNAVAILABLE", "Seller fulfillment is temporarily unavailable.")
@@ -34,11 +44,71 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 			mapServiceError(w, err, "Seller fulfillment could not be loaded.")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": view})
+		type preview struct {
+			Name, ImageURL      string
+			Quantity, PaidCents int64
+		}
+		previews := map[int64][]preview{}
+		if h.deps.Pool != nil && len(view.Orders) > 0 {
+			ids := make([]int64, len(view.Orders))
+			for i, order := range view.Orders {
+				ids[i] = order.ID
+			}
+			rows, queryErr := h.deps.Pool.Query(r.Context(), `SELECT oi.order_id,CASE WHEN oi.product_name IN ('Default variant','') THEN coalesce(p.name,oi.product_name) ELSE oi.product_name END,oi.quantity,oi.line_total_cents-coalesce(oi.allocated_discount_cents,0),coalesce(p.image_url,'')
+ FROM order_items oi JOIN sellers s ON s.id=oi.seller_id LEFT JOIN product_variants pv ON pv.id=oi.variant_id LEFT JOIN products p ON p.id=pv.product_id
+ WHERE oi.order_id=ANY($1::bigint[]) AND s.owner_user_id=$2 ORDER BY oi.id`, ids, session.UserID)
+			if queryErr == nil {
+				defer rows.Close()
+				for rows.Next() {
+					var id int64
+					var item preview
+					if rows.Scan(&id, &item.Name, &item.Quantity, &item.PaidCents, &item.ImageURL) == nil {
+						previews[id] = append(previews[id], item)
+					}
+				}
+				if rows.Err() != nil {
+					previews = nil
+				}
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": struct {
+			ports.MarketplaceView
+			OrderItems map[int64][]preview
+		}{view, previews}})
 
 	case strings.HasPrefix(path, "/seller/fulfillment/"):
 		h.sellerFulfillmentRoute(w, r, session, strings.TrimPrefix(path, "/seller/fulfillment/"))
 
+	case r.Method == http.MethodPost && path == "/seller/packaging":
+		if h.deps.Marketplace == nil {
+			writeError(w, 503, "SELLER_UNAVAILABLE", "Packing setup unavailable.")
+			return
+		}
+		var changes struct {
+			Verified bool
+			Carton   *packaging.Carton
+			Item     *packaging.Item
+		}
+		if !decodeJSON(w, r, &changes) {
+			return
+		}
+		if !changes.Verified || (changes.Carton == nil) == (changes.Item == nil) {
+			writeError(w, 422, "INVALID_PACKING", "Confirm one set of measured dimensions.")
+			return
+		}
+		var saveErr error
+		if box := changes.Carton; box != nil {
+			box.ID = 0
+			saveErr = h.deps.Marketplace.SaveSellerCarton(r.Context(), session.UserID, *box)
+		} else {
+			changes.Item.Quantity = 0
+			saveErr = h.deps.Marketplace.SaveVariantPackaging(r.Context(), session.UserID, *changes.Item)
+		}
+		if saveErr != nil {
+			mapServiceError(w, saveErr, "Check the dimensions, weights and pickup location.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"data": map[string]string{"status": "saved"}})
 	case r.Method == http.MethodGet && path == "/seller/packaging":
 		if h.deps.Marketplace == nil {
 			writeError(w, http.StatusServiceUnavailable, "SELLER_UNAVAILABLE", "Parcel profiles unavailable.")
@@ -295,7 +365,20 @@ func (h *Handler) sellerProductsListCreate(w http.ResponseWriter, r *http.Reques
 		if products == nil {
 			products = []domaincommerce.ManagedProduct{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": products})
+		ids := make([]int64, len(products))
+		for i, item := range products {
+			ids[i] = item.ID
+		}
+		images := h.sellerThumbnails(r.Context(), ids)
+		type row struct {
+			domaincommerce.ManagedProduct
+			ImageURL string `json:"image_url,omitempty"`
+		}
+		result := make([]row, len(products))
+		for i, item := range products {
+			result[i] = row{item, images[ids[i]]}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": result})
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -336,8 +419,19 @@ func (h *Handler) sellerProductRoute(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 		variants, _ := h.deps.CommerceCatalog.SellerProductVariants(r.Context(), session.UserID, prodID)
+		type detail struct {
+			domaincommerce.ManagedProduct
+			PreparationDays *int   `json:"preparation_days,omitempty"`
+			ImageURL        string `json:"image_url,omitempty"`
+			Returnable      bool   `json:"returnable"`
+		}
+		item := detail{ManagedProduct: prod, Returnable: prod.Returnable}
 		media := []map[string]any{}
 		if h.deps.Pool != nil {
+			if err := h.deps.Pool.QueryRow(r.Context(), `SELECT preparation_days,COALESCE(image_url,'') FROM products WHERE id=$1`, prodID).Scan(&item.PreparationDays, &item.ImageURL); err != nil {
+				mapServiceError(w, err, "Listing information unavailable.")
+				return
+			}
 			if rows, mErr := h.deps.Pool.Query(r.Context(), `SELECT id, content_type, status, is_primary, display_order FROM product_media WHERE product_id=$1 ORDER BY is_primary DESC, display_order, id`, prodID); mErr == nil {
 				defer rows.Close()
 				for rows.Next() {
@@ -355,7 +449,7 @@ func (h *Handler) sellerProductRoute(w http.ResponseWriter, r *http.Request, ses
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"product": prod, "variants": variants, "media": media}})
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"product": item, "variants": variants, "media": media}})
 		return
 	}
 	if len(parts) == 1 && r.Method == http.MethodPatch {
@@ -455,7 +549,20 @@ func (h *Handler) sellerInventoryList(w http.ResponseWriter, r *http.Request, se
 	if items == nil {
 		items = []domaincommerce.InventoryItem{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	ids := make([]int64, len(items))
+	for i, item := range items {
+		ids[i] = item.ProductID
+	}
+	images := h.sellerThumbnails(r.Context(), ids)
+	type row struct {
+		domaincommerce.InventoryItem
+		ImageURL string `json:"image_url,omitempty"`
+	}
+	result := make([]row, len(items))
+	for i, item := range items {
+		result[i] = row{item, images[ids[i]]}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": result})
 }
 
 func (h *Handler) sellerInventoryAdjust(w http.ResponseWriter, r *http.Request, session ports.SessionRecord) {
@@ -466,6 +573,14 @@ func (h *Handler) sellerInventoryAdjust(w http.ResponseWriter, r *http.Request, 
 	var in domaincommerce.InventoryAdjustment
 	if !decodeJSON(w, r, &in) {
 		return
+	}
+	if raw := r.Header.Get("X-Expected-Stock"); raw != "" {
+		expected, err := strconv.Atoi(raw)
+		if err != nil || expected < 0 {
+			writeError(w, 400, "INVALID_STOCK", "Invalid available quantity.")
+			return
+		}
+		in.ExpectedAvailable = &expected
 	}
 	if err := h.deps.Inventory.Adjust(r.Context(), session.UserID, in); err != nil {
 		mapServiceError(w, err, "Inventory adjustment failed.")
@@ -715,13 +830,23 @@ func (h *Handler) sellerAnalytics(w http.ResponseWriter, r *http.Request, sessio
 		days = 365
 	}
 	var grossCents, orderCount, unitsSold int64
-	_ = h.deps.Pool.QueryRow(r.Context(), `
-		SELECT COALESCE(SUM(oi.line_total_cents), 0), COUNT(DISTINCT oi.order_id), COALESCE(SUM(oi.quantity), 0)
-		FROM order_items oi
-		JOIN orders o ON o.id = oi.order_id
-		WHERE oi.seller_id = $1
-		  AND o.status IN ('paid','processing','shipped','delivered')
-		  AND o.created_at >= NOW() - ($2::int * INTERVAL '1 day')`, seller.ID, days).Scan(&grossCents, &orderCount, &unitsSold)
+	// Use the same rolling window and status filter for totals and chart buckets.
+	trend := make([]int64, min(days, 30))
+	err = h.deps.Pool.QueryRow(r.Context(), `
+ WITH sales AS (
+ SELECT oi.line_total_cents AS gross,oi.quantity,oi.order_id,
+ greatest(0,least($3::int-1, floor(extract(epoch FROM (now()-o.created_at))*$3::int/($2::int*86400))::int)) AS age
+ FROM order_items oi JOIN orders o ON o.id=oi.order_id
+ WHERE oi.seller_id=$1 AND o.status IN ('paid','processing','shipped','delivered')
+ AND o.created_at>=now()-($2::int*interval '1 day')
+ ), buckets AS (SELECT age,sum(gross)::bigint AS total FROM sales GROUP BY age)
+ SELECT COALESCE(SUM(gross),0), COUNT(DISTINCT order_id), COALESCE(SUM(quantity),0),
+ ARRAY(SELECT COALESCE(b.total,0) FROM generate_series($3::int-1,0,-1) AS g(n) LEFT JOIN buckets b ON b.age=g.n ORDER BY g.n DESC)
+ FROM sales`, seller.ID, days, len(trend)).Scan(&grossCents, &orderCount, &unitsSold, &trend)
+	if err != nil {
+		mapServiceError(w, err, "Seller analytics unavailable.")
+		return
+	}
 
 	topProducts := []map[string]any{}
 	if rows, err := h.deps.Pool.Query(r.Context(), `
@@ -751,7 +876,7 @@ func (h *Handler) sellerAnalytics(w http.ResponseWriter, r *http.Request, sessio
 			"gross_cents":  grossCents,
 			"orders_count": orderCount,
 			"units_sold":   unitsSold,
-			"top_products": topProducts,
+			"top_products": topProducts, "trend_cents": trend,
 		},
 	})
 }
@@ -766,4 +891,25 @@ func (h *Handler) servePrivateObject(w http.ResponseWriter, r *http.Request, key
 		return
 	}
 	webhandlers.ServeMarketplacePrivateObject(w, r, h.deps.Storage, key, name, kind)
+}
+
+// IDs come from seller-scoped results, never from a client-provided product list.
+func (h *Handler) sellerThumbnails(ctx context.Context, ids []int64) map[int64]string {
+	images := make(map[int64]string)
+	if len(ids) == 0 || h.deps.Pool == nil {
+		return images
+	}
+	rows, err := h.deps.Pool.Query(ctx, `SELECT id,image_url FROM products WHERE id=ANY($1::bigint[]) AND image_url <> ''`, ids)
+	if err != nil {
+		return images
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var url string
+		if rows.Scan(&id, &url) == nil {
+			images[id] = url
+		}
+	}
+	return images
 }

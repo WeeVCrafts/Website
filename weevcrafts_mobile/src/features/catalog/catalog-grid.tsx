@@ -32,10 +32,12 @@ export function CatalogMessage({
   title,
   description,
   onRetry,
+  actionLabel = 'Try again',
 }: {
   title: string;
   description?: string;
   onRetry?: () => void;
+  actionLabel?: string;
 }) {
   return (
     <View style={styles.message}>
@@ -52,7 +54,7 @@ export function CatalogMessage({
           }}
           style={styles.retry}
         >
-          <Text style={styles.retryText}>Try again</Text>
+          <Text style={styles.retryText}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -65,10 +67,12 @@ export function CatalogGrid({
   result,
   header,
   emptyMessage,
+  onClearFilters,
 }: {
   result: CatalogQuery;
   header: ReactElement;
   emptyMessage: string;
+  onClearFilters?: () => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -111,7 +115,7 @@ export function CatalogGrid({
         ) : result.isError ? (
           <CatalogMessage title="Could not load products" description={result.error.message} onRetry={refresh} />
         ) : (
-          <CatalogMessage title={emptyMessage} />
+          <CatalogMessage title={emptyMessage} actionLabel="Browse all products" onRetry={onClearFilters} />
         )
       }
       ListFooterComponent={

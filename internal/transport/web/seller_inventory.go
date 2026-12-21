@@ -55,6 +55,15 @@ func (h *Handler) sellerInventoryAdjust(w http.ResponseWriter, r *http.Request) 
 	}
 	variantID, variantErr := strconv.ParseInt(r.FormValue("variant_id"), 10, 64)
 	delta, deltaErr := inventoryDelta(r)
+	var expected *int
+	if raw := r.FormValue("expected_stock"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			h.renderCommerceError(w, r, applicationcommerce.ErrInvalidInventoryAdjustment, "Invalid stock quantity.")
+			return
+		}
+		expected = &n
+	}
 	if variantErr != nil || deltaErr != nil {
 		h.renderCommerceError(w, r, applicationcommerce.ErrInvalidInventoryAdjustment, "The stock adjustment is invalid.")
 		return
@@ -64,9 +73,9 @@ func (h *Handler) sellerInventoryAdjust(w http.ResponseWriter, r *http.Request) 
 		adjust = h.inventoryService.AdjustAdmin
 	}
 	err := adjust(r.Context(), session.UserID, domaincommerce.InventoryAdjustment{
-		VariantID: variantID,
-		Delta:     delta,
-		Reason:    r.FormValue("reason"),
+		ExpectedAvailable: expected, VariantID: variantID,
+		Delta:  delta,
+		Reason: r.FormValue("reason"),
 	})
 	if err != nil {
 		h.renderCommerceError(w, r, err, "We could not save that stock adjustment.")

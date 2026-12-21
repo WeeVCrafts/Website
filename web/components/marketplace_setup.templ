@@ -163,6 +163,11 @@ templ MarketplacePickupSetup(p viewmodels.MarketplacePage) {
 templ MarketplaceAnalytics(p viewmodels.MarketplacePage) {
  <section class="commerce-panel">
   <h2>Fulfillment analytics</h2>
+  if p.Freight!=nil {
+   @FreightPanel(p,*p.Freight)
+  } else {
+   <p role="status">Freight reconciliation unavailable. Reload before reviewing charges.</p>
+  }
   if p.AnalyticsUnavailable || p.Analytics==nil {
    <p role="status">Fulfillment metrics are temporarily unavailable. <a href={templ.SafeURL(p.Root+"?tab=analytics")}>Reload analytics</a>.</p>
   } else {
@@ -250,5 +255,61 @@ templ MarketplaceAnalytics(p viewmodels.MarketplacePage) {
     </div>
    }
   }
+ </section>
+}
+
+templ FreightPanel(p viewmodels.MarketplacePage,f ports.FreightOverview) {
+ <section aria-labelledby="shipping-costs">
+ <h3 id="shipping-costs">Shipping costs and packing</h3>
+ <p>{fmt.Sprintf("%d of %d variants measured with wrapping · %d missing parcel measurements · %d active boxes",f.Wrapped,f.Variants,f.Missing,f.Cartons)}</p>
+ <p>{fmt.Sprintf("%d awaiting invoices · %d flagged charges · %d with incomplete costs",f.PendingInvoices,f.Discrepancies,f.MissingCosts)}</p>
+ <dl>
+  <dt>Recorded booking costs</dt><dd>{commerceMoney(f.Booked)}</dd>
+  <dt>Net statement entries</dt><dd>{commerceMoney(f.Billed)}</dd>
+  <dt>Weight adjustments</dt><dd>{commerceMoney(f.WeightCharges)}</dd>
+  <dt>Known packing materials</dt><dd>{commerceMoney(f.Material)}</dd>
+  <dt>Matched invoices vs bookings</dt><dd>{commerceMoney(f.MatchedBill)} vs {commerceMoney(f.MatchedBooking)}</dd>
+ </dl>
+ if f.MatchedSellerOrders>0 {
+ <h4>{fmt.Sprintf("Customer shipping for %d fully invoiced seller orders",f.MatchedSellerOrders)}</h4>
+ <p>After discounts and completed refunds {commerceMoney(f.CustomerShipping)} · Carrier charges {commerceMoney(f.CarrierCost)} · Shipping discounts {commerceMoney(f.ShippingDiscount)}</p>
+ <p>Review any shortfall before settlement. Packaging costs are separate.</p>
+ }
+ if len(f.Review)>0 {
+ <div class="ui-table-region" tabindex="0" role="region" aria-label="Freight review">
+ <table class="ui-table ui-table--records">
+ <caption>Up to 30 shipments requiring review</caption>
+ <thead><tr><th>AWB</th><th>Courier</th><th>Booked</th><th>Net billed</th><th>Weight charges</th></tr></thead>
+ <tbody>
+ for _,row:=range f.Review {
+  <tr><th scope="row">{row.AWB}</th><td>{row.Courier}</td><td>
+  if row.Booked>0 {
+    {commerceMoney(row.Booked)}
+  } else {
+    Unknown
+  }
+  </td><td>
+  if row.Invoiced {
+   {commerceMoney(row.Billed)}
+  } else {
+   Awaiting invoice
+  }
+  </td><td>{commerceMoney(row.WeightCharges)}</td></tr>
+ }
+ </tbody></table></div>
+ }
+ <details>
+ <summary>Record a Shiprocket statement line</summary>
+ <p>Use the base freight once per AWB. Enter adjustments separately. Credits reduce the total. This records costs only.</p>
+ <form class="marketplace-form" method="post" action={templ.SafeURL(p.ActionPath)}>
+ @MarketplaceFields(p,"record_freight")
+ <label>AWB<input name="tracking_number" required minlength="3" maxlength="100"/></label>
+ <label>Invoice and line reference<input name="reference" required minlength="3" maxlength="100" placeholder="INV-123/4"/></label>
+ <label>Charge<select name="entry_kind"><option value="invoice">Base freight</option><option value="weight">Weight adjustment</option><option value="rto">Return to origin</option><option value="credit">Credit</option></select></label>
+ <label>Amount (₹)<input type="number" min="0.01" max="1000000" step="0.01" name="amount" required/></label>
+ <label><input type="checkbox" required name="confirmed" value="yes"/> I verified this line against the carrier statement.</label>
+ <button class="seller-button primary" type="submit">Record entry</button>
+ </form>
+ </details>
  </section>
 }

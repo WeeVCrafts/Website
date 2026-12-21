@@ -1555,7 +1555,7 @@ func StudioSettingsPaymentsPanel(p viewmodels.SellerAdminPage) templ.Component {
 			templ_7745c5c3_Var82 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 155, "<article class=\"seller-panel\" id=\"seller-bank-form\"><div class=\"seller-panel-heading\"><div><h2>Bank Account &amp; Payouts</h2><p>Receive weekly settlements (9% marketplace commission deducted transparently) directly to your verified bank.</p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 155, "<article class=\"seller-panel\" id=\"seller-bank-form\"><div class=\"seller-panel-heading\"><div><h2>Bank Account &amp; Payouts</h2><p>Receive weekly settlements (15% standard marketplace commission deducted transparently) directly to your verified bank.</p></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2035,7 +2035,7 @@ func StudioSettingsPoliciesPanel(p viewmodels.SellerAdminPage) templ.Component {
 			templ_7745c5c3_Var107 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 198, "<article class=\"seller-panel\"><div class=\"seller-panel-heading\"><div><h2>Policies &amp; Default Shipping Parcel</h2><p>Manage standard packed parcel dimensions used for Shiprocket shipping quotes and policy compliance.</p></div></div><div class=\"sr-policy-grid\"><div class=\"sr-info-box\"><h3>Courier &amp; Dispatch Rules</h3><p>Accept orders with confirmed pickup PIN within 24 hours. Shiprocket AWBs are automatically booked using your packed parcel dimensions.</p></div><div class=\"sr-info-box\"><h3>Commission &amp; Returns</h3><p>WeevCrafts charges a transparent 9% marketplace commission per delivered sale. Weekly payouts run on verified bank accounts.</p></div></div><div class=\"sr-action-strip\"><a class=\"seller-button primary\" href=\"/seller-admin/terms\">Read Full Seller Terms</a> <a class=\"seller-button outline\" href=\"/seller-admin/setup?kind=parcel\">Edit Listing Parcel Dimensions</a></div></article>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 198, "<article class=\"seller-panel\"><div class=\"seller-panel-heading\"><div><h2>Policies &amp; Default Shipping Parcel</h2><p>Manage standard packed parcel dimensions used for Shiprocket shipping quotes and policy compliance.</p></div></div><div class=\"sr-policy-grid\"><div class=\"sr-info-box\"><h3>Courier &amp; Dispatch Rules</h3><p>Accept orders with confirmed pickup PIN within 24 hours. Shiprocket AWBs are automatically booked using your packed parcel dimensions.</p></div><div class=\"sr-info-box\"><h3>Commission &amp; Returns</h3><p>WeevCrafts charges a transparent 15% standard marketplace commission per delivered sale. Weekly payouts run on verified bank accounts.</p></div></div><div class=\"sr-action-strip\"><a class=\"seller-button primary\" href=\"/seller-admin/terms\">Read Full Seller Terms</a> <a class=\"seller-button outline\" href=\"/seller-admin/setup?kind=parcel\">Edit Listing Parcel Dimensions</a></div></article>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

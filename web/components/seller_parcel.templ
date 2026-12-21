@@ -101,6 +101,13 @@ templ SellerParcelWorkspace(p viewmodels.SellerParcelPage) {
 templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 	<section class="commerce-panel seller-panel" id="packaging-boxes">
 		<h2>My packaging boxes</h2>
+  <p>{ fmt.Sprintf("%d of %d options have wrapped measurements. %d need shipping measurements.",p.Setup.WrappedVariants,p.Setup.TotalVariants,p.Setup.MissingVariants) }</p>
+  <p>Measure each product with protective wrapping before placing it in a box. Use sealed outside dimensions for the shipping box.</p>
+  if len(p.Setup.Cartons)==0 {
+   <p role="status">Add a real box at each pickup location to compare packing layouts. Check sample orders before relying on combined shipping.</p>
+  } else if p.Setup.WrappedVariants < p.Setup.TotalVariants {
+   <p>In mixed orders, options without wrapped measurements travel separately. Complete those measurements to combine more items.</p>
+  }
 		if len(p.Setup.PackingPickups) == 0 {
 			<p>Verify your Shiprocket pickup location in fulfillment setup before adding boxes.</p>
 		} else {
@@ -219,7 +226,7 @@ templ SellerFitOption(p viewmodels.SellerParcelPage, name, label string) {
 templ SellerPackingPickup(p viewmodels.SellerParcelPage) {
 	if len(p.Setup.PackingPickups) > 0 {
 		<label>Pickup location<select name="packing_pickup">
-			<option value="">Use my primary Shiprocket pickup</option>
+			<option value="">Primary pickup</option>
 			for _, pickup := range p.Setup.PackingPickups {
 				<option value={ pickup } selected?={ p.Value("packing_pickup")==pickup }>{ pickup }</option>
 			}

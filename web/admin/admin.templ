@@ -49,6 +49,9 @@ templ AdminDocument(p viewmodels.AdminPage) {
 
       <link rel="stylesheet" href={ assets.URL("css/ui-standards.min.css") }/>
 
+      if assets.BrowserDSN() != "" {
+        <script defer src={ assets.URL("js/browser-errors.min.js") } data-dsn={ assets.BrowserDSN() } data-environment={ assets.BrowserEnvironment() } data-release={ assets.BrowserRelease() }></script>
+      }
       <script defer src={ assets.URL("js/ui-standards.min.js") }></script>
 
       <style>[x-cloak]{display:none!important}</style>

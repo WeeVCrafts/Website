@@ -1599,6 +1599,9 @@ func (h *Handler) renderCommerceError(w http.ResponseWriter, r *http.Request, er
 	case errors.Is(err, ports.ErrForbidden):
 		status = http.StatusForbidden
 		message = "You do not have permission to perform that action."
+	case errors.Is(err, ports.ErrDraftStockConflict):
+		status = http.StatusConflict
+		message = "Available stock changed. Refresh inventory before saving."
 	case errors.Is(err, ports.ErrCatalogConflict):
 		status = http.StatusConflict
 		message = "That brand or category slug already has a different name. Choose its existing name or a new slug."

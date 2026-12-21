@@ -149,9 +149,9 @@ func (h *Handler) serveOps(w http.ResponseWriter, r *http.Request, path string) 
 		}
 		return
 	case path == "/ops/checkout-readiness":
-		_, _, ok := h.requireRole(w, r, "super_admin")
+		s, _, ok := h.requireRole(w, r, "super_admin")
 		if ok {
-			h.opsCheckoutReadiness(w, r)
+			h.opsCheckoutReadiness(w, r, s.UserID)
 		}
 		return
 	case path == "/ops/checkout-readiness/check":
@@ -277,8 +277,14 @@ func (h *Handler) opsDashboard(w http.ResponseWriter, r *http.Request, s ports.S
 		return
 	}
 	var openTickets, inProgressTickets, openConfirmations int64
-	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FILTER(WHERE status='open'), COUNT(*) FILTER(WHERE status='in_progress') FROM support_tickets`).Scan(&openTickets, &inProgressTickets)
-	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM seller_confirmations WHERE status IN ('open','answered')`).Scan(&openConfirmations)
+	unavailable := func() {
+		writeError(w, http.StatusServiceUnavailable, "DASHBOARD_UNAVAILABLE", "Dashboard data could not be loaded. Try again.")
+	}
+	if err := h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FILTER(WHERE status='open'), COUNT(*) FILTER(WHERE status='in_progress'),
+ (SELECT COUNT(*) FROM seller_confirmations WHERE status IN ('open','answered')) FROM support_tickets`).Scan(&openTickets, &inProgressTickets, &openConfirmations); err != nil {
+		unavailable()
+		return
+	}
 
 	data := map[string]any{
 		"role":                role,
@@ -288,12 +294,16 @@ func (h *Handler) opsDashboard(w http.ResponseWriter, r *http.Request, s ports.S
 	}
 	if role == "admin" || role == "super_admin" {
 		var pendingSellers, pendingProducts, pendingReviews, pendingReturns, openPayReviews, pendingSettlements int64
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM sellers WHERE status='pending'`).Scan(&pendingSellers)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM products WHERE status='pending_review' AND listing_removed_at IS NULL`).Scan(&pendingProducts)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM product_reviews WHERE status='pending'`).Scan(&pendingReviews)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM return_requests WHERE status='requested'`).Scan(&pendingReturns)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM payment_review_cases WHERE status IN ('open','refund_failed','refund_uncertain')`).Scan(&openPayReviews)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM seller_settlements WHERE status IN ('pending','approved')`).Scan(&pendingSettlements)
+		if err := h.deps.Pool.QueryRow(r.Context(), `SELECT
+ (SELECT COUNT(*) FROM sellers WHERE status='pending'),
+ (SELECT COUNT(*) FROM products WHERE status='pending_review' AND listing_removed_at IS NULL),
+ (SELECT COUNT(*) FROM product_reviews WHERE status='pending'),
+ (SELECT COUNT(*) FROM return_requests WHERE status='requested'),
+ (SELECT COUNT(*) FROM payment_review_cases WHERE status IN ('open','refund_failed','refund_uncertain')),
+ (SELECT COUNT(*) FROM seller_settlements WHERE status IN ('pending','approved'))`).Scan(&pendingSellers, &pendingProducts, &pendingReviews, &pendingReturns, &openPayReviews, &pendingSettlements); err != nil {
+			unavailable()
+			return
+		}
 		data["pending_sellers"] = pendingSellers
 		data["pending_products"] = pendingProducts
 		data["pending_reviews"] = pendingReviews
@@ -303,10 +313,17 @@ func (h *Handler) opsDashboard(w http.ResponseWriter, r *http.Request, s ports.S
 	}
 	if role == "super_admin" {
 		var usersCount, suspendedUsers, pendingFulfillment int64
-		var checkoutReady bool
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*), COUNT(*) FILTER(WHERE status='suspended') FROM users WHERE status<>'deleted'`).Scan(&usersCount, &suspendedUsers)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*) FROM marketplace_setup_submission WHERE status='pending'`).Scan(&pendingFulfillment)
-		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT ready FROM marketplace_checkout_health ORDER BY checked_at DESC LIMIT 1`).Scan(&checkoutReady)
+		if err := h.deps.Pool.QueryRow(r.Context(), `SELECT COUNT(*), COUNT(*) FILTER(WHERE status='suspended'),
+ (SELECT COUNT(*) FROM marketplace_setup_submissions WHERE status='submitted')
+ FROM users WHERE status<>'deleted'`).Scan(&usersCount, &suspendedUsers, &pendingFulfillment); err != nil {
+			unavailable()
+			return
+		}
+		_, _, checkoutReady, err := h.checkoutSnapshot(r.Context())
+		if err != nil {
+			unavailable()
+			return
+		}
 		data["users_count"] = usersCount
 		data["suspended_users"] = suspendedUsers
 		data["pending_fulfillment_reviews"] = pendingFulfillment
@@ -336,7 +353,7 @@ func (h *Handler) opsSupportList(w http.ResponseWriter, r *http.Request, s ports
 	if tickets == nil {
 		tickets = []domaincommerce.SupportTicket{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": tickets})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(tickets)})
 }
 
 func (h *Handler) opsSupportRoute(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
@@ -468,7 +485,7 @@ func (h *Handler) opsConfirmations(w http.ResponseWriter, r *http.Request, s por
 		if list == nil {
 			list = []domaincommerce.SellerConfirmation{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": list})
+		writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -533,7 +550,7 @@ func (h *Handler) opsSellers(w http.ResponseWriter, r *http.Request, s ports.Ses
 	if list == nil {
 		list = []domaincommerce.SellerAdminEntry{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsSellerStatus(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
@@ -577,7 +594,7 @@ func (h *Handler) opsProducts(w http.ResponseWriter, r *http.Request, s ports.Se
 			if products == nil {
 				products = []domaincommerce.ManagedProduct{}
 			}
-			writeJSON(w, http.StatusOK, map[string]any{"data": products})
+			writeJSON(w, http.StatusOK, map[string]any{"data": opsList(products)})
 			return
 		}
 		if h.deps.Pool == nil {
@@ -621,7 +638,7 @@ func (h *Handler) opsProducts(w http.ResponseWriter, r *http.Request, s ports.Se
 				products = append(products, p)
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": products})
+		writeJSON(w, http.StatusOK, map[string]any{"data": opsList(products)})
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -833,7 +850,7 @@ func (h *Handler) opsReviews(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsReviewModerate(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
@@ -899,7 +916,7 @@ func (h *Handler) opsInventory(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": items})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(items)})
 }
 
 func (h *Handler) opsInventoryAdjust(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
@@ -910,6 +927,14 @@ func (h *Handler) opsInventoryAdjust(w http.ResponseWriter, r *http.Request, s p
 	var in domaincommerce.InventoryAdjustment
 	if !decodeJSON(w, r, &in) {
 		return
+	}
+	if raw := r.Header.Get("X-Expected-Stock"); raw != "" {
+		expected, err := strconv.Atoi(raw)
+		if err != nil || expected < 0 {
+			writeError(w, 400, "INVALID_STOCK", "Invalid available quantity.")
+			return
+		}
+		in.ExpectedAvailable = &expected
 	}
 	if err := h.deps.Inventory.AdjustAdmin(r.Context(), s.UserID, in); err != nil {
 		mapServiceError(w, err, "Inventory adjustment failed.")
@@ -931,7 +956,7 @@ func (h *Handler) opsOrders(w http.ResponseWriter, r *http.Request, s ports.Sess
 	if orders == nil {
 		orders = []domaincommerce.AdminOrder{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": orders})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(orders)})
 }
 
 func (h *Handler) opsOrderRoute(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
@@ -1017,7 +1042,7 @@ func (h *Handler) opsDeliveryExceptions(w http.ResponseWriter, r *http.Request, 
 		mapServiceError(w, err, "Delivery exceptions unavailable.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsDeliveryExceptionAction(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
@@ -1073,7 +1098,7 @@ func (h *Handler) opsReturns(w http.ResponseWriter, r *http.Request, s ports.Ses
 	if list == nil {
 		list = []domaincommerce.ReturnRequest{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsReturnAction(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {
@@ -1113,36 +1138,62 @@ func (h *Handler) opsFinance(w http.ResponseWriter, r *http.Request, s ports.Ses
 	failed := []map[string]any{}
 	refunds := []map[string]any{}
 	if h.deps.Pool != nil {
-		if rows, fErr := h.deps.Pool.Query(r.Context(), `
+		rows, fErr := h.deps.Pool.Query(r.Context(), `
 			SELECT pa.id, o.order_number, pa.provider, pa.status, pa.amount_cents, COALESCE(pa.failure_code,''), pa.created_at
 			FROM payment_attempts pa JOIN orders o ON o.id=pa.order_id
-			WHERE pa.status IN ('failed','created','pending') ORDER BY pa.id DESC LIMIT 60`); fErr == nil {
+			WHERE pa.status IN ('failed','created','pending') ORDER BY pa.id DESC LIMIT 60`)
+		if fErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+			return
+		}
+		{
 			defer rows.Close()
 			for rows.Next() {
 				var id, amt int64
 				var num, prov, st, code string
 				var created time.Time
-				if rows.Scan(&id, &num, &prov, &st, &amt, &code, &created) == nil {
+				if rows.Scan(&id, &num, &prov, &st, &amt, &code, &created) != nil {
+					writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+					return
+				}
+				{
 					failed = append(failed, map[string]any{
 						"id": id, "order_number": num, "provider": prov, "status": st, "amount_cents": amt, "failure_code": code, "created_at": created.UTC().Format(time.RFC3339),
 					})
 				}
 			}
+			if rows.Err() != nil {
+				writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+				return
+			}
 		}
-		if rows, rErr := h.deps.Pool.Query(r.Context(), `
+		rows, rErr := h.deps.Pool.Query(r.Context(), `
 			SELECT pr.id, o.order_number, pr.amount_cents, pr.status, COALESCE(pr.provider_refund_id,''), pr.reason, pr.created_at
 			FROM payment_refunds pr JOIN orders o ON o.id=pr.order_id
-			ORDER BY pr.id DESC LIMIT 60`); rErr == nil {
+			ORDER BY pr.id DESC LIMIT 60`)
+		if rErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+			return
+		}
+		{
 			defer rows.Close()
 			for rows.Next() {
 				var id, amt int64
 				var num, st, refID, reason string
 				var created time.Time
-				if rows.Scan(&id, &num, &amt, &st, &refID, &reason, &created) == nil {
+				if rows.Scan(&id, &num, &amt, &st, &refID, &reason, &created) != nil {
+					writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+					return
+				}
+				{
 					refunds = append(refunds, map[string]any{
 						"id": id, "order_number": num, "amount_cents": amt, "status": st, "provider_refund_id": refID, "reason": reason, "created_at": created.UTC().Format(time.RFC3339),
 					})
 				}
+			}
+			if rows.Err() != nil {
+				writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+				return
 			}
 		}
 	}
@@ -1199,12 +1250,15 @@ func (h *Handler) opsFinanceReconciliation(w http.ResponseWriter, r *http.Reques
 	}
 	end := start.AddDate(0, 0, 1)
 	var quoted, started, funded int64
-	_ = h.deps.Pool.QueryRow(r.Context(), `
+	if err := h.deps.Pool.QueryRow(r.Context(), `
 		SELECT count(*), count(cr.order_id), count(*) FILTER(WHERE EXISTS(SELECT 1 FROM orders o WHERE o.id=cr.order_id AND o.funding_status='funded'))
-		FROM checkout_recovery cr WHERE cr.first_quoted_at >= $1 AND cr.first_quoted_at < $2`, start, end).Scan(&quoted, &started, &funded)
+		FROM checkout_recovery cr WHERE cr.first_quoted_at >= $1 AND cr.first_quoted_at < $2`, start, end).Scan(&quoted, &started, &funded); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+		return
+	}
 
 	var captured, refunds, shipping, commission, reversals, payouts int64
-	_ = h.deps.Pool.QueryRow(r.Context(), `
+	if err := h.deps.Pool.QueryRow(r.Context(), `
 		SELECT
 			COALESCE((SELECT SUM(p.amount_cents) FROM payment_attempts p WHERE p.status IN ('captured','refunded') AND p.created_at >= $1 AND p.created_at < $2), 0),
 			COALESCE((SELECT SUM(amount_cents) FROM payment_refunds WHERE status='processed' AND updated_at >= $1 AND updated_at < $2), 0),
@@ -1212,7 +1266,10 @@ func (h *Handler) opsFinanceReconciliation(w http.ResponseWriter, r *http.Reques
 			COALESCE((SELECT SUM(commission_cents) FROM seller_ledger WHERE commission_cents>0 AND created_at >= $1 AND created_at < $2), 0),
 			COALESCE((SELECT SUM(-commission_cents) FROM seller_ledger WHERE commission_cents<0 AND created_at >= $1 AND created_at < $2), 0),
 			COALESCE((SELECT SUM(transfer_amount_cents) FROM seller_settlements WHERE status='paid' AND paid_at >= $1 AND paid_at < $2), 0)`,
-		start, end).Scan(&captured, &refunds, &shipping, &commission, &reversals, &payouts)
+		start, end).Scan(&captured, &refunds, &shipping, &commission, &reversals, &payouts); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "FINANCE_UNAVAILABLE", "Finance data unavailable. Refresh before acting.")
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
@@ -1321,7 +1378,7 @@ func (h *Handler) opsSettlements(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsSettlementsCreate(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
@@ -1674,7 +1731,7 @@ func (h *Handler) opsCustomers(w http.ResponseWriter, r *http.Request, s ports.S
 	if list == nil {
 		list = []domainidentity.AdminCustomer{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsCoupons(w http.ResponseWriter, r *http.Request) {
@@ -1708,7 +1765,7 @@ func (h *Handler) opsCoupons(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"data": list})
+		writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -2356,59 +2413,91 @@ func (h *Handler) opsSetupWrite(w http.ResponseWriter, r *http.Request, s ports.
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "saved"}})
 }
 
-func (h *Handler) opsCheckoutReadiness(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet || h.deps.Pool == nil {
+func (h *Handler) checkoutSnapshot(ctx context.Context) (postgres.CheckoutHealth, bool, bool, error) {
+	if h.deps.Marketplace == nil {
+		return postgres.CheckoutHealth{}, false, false, fmt.Errorf("marketplace unavailable")
+	}
+	health, err := h.deps.Marketplace.CheckoutHealth(ctx)
+	if err != nil {
+		return health, false, false, err
+	}
+	policy, err := h.deps.Marketplace.PolicySettings(ctx)
+	if err != nil {
+		return health, false, false, err
+	}
+	published := policy.PublishedAt != nil
+	return health, published, checkoutReady(health, h.deps.CheckoutEnabled, published, time.Now()), nil
+}
+
+func checkoutReady(health postgres.CheckoutHealth, enabled, published bool, now time.Time) bool {
+	return enabled && published && health.Enabled && !health.Paused && health.ValidUntil.After(now) && len(health.Blockers) == 0
+}
+
+func (h *Handler) opsCheckoutReadiness(w http.ResponseWriter, r *http.Request, ownerID int64) {
+	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
 		return
 	}
-	var ready bool
-	var checkedAt time.Time
-	var summary string
-	_ = h.deps.Pool.QueryRow(r.Context(), `SELECT ready, checked_at, summary FROM marketplace_checkout_health ORDER BY checked_at DESC LIMIT 1`).Scan(&ready, &checkedAt, &summary)
-	issues := []map[string]any{}
-	if rows, err := h.deps.Pool.Query(r.Context(), `SELECT id, seller_id, code, detail, opened_at FROM marketplace_checkout_issue ORDER BY id DESC LIMIT 40`); err == nil {
-		defer rows.Close()
-		for rows.Next() {
-			var id, sid int64
-			var code, detail string
-			var opened time.Time
-			if rows.Scan(&id, &sid, &code, &detail, &opened) == nil {
-				issues = append(issues, map[string]any{"id": id, "seller_id": sid, "code": code, "detail": detail, "opened_at": opened.UTC().Format(time.RFC3339)})
-			}
-		}
+	unavailable := func() {
+		writeError(w, http.StatusServiceUnavailable, "READINESS_UNAVAILABLE", "Checkout checks are temporarily unavailable.")
 	}
-	var paused, policyPublished bool
-	var checks []map[string]any
-	if h.deps.Marketplace != nil {
-		if health, err := h.deps.Marketplace.CheckoutHealth(r.Context()); err == nil {
-			paused = health.Paused
-			fresh := health.ValidUntil.After(time.Now())
-			blockerMap := map[string]bool{}
-			for _, b := range health.Blockers {
-				blockerMap[b] = true
-			}
-			var pubAt *time.Time
-			_ = h.deps.Pool.QueryRow(r.Context(), `SELECT published_at FROM return_policies ORDER BY id DESC LIMIT 1`).Scan(&pubAt)
-			policyPublished = pubAt != nil
-			addCheck := func(label, detail string, ok bool) {
-				st := "Action needed"
-				if ok {
-					st = "Passed"
-				}
-				checks = append(checks, map[string]any{"label": label, "status": st, "detail": detail})
-			}
-			addCheck("New checkout switch", "Enable WECRATFS_CHECKOUT_ENABLED in runtime settings.", h.deps.CheckoutEnabled)
-			addCheck("Published returns policy", "Publish the returns policy from Policy & Setup.", policyPublished)
-			addCheck("Emergency pause", "Resume checkout after resolving blockers.", !paused)
-			if fresh {
-				addCheck("Public content approval", "Approve production storefront content.", !blockerMap["public_content"])
-				addCheck("Razorpay API access", "Verify live Razorpay credentials.", !blockerMap["razorpay_config"] && !blockerMap["razorpay_access"])
-				addCheck("Razorpay webhook", "Configure signing secret and callback delivery.", !blockerMap["razorpay_webhook"])
-				addCheck("Shiprocket booking", "Verify Shiprocket credentials and bookings flag.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_bookings"])
-				addCheck("Shiprocket pickup access", "Verify seller pickup locations with Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_pickups"])
-				addCheck("Shiprocket wallet", "Confirm active wallet balance on Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_wallet"] && !blockerMap["shiprocket_wallet_access"])
-			}
+	health, policyPublished, ready, err := h.checkoutSnapshot(r.Context())
+	if err != nil || h.deps.Pool == nil {
+		unavailable()
+		return
+	}
+	rows, err := h.deps.Pool.Query(r.Context(), `SELECT id,code FROM marketplace_checkout_issue WHERE owner_id=$1 ORDER BY id DESC LIMIT 40`, ownerID)
+	if err != nil {
+		unavailable()
+		return
+	}
+	defer rows.Close()
+	issues := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var code string
+		if err := rows.Scan(&id, &code); err != nil {
+			unavailable()
+			return
 		}
+		issues = append(issues, map[string]any{"id": id, "code": code, "detail": "Review this item in the checkout checks or shipping settings."})
+	}
+	if rows.Err() != nil {
+		unavailable()
+		return
+	}
+	paused, checkedAt := health.Paused, health.CheckedAt
+	fresh := health.Enabled && health.ValidUntil.After(time.Now())
+	summary := "Review the checks below before accepting orders."
+	if !fresh {
+		summary = "Awaiting current integration checks."
+	} else if ready {
+		summary = "Checkout checks passed."
+	}
+	checks := []map[string]any{}
+	blockerMap := map[string]bool{}
+	for _, b := range health.Blockers {
+		blockerMap[b] = true
+	}
+	addCheck := func(label, detail string, ok bool) {
+		st := "Action needed"
+		if ok {
+			st = "Passed"
+		}
+		checks = append(checks, map[string]any{"label": label, "status": st, "detail": detail})
+	}
+	addCheck("New checkout switch", "Enable WECRATFS_CHECKOUT_ENABLED in runtime settings.", h.deps.CheckoutEnabled)
+	addCheck("Published returns policy", "Publish the returns policy from Policy & Setup.", policyPublished)
+	addCheck("Emergency pause", "Resume checkout after resolving blockers.", !paused)
+	if fresh {
+		addCheck("Public content approval", "Approve production storefront content.", !blockerMap["public_content"])
+		addCheck("Razorpay API access", "Verify live Razorpay credentials.", !blockerMap["razorpay_config"] && !blockerMap["razorpay_access"])
+		addCheck("Razorpay webhook", "Configure signing secret and callback delivery.", !blockerMap["razorpay_webhook"])
+		addCheck("Shiprocket booking", "Verify Shiprocket credentials and bookings flag.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_bookings"])
+		addCheck("Shiprocket pickup access", "Verify seller pickup locations with Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_pickups"])
+		addCheck("Shiprocket wallet", "Confirm active wallet balance on Shiprocket.", !blockerMap["shiprocket_config"] && !blockerMap["shiprocket_wallet"] && !blockerMap["shiprocket_wallet_access"])
+	} else {
+		checks = append(checks, map[string]any{"label": "Integration results", "status": "Awaiting verification", "detail": "Request a new check."})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
@@ -2449,7 +2538,7 @@ func (h *Handler) opsAudit(w http.ResponseWriter, r *http.Request, s ports.Sessi
 	if list == nil {
 		list = []domaincommerce.AuditEntry{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+	writeJSON(w, http.StatusOK, map[string]any{"data": opsList(list)})
 }
 
 func (h *Handler) opsSystemHealth(w http.ResponseWriter, r *http.Request) {
@@ -2613,6 +2702,22 @@ func (h *Handler) opsEmailHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) opsShippingReadiness(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
+	if r.Method == http.MethodPost && h.deps.Marketplace != nil {
+		var entry struct {
+			Tracking, Key, Kind string
+			FreightCents        int64
+		}
+		if !decodeJSON(w, r, &entry) {
+			return
+		}
+		err := h.deps.Marketplace.Act(r.Context(), s.UserID, ports.MarketplaceCommand{Action: "record_freight", Tracking: entry.Tracking, Key: entry.Key, Kind: entry.Kind, FreightCents: entry.FreightCents})
+		if err != nil {
+			mapServiceError(w, err, "Check the AWB, amount and unique statement reference.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "saved"}})
+		return
+	}
 	if r.Method != http.MethodGet || h.deps.Marketplace == nil {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
 		return
@@ -2625,5 +2730,22 @@ func (h *Handler) opsShippingReadiness(w http.ResponseWriter, r *http.Request, s
 		mapServiceError(w, err, "Shipping readiness matrix unavailable.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"items": items, "next_before": next}})
+	result := map[string]any{"items": items, "next_before": next}
+	if before == 0 && q == "" && sellerID == 0 {
+		overview, err := h.deps.Marketplace.FreightOverview(r.Context(), s.UserID)
+		if err != nil {
+			mapServiceError(w, err, "Freight overview unavailable.")
+			return
+		}
+		result["freight"] = overview
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": result})
+}
+
+// Keep empty queues iterable for installed clients that predate nullable responses.
+func opsList[T any](rows []T) []T {
+	if rows == nil {
+		return []T{}
+	}
+	return rows
 }

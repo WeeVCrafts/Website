@@ -15,7 +15,7 @@ func recordSellerSalesLedger(ctx context.Context, tx pgx.Tx, orderID int64) erro
 			SELECT oi.id AS order_item_id, COALESCE(oi.seller_id,p.seller_id) AS seller_id, oi.line_total_cents AS merchandise_cents,
 			       COALESCE(oi.allocated_discount_cents,0) AS discount_cents,
 			       oi.allocated_discount_cents IS NOT NULL AS allocation_saved,
-			       rule.id AS commission_rule_id, COALESCE(rule.percentage_basis_points,0) AS basis_points
+			       CASE WHEN oi.checkout_commission_bps IS NULL THEN rule.id ELSE oi.checkout_commission_rule_id END AS commission_rule_id, COALESCE(oi.checkout_commission_bps,rule.percentage_basis_points,0) AS basis_points
 			FROM order_items oi
 			JOIN product_variants pv ON pv.id=oi.variant_id
 			JOIN products p ON p.id=pv.product_id

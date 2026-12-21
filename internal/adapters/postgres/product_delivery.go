@@ -48,7 +48,7 @@ func NewProductDeliveryRepository(pool *pgxpool.Pool, gateway ports.DeliveryEsti
 		ports.CheckoutDeliveryChecker
 		ports.PricedDeliveryGateway
 	}); ok {
-		r.packing = &checkoutDelivery{checker: carrier, environment: "live", cache: make(map[deliveryRoute]deliveryCacheEntry)}
+		r.packing = &checkoutDelivery{performance: courierHistory{pool: pool}, checker: carrier, environment: "live", cache: make(map[deliveryRoute]deliveryCacheEntry)}
 	}
 	return r
 }

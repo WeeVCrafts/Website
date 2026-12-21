@@ -235,12 +235,13 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		return
 	}
 	var in struct {
-		Intent         string `json:"intent"`
-		PostalCode     string `json:"postal_code"`
-		CouponCode     string `json:"coupon_code"`
-		UseStoreCredit bool   `json:"use_store_credit"`
-		DeliverySpeed  string `json:"delivery_speed"`
-		DeliveryBy     string `json:"delivery_by"`
+		Intent          string `json:"intent"`
+		PostalCode      string `json:"postal_code"`
+		CouponCode      string `json:"coupon_code"`
+		UseStoreCredit  bool   `json:"use_store_credit"`
+		ExpeditedMakers string `json:"expedited_makers"`
+		DeliverySpeed   string `json:"delivery_speed"`
+		DeliveryBy      string `json:"delivery_by"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -265,6 +266,7 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		return
 	}
 	ctx := domaincommerce.WithStoreCredit(r.Context(), in.UseStoreCredit)
+	ctx = domaincommerce.WithExpeditedMakers(ctx, in.ExpeditedMakers)
 	ctx = domaincommerce.WithDeliverySelection(ctx, in.DeliverySpeed, "")
 	ctx = domaincommerce.WithDeliveryBy(ctx, in.DeliveryBy)
 	var cart domaincommerce.Cart
@@ -326,6 +328,7 @@ func (h *Handler) checkoutPlace(w http.ResponseWriter, r *http.Request, s ports.
 		ExpectedPolicy   *int64                      `json:"expected_policy_revision"`
 		ExpectedTotal    *int64                      `json:"expected_total_cents"`
 		ExpectedShipping *int64                      `json:"expected_shipping_cents"`
+		ExpeditedMakers  string                      `json:"expedited_makers"`
 		DeliverySpeed    string                      `json:"delivery_speed"`
 		DeliveryPlan     string                      `json:"expected_delivery_plan_key"`
 		DeliveryBy       string                      `json:"delivery_by"`
@@ -348,6 +351,7 @@ func (h *Handler) checkoutPlace(w http.ResponseWriter, r *http.Request, s ports.
 		return
 	}
 	ctx := domaincommerce.WithDeliverySelection(r.Context(), in.DeliverySpeed, in.DeliveryPlan)
+	ctx = domaincommerce.WithExpeditedMakers(ctx, in.ExpeditedMakers)
 	ctx = domaincommerce.WithDeliveryBy(ctx, in.DeliveryBy)
 	ctx = domaincommerce.WithStoreCredit(ctx, in.UseStoreCredit)
 	if in.UseStoreCredit {

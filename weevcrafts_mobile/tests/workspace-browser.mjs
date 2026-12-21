@@ -150,21 +150,21 @@ try {
   await signOut();
 
   await signIn('maker_a');
-  await text('Seller workspace');
-  await button('Fulfillment').click();
+  await text('Studio tools');
+  await page.getByRole('tab',{name:'Orders',exact:true}).click();
   await text('WC-300');
   await back();
-  await button('Packing assistant').click();
+  await button('Box fit').click();
   await button('Woven Mug · MUG-201').click();
   await button('Woven Mug · MUG-201').click();
   await button('Check box fit').click();
-  await text('Outside dimensions 20 × 14 × 11 cm · 550 g packed');
+  await text('Outside 20 × 14 × 11 cm · 550 g packed');
   await back();
   await signOut();
 
   await signIn('courier_a');
   await text('Shipping support');
-  assert.equal(await button('User directory').count(), 0);
+  assert.equal(await button('Users & roles').count(), 0);
   assert.equal(await button('Marketplace orders').count(), 0);
   await button('Operations overview').click();
   await text('Open tickets');
@@ -180,7 +180,7 @@ try {
 
   await signIn('staff_a');
   await text('Admin workspace');
-  assert.equal(await button('User directory').count(), 0);
+  assert.equal(await button('Users & roles').count(), 0);
   await button('Marketplace orders').click();
   await text('Payment Paid');
   await back();
@@ -188,7 +188,7 @@ try {
 
   await signIn('owner_a');
   await text('Super Admin workspace');
-  await button('User directory').click();
+  await button('Users & roles').click();
   await text('First Shopper');
   await back();
   roleChanged = true;

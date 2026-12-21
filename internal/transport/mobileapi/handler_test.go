@@ -166,7 +166,7 @@ func (quoteParityRepository) QuoteOrderForDelivery(ctx context.Context, user, ca
 		CartID: cart, ShippingCents: 10000, TotalCents: 50000,
 		CheckoutDelivery: domaincommerce.CheckoutDelivery{
 			State: "confirmed", EstimatedArrival: "2026-12-11", PlanKey: strings.Repeat("a", 64),
-			Shipments: []domaincommerce.CheckoutShipmentEstimate{{VariantID: 100, ShippingCents: 10000, ShippingSavingsCents: 2900, Parcels: 1}},
+			Shipments: []domaincommerce.CheckoutShipmentEstimate{{VariantID: 100, ShippingCents: 10000, ShippingSavingsCents: 2900, Parcels: 1, Maker: "Studio", Details: []domaincommerce.ShipmentParcel{{Contents: []string{"Soap × 2"}, ShippingCents: 10000}}}},
 		},
 	}, nil
 }
@@ -188,7 +188,7 @@ func TestWebAndMobileUseTheSameQuoteContract(t *testing.T) {
 	if webResponse.Code != 200 || mobileResponse.Code != 200 || !bytes.Equal(webResponse.Body.Bytes(), mobileResponse.Body.Bytes()) {
 		t.Fatalf("web: %d %s, mobile: %d %s", webResponse.Code, webResponse.Body, mobileResponse.Code, mobileResponse.Body)
 	}
-	if !strings.Contains(mobileResponse.Body.String(), `"shipping_savings_cents":2900`) {
+	if !strings.Contains(mobileResponse.Body.String(), `"shipping_savings_cents":2900`) || !strings.Contains(mobileResponse.Body.String(), `"contents":["Soap × 2"]`) {
 		t.Fatal(mobileResponse.Body.String())
 	}
 }

@@ -5,13 +5,24 @@ import (
 	"time"
 )
 
+type ShipmentParcel struct {
+	Contents      []string `json:"contents"`
+	ShippingCents int64    `json:"shipping_cents"`
+	TransitDays   int      `json:"transit_days,omitempty"`
+	Arrival       string   `json:"arrival,omitempty"`
+}
+
 type CheckoutShipmentEstimate struct {
-	VariantID            int64 `json:"variant_id"`
-	ShippingCents        int64 `json:"shipping_cents"`
-	TransitDays          int   `json:"transit_days,omitempty"`
-	Parcels              int   `json:"parcel_count,omitempty"`
-	IncludedWithVariant  int64 `json:"included_with_variant_id,omitempty"`
-	ShippingSavingsCents int64 `json:"shipping_savings_cents,omitempty"`
+	Upgrade              *CheckoutDeliveryOption `json:"alternative,omitempty"`
+	Expedited            bool                    `json:"expedited,omitempty"`
+	Maker                string                  `json:"maker,omitempty"`
+	Details              []ShipmentParcel        `json:"parcels,omitempty"`
+	VariantID            int64                   `json:"variant_id"`
+	ShippingCents        int64                   `json:"shipping_cents"`
+	TransitDays          int                     `json:"transit_days,omitempty"`
+	Parcels              int                     `json:"parcel_count,omitempty"`
+	IncludedWithVariant  int64                   `json:"included_with_variant_id,omitempty"`
+	ShippingSavingsCents int64                   `json:"shipping_savings_cents,omitempty"`
 }
 
 type CheckoutDeliveryOption struct {
@@ -30,8 +41,17 @@ type CheckoutDelivery struct {
 	EstimatedArrival string                     `json:"estimated_arrival,omitempty"`
 }
 
+// ShippingSupport is funded once per cart from net merchandise. Amounts are paise.
+func ShippingSupport(netMerchandise, standardFreight int64) int64 {
+	if netMerchandise <= 0 || standardFreight <= 0 {
+		return 0
+	}
+	return min(standardFreight, min(netMerchandise, 166667)*6/100)
+}
+
 type CheckoutQuote struct {
-	CartItemsKey string `json:"cart_items_key,omitempty"`
+	ShippingSupportCents int64  `json:"shipping_support_cents"`
+	CartItemsKey         string `json:"cart_items_key,omitempty"`
 	CheckoutDelivery
 	ShippingPending      bool  `json:"shipping_pending,omitempty"`
 	CreditAvailableCents int64 `json:"credit_available_cents"`
@@ -115,4 +135,16 @@ func ValidDeliveryBy(date string) bool {
 	}
 	parsed, err := time.Parse(time.DateOnly, date)
 	return err == nil && parsed.Format(time.DateOnly) == date
+}
+
+// ExpeditedMakers identifies shipments by their representative cart variant.
+// IDs must match offers recomputed for this cart, PIN and current rates.
+type expeditedMakersKey struct{}
+
+func WithExpeditedMakers(ctx context.Context, value string) context.Context {
+	return context.WithValue(ctx, expeditedMakersKey{}, value)
+}
+func ExpeditedMakers(ctx context.Context) string {
+	value, _ := ctx.Value(expeditedMakersKey{}).(string)
+	return value
 }

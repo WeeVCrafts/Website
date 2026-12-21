@@ -286,7 +286,7 @@ func main() {
 	phoneOTPService := applicationauth.NewPhoneOTPService(postgres.NewOTPRepository(pool), cfg.LocalMode, cfg.Environment)
 	webHandler.SetPhoneOTPService(phoneOTPService)
 	sellerStudioRepo := postgres.NewSellerStudioRepository(pool)
-	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo)
+	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo).WithRazorpayKeyID(cfg.RazorpayKeyID)
 	var firebaseProvider *firebaseadapter.Provider
 	var firebaseService *applicationauth.FirebaseService
 	if project := os.Getenv("WECRATFS_FIREBASE_PROJECT_ID"); project != "" {
@@ -410,6 +410,12 @@ func main() {
 		}
 		opsAlertProcessor = &applicationcommunication.OpsAlertProcessor{Store: marketplaceRepository, Sender: alertSender}
 	}
+	httpMetrics := metricsadapter.NewHTTPMetrics()
+	flushErrors, monitorErr := httpMetrics.EnableErrors(os.Getenv("WEEVCRAFTS_SENTRY_BACKEND_DSN"), cfg.Environment, os.Getenv("SOURCE_COMMIT"))
+	if monitorErr != nil {
+		logger.Warn("backend error monitoring disabled", "reason", monitorErr)
+	}
+	defer flushErrors()
 	backgroundWorker, err := worker.New(1, 16)
 	if err != nil {
 		logger.Error("configure background worker", "error", err)
@@ -474,6 +480,7 @@ func main() {
 		_, err := whatsappProcessor.Process(ctx, 5)
 		if err != nil && whatsappProcessor.Sender != nil {
 			logger.Warn("transactional WhatsApp requires review")
+			httpMetrics.ReportWhatsAppFailure()
 		}
 		return err
 	}
@@ -496,6 +503,9 @@ func main() {
 		_, reviewErr := paymentReviewService.Reconcile(reconcileContext, 20)
 		if paymentErr != nil || reviewErr != nil {
 			logger.Warn("payment recovery requires attention")
+			if reconcileContext.Err() == nil {
+				httpMetrics.ReportReconciliationFailure(false)
+			}
 		}
 		return errors.Join(paymentErr, reviewErr)
 	})
@@ -514,6 +524,9 @@ func main() {
 		_, err := refundService.Reconcile(reconcileContext, 20)
 		if err != nil {
 			logger.Warn("refund reconciliation requires attention")
+			if reconcileContext.Err() == nil {
+				httpMetrics.ReportReconciliationFailure(true)
+			}
 		}
 		return err
 	})
@@ -571,7 +584,6 @@ func main() {
 		return cleanupErr
 	})
 	defer stopWorker()
-	httpMetrics := metricsadapter.NewHTTPMetrics()
 	shippingMetrics := &metricsadapter.Shipping{}
 	healthHandler := healthTransport.NewHandlerWithMetrics(map[string]healthTransport.Probe{
 		"postgresql": func(ctx context.Context) error { return postgres.Ping(ctx, pool) },

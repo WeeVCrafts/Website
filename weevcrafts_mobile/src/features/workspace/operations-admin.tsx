@@ -3,6 +3,9 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
+import { router } from 'expo-router';
+import { caseAge, inventoryPreview, indiaDate } from '@/api/queue';
+import type { components } from '@/api/schema';
 import { Switch, Text, View } from 'react-native';
 import { catalogOrigin } from '@/api/catalog';
 import type {
@@ -15,7 +18,6 @@ import type {
   OpsSellerEntry,
   OpsSettlementRow,
 } from '@/api/ops';
-import { makeIdempotencyKey } from '@/api/workspace';
 import { money } from '@/features/catalog/catalog-grid';
 import { hapticError, hapticSuccess } from '@/platform/haptics';
 import { colors } from '@/ui/theme';
@@ -833,7 +835,8 @@ export function ReviewsModerationScreen() {
 }
 
 export function OpsInventoryScreen() {
-  const { request } = useAccount();
+  const { request, account } = useAccount();
+  const canAdjust = account?.role === 'super_admin';
   const [stockFilter, setStockFilter] = useState<'all' | 'low' | 'out'>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<OpsInventoryRow | null>(null);
@@ -844,10 +847,10 @@ export function OpsInventoryScreen() {
   const [notice, setNotice] = useState('');
   const query = useWorkspaceQuery<OpsInventoryRow[]>('/ops/inventory');
 
+  const preview = selected ? inventoryPreview(selected.available, delta) : null;
   const adjust = async () => {
-    if (!selected) return;
-    const d = Number.parseInt(delta, 10);
-    if (!Number.isFinite(d) || d === 0 || reason.trim().length < 4) {
+    if (!canAdjust || !selected || busy) return;
+    if (!preview || reason.trim().length < 4 || reason.trim().length > 500) {
       setErr('Enter a non-zero integer delta and an audit reason (min 4 characters).');
       return;
     }
@@ -855,9 +858,11 @@ export function OpsInventoryScreen() {
     setErr('');
     setNotice('');
     try {
-      await request(`/ops/inventory/${selected.variant_id}/adjust`, {
+      const d = preview.delta;
+      await request('/ops/inventory/adjust', {
+        headers: { 'X-Expected-Stock': String(selected.available) },
         method: 'POST',
-        body: { delta: d, reason: reason.trim(), request_key: makeIdempotencyKey('ops-inv') },
+        body: { VariantID: selected.variant_id, Delta: d, Reason: reason.trim() },
       });
       hapticSuccess();
       setNotice(`Adjusted ${selected.sku} by ${d > 0 ? `+${d}` : d}.`);
@@ -922,7 +927,7 @@ export function OpsInventoryScreen() {
                 <StatusBadge status={r.available <= 0 ? 'out_of_stock' : r.status} tone={r.available <= 5 ? 'clay' : undefined} />
               </View>
               <DetailRow label="Stock" value={`${r.available} available · ${r.reserved} reserved`} />
-              <Action
+              {canAdjust ? <Action
                 compact
                 secondary
                 label="Adjust stock"
@@ -932,7 +937,7 @@ export function OpsInventoryScreen() {
                   setReason('');
                   setErr('');
                 }}
-              />
+              /> : null}
             </Card>
           ));
         }}
@@ -949,6 +954,7 @@ export function OpsInventoryScreen() {
             <Action key={preset} compact secondary label={preset} onPress={() => setDelta(preset)} />
           ))}
         </View>
+        <Copy>{preview ? `Expected available stock: ${preview.after}` : 'Enter a valid whole number. Reserved units stay unchanged.'}</Copy>
         <Field label="Delta (+ adds stock, - deducts)" value={delta} onChangeText={setDelta} keyboardType="numbers-and-punctuation" />
         <Field label="Audit reason" value={reason} onChangeText={setReason} placeholder="Min 4 chars (e.g. Cycle count)" />
         <Action label={busy ? 'Updating…' : 'Apply adjustment'} disabled={busy} onPress={() => void adjust()} />
@@ -1000,7 +1006,7 @@ export function DeliveryExceptionsScreen() {
 
   return (
     <>
-      <SearchField value={search} onChangeText={setSearch} placeholder="Search order #, AWB, courier, or kind" accessibilityLabel="Search delivery exceptions" />
+      <SearchField value={search} onChangeText={setSearch} placeholder="Search order or exception" accessibilityLabel="Search delivery exceptions" />
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
       <ReadResult query={query} empty="No open delivery exceptions.">
@@ -1009,9 +1015,10 @@ export function DeliveryExceptionsScreen() {
             ? rows
             : rows.filter(
                 (r) =>
-                  r.OrderNumber.toLowerCase().includes(q) ||
-                  r.Kind.toLowerCase().includes(q) ||
+                  (r.OrderNumber ?? '').toLowerCase().includes(q) ||
+                  (r.Kind ?? '').toLowerCase().includes(q) ||
                   (r.AWB ?? '').toLowerCase().includes(q) ||
+                  (r.Courier ?? '').toLowerCase().includes(q) ||
                   (r.SellerName ?? '').toLowerCase().includes(q),
               );
           if (!filtered.length) {
@@ -1031,6 +1038,7 @@ export function DeliveryExceptionsScreen() {
                 <StatusBadge status={row.Status ?? row.Kind} />
               </View>
               <DetailRow label="Exception" value={statusLabel(row.Kind)} />
+              {caseAge(row.UpdatedAt || row.OpenedAt) ? <DetailRow label="Last update" value={caseAge(row.UpdatedAt || row.OpenedAt) + ' ago'} /> : null}
               {row.ShipmentStatus ? <DetailRow label="Shipment" value={statusLabel(row.ShipmentStatus)} /> : null}
               {row.Courier || row.AWB ? <DetailRow label="Carrier" value={`${row.Courier || 'Courier'} ${row.AWB || ''}`.trim()} /> : null}
               {row.Detail ? <Copy>{row.Detail}</Copy> : null}
@@ -1205,62 +1213,19 @@ type FinanceData = {
     RefundedAmountCents: number;
   }[];
   failed_payments: { id: number; order_number: string; provider: string; status: string; amount_cents: number; failure_code: string }[];
-  refunds: { id: number; order_number: string; amount_cents: number; status: string; provider_refund_id: string; reason: string }[];
+  refunds: { id: number; order_number: string; amount_cents: number; status: string; provider_refund_id: string; reason: string; created_at?: string }[];
 };
 
-type ReconData = {
-  date: string;
-  quoted: number;
-  payment_started: number;
-  funded: number;
-  captured_cents: number;
-  refunds_cents: number;
-  shipping_cents: number;
-  commission_cents: number;
-  reversals_cents: number;
-  payouts_cents: number;
-};
+type ReconData = components['schemas']['Reconciliation'];
 
 export function FinanceScreen() {
-  const { request } = useAccount();
   const [tab, setTab] = useState<'recon' | 'ledger' | 'failed' | 'refunds'>('recon');
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => indiaDate());
+  const [appliedDate, setAppliedDate] = useState(date);
   const [search, setSearch] = useState('');
-  const [refundOrder, setRefundOrder] = useState('');
-  const [confirmRefund, setConfirmRefund] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const [notice, setNotice] = useState('');
 
   const finQuery = useWorkspaceQuery<FinanceData>('/ops/finance');
-  const reconQuery = useWorkspaceQuery<ReconData>(`/ops/finance/reconciliation?date=${encodeURIComponent(date)}`);
-
-  const issueRefund = async (reason: string) => {
-    setBusy(true);
-    setErr('');
-    setNotice('');
-    try {
-      await request('/ops/finance/refund', {
-        method: 'POST',
-        body: {
-          order_number: refundOrder.trim(),
-          reason,
-          request_key: makeIdempotencyKey('ops-ref'),
-        },
-      });
-      hapticSuccess();
-      setNotice(`Refund submitted for ${refundOrder.trim()}.`);
-      setRefundOrder('');
-      setConfirmRefund(false);
-      await finQuery.refetch();
-      await reconQuery.refetch();
-    } catch (e) {
-      hapticError();
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const reconQuery = useWorkspaceQuery<ReconData>(`/ops/finance/reconciliation?date=${encodeURIComponent(appliedDate)}`);
 
   const q = search.trim().toLowerCase();
 
@@ -1271,19 +1236,17 @@ export function FinanceScreen() {
         onChange={setTab}
         options={[
           { label: 'Daily recon', value: 'recon' },
-          { label: 'Ledger', value: 'ledger', count: finQuery.data?.ledger.length },
-          { label: 'Failed', value: 'failed', count: finQuery.data?.failed_payments.length },
-          { label: 'Refunds', value: 'refunds', count: finQuery.data?.refunds.length },
+          { label: 'Ledger', value: 'ledger', count: finQuery.data?.ledger?.length },
+          { label: 'Failed', value: 'failed', count: finQuery.data?.failed_payments?.length },
+          { label: 'Refunds', value: 'refunds', count: finQuery.data?.refunds?.length },
         ]}
       />
-      <Alert>{err}</Alert>
-      <Alert tone="success">{notice}</Alert>
 
       {tab === 'recon' ? (
         <>
           <Card>
             <Field label="Reconciliation date (IST)" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" />
-            <Action compact secondary label="Load date" onPress={() => void reconQuery.refetch()} />
+            <Action compact secondary label="Load date" disabled={!/^\d{4}-\d{2}-\d{2}$/.test(date)} onPress={() => date === appliedDate ? void reconQuery.refetch() : setAppliedDate(date)} />
           </Card>
           <ReadResult query={reconQuery}>
             {(r) => (
@@ -1302,13 +1265,12 @@ export function FinanceScreen() {
             )}
           </ReadResult>
           <Card accent>
-            <Subheading>Issue manual refund</Subheading>
-            <Field label="Order number" value={refundOrder} onChangeText={setRefundOrder} placeholder="e.g. WC-10042" autoCapitalize="characters" />
-            <Action
-              label="Continue to refund confirmation"
-              disabled={!refundOrder.trim()}
-              onPress={() => setConfirmRefund(true)}
-            />
+            <Subheading>Refund follow-up</Subheading>
+            <Copy>Review the payment or return before authorizing a refund.</Copy>
+            <View style={workspaceStyles.row}>
+              <Action label="Payment reviews" onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'paymentReviews' } })} />
+              <Action secondary label="Returns queue" onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'opsReturns' } })} />
+            </View>
           </Card>
         </>
       ) : (
@@ -1318,8 +1280,8 @@ export function FinanceScreen() {
             {(data) => {
               if (tab === 'ledger') {
                 const list = !q
-                  ? data.ledger
-                  : data.ledger.filter(
+                  ? (data.ledger ?? [])
+                  : (data.ledger ?? []).filter(
                       (e) =>
                         e.OrderNumber.toLowerCase().includes(q) ||
                         (e.ProviderPaymentID ?? '').toLowerCase().includes(q),
@@ -1336,7 +1298,7 @@ export function FinanceScreen() {
                 ));
               }
               if (tab === 'failed') {
-                const list = !q ? data.failed_payments : data.failed_payments.filter((f) => f.order_number.toLowerCase().includes(q));
+                const list = !q ? (data.failed_payments ?? []) : (data.failed_payments ?? []).filter((f) => f.order_number.toLowerCase().includes(q));
                 return list.length ? (
                   list.map((f) => (
                     <Card key={f.id}>
@@ -1354,7 +1316,7 @@ export function FinanceScreen() {
                   </Card>
                 );
               }
-              const list = !q ? data.refunds : data.refunds.filter((r) => r.order_number.toLowerCase().includes(q));
+              const list = !q ? (data.refunds ?? []) : (data.refunds ?? []).filter((r) => r.order_number.toLowerCase().includes(q));
               return list.length ? (
                 list.map((r) => (
                   <Card key={r.id}>
@@ -1363,6 +1325,7 @@ export function FinanceScreen() {
                       <StatusBadge status={r.status} />
                     </View>
                     <DetailRow label="Refund" value={money(r.amount_cents)} />
+                    {caseAge(r.created_at) ? <DetailRow label="Submitted" value={caseAge(r.created_at) + ' ago'} /> : null}
                     {r.provider_refund_id ? <DetailRow label="Gateway ID" value={r.provider_refund_id} /> : null}
                     <Copy>{r.reason}</Copy>
                   </Card>
@@ -1377,18 +1340,6 @@ export function FinanceScreen() {
         </>
       )}
 
-      <ConfirmActionModal
-        visible={confirmRefund}
-        title={`Refund order ${refundOrder.trim()}`}
-        message="This initiates an idempotent provider refund for the captured order amount."
-        confirmLabel="Issue refund"
-        danger
-        requireReason
-        minReasonLength={4}
-        busy={busy}
-        onCancel={() => setConfirmRefund(false)}
-        onConfirm={(reason) => void issueRefund(reason)}
-      />
     </>
   );
 }
@@ -1987,7 +1938,7 @@ export function BrandsAndCouponsScreen({ mode = 'brands' }: { mode?: 'brands' | 
         value={tab}
         onChange={setTab}
         options={[
-          { label: 'Brands', value: 'brands', count: brandsQuery.data?.Records.length },
+          { label: 'Brands', value: 'brands', count: brandsQuery.data?.Records?.length },
           { label: 'Coupons', value: 'coupons', count: couponsQuery.data?.length },
         ]}
       />
@@ -2004,8 +1955,8 @@ export function BrandsAndCouponsScreen({ mode = 'brands' }: { mode?: 'brands' | 
         <ReadResult query={brandsQuery}>
           {({ Records }) => {
             const list = !q
-              ? Records
-              : Records.filter((b) => b.Name.toLowerCase().includes(q) || b.ID.toLowerCase().includes(q));
+              ? Records ?? []
+              : (Records ?? []).filter((b) => b.Name.toLowerCase().includes(q) || String(b.ID).toLowerCase().includes(q));
             return list.map((b) => (
               <Card key={b.ID}>
                 <View style={workspaceStyles.between}>

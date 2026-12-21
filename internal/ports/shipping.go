@@ -15,6 +15,7 @@ var (
 	ErrShippingRejected          = errors.New("shipping provider rejected the request")
 	ErrCancellationAfterHandover = errors.New("courier handover was confirmed before cancellation")
 	ErrShippingUnavailable       = errors.New("shipping provider unavailable")
+	ErrPackingLimit              = errors.New("automatic packing exceeds 32 units per seller")
 	ErrShippingParcelMissing     = errors.New("shipping parcel data is missing or exceeds limits")
 	ErrCheckoutCourierChanged    = errors.New("checkout courier no longer meets the paid rate or transit promise")
 )

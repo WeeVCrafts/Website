@@ -116,12 +116,28 @@ func Plans(items []Item, cartons []Carton) [][]Parcel {
 			plans = append(plans, plan)
 		}
 	}
+	// Also try sturdy bases first. A large fragile piece placed first can
+	// otherwise block an arrangement that is safe with a smaller base.
+	bases := slices.Clone(units)
+	slices.SortStableFunc(bases, func(a, b Item) int {
+		if a.Fragile != b.Fragile {
+			if a.Fragile {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(b.TopLoad, a.TopLoad)
+	})
+	tryBases := !slices.Equal(units, bases)
 	for i := range cartons {
 		// Try each carton as first choice, then the remaining cartons in
 		// ascending order. Mixed footprints may require different boxes.
 		ordered := append([]Carton{cartons[i]}, cartons[:i]...)
 		ordered = append(ordered, cartons[i+1:]...)
 		add(pack(units, ordered, false))
+		if tryBases {
+			add(pack(bases, ordered, false))
+		}
 	}
 	add(pack(units, cartons, true))
 	return plans

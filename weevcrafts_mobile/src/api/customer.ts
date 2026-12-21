@@ -29,6 +29,7 @@ export type Quote = {
   cash_due_cents?: number;
   available: boolean;
   shipping_pending?: boolean;
+  shipping_support_cents?: number;
   delivery_plan_key?: string;
   estimated_arrival?: string;
   policy_revision?: number;
@@ -39,6 +40,10 @@ export type Quote = {
     shipping_cents?: number;
     transit_days?: number;
     parcel_count?: number;
+    maker?: string;
+    expedited?: boolean;
+    alternative?: { shipping_cents: number; transit_days: number; speed: string };
+    parcels?: { contents: string[]; shipping_cents: number; transit_days?: number; arrival?: string }[];
     included_with_variant_id?: number;
     shipping_savings_cents?: number;
   }[];
@@ -162,9 +167,10 @@ export type WishlistItem = {
 };
 
 export type PrivacyCenter = {
-  consents?: { purpose: string; granted: boolean; updated_at?: string }[];
+  consents?: { purpose: string; granted: boolean; created_at?: string; updated_at?: string }[];
   marketing_enabled?: boolean;
-  requests?: { id: number; request_type: string; status: string; details?: string; created_at?: string }[];
+  email_marketing?: boolean;
+  requests?: { id: number; type?: string; request_type?: string; status: string; details?: string; created_at?: string }[];
   retention_summary?: string;
 };
 

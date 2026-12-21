@@ -21,7 +21,7 @@ func TestS3MediaLifecycleAgainstS3CompatibleStorage(t *testing.T) {
 	accessKey := envOrDefault("S3_ACCESS_KEY", "GK0123456789abcdef01234567")
 	secretKey := envOrDefault("S3_SECRET_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	bucket := envOrDefault("S3_BUCKET", "wecratfs-media")
-	storage, err := NewS3(endpoint, accessKey, secretKey, bucket, false)
+	storage, err := NewS3WithCARegion(endpoint, accessKey, secretKey, bucket, false, "", os.Getenv("S3_TEST_REGION"))
 	if err != nil {
 		t.Fatalf("create S3-compatible storage adapter: %v", err)
 	}

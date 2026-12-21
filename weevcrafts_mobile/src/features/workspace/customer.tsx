@@ -1,10 +1,11 @@
+import { readResume, recoveryDelay } from '@/api/resume';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { catalogOrigin, getPublicBootstrap, type Product } from '@/api/catalog';
 import type {
@@ -389,12 +390,30 @@ function DeliveryQuote({ quote }: { quote: Quote }) {
   if (quote.shipping_pending || !quote.available) {
     return <Copy>Delivery is currently unavailable for this bag and PIN code.</Copy>;
   }
+  const support = quote.shipping_support_cents ?? 0;
+  const coupon = (quote.discount_cents ?? 0) - support;
   const shipments = quote.delivery_shipments ?? [];
   const savings = shipments.reduce((total, shipment) => total + (shipment.shipping_savings_cents ?? 0), 0);
   return (
     <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
       <Copy>Delivery {money(quote.shipping_cents)}</Copy>
-      {quote.discount_cents ? <Copy>Discount −{money(quote.discount_cents)}</Copy> : null}
+      {shipments.map((shipment, index) => (
+        <View key={shipment.variant_id} style={{ gap: 4 }}>
+          <Text style={workspaceStyles.emphasis}>
+            {shipment.maker || `Shipment ${index + 1}`} · {money(shipment.shipping_cents ?? 0)}
+          </Text>
+          {shipment.parcels?.map((parcel, i) => (
+            <Copy key={i}>
+              {shipment.parcels!.length > 1 ? `Parcel ${i + 1} · ${money(parcel.shipping_cents)} · ` : ''}
+              {parcel.contents.join(', ')}
+              {parcel.arrival ? ` · Estimated arrival ${parcel.arrival}` : parcel.transit_days ? ` · ${parcel.transit_days} days in transit` : ''}
+            </Copy>
+          ))}
+        </View>
+      ))}
+      {support > 0 ? <Copy>WeevCrafts shipping support −{money(support)}</Copy> : null}
+      {support > 0 ? <Copy>Delivery after support {money(quote.shipping_cents - support)}</Copy> : null}
+      {coupon > 0 ? <Copy>Coupon discount −{money(coupon)}</Copy> : null}
       {savings > 0 ? (
         <Text style={workspaceStyles.emphasis}>You save {money(savings)} on delivery by shipping items together.</Text>
       ) : null}
@@ -434,6 +453,7 @@ export function CheckoutScreen() {
 
   // Step 2 quote options
   const [speed, setSpeed] = useState<'standard' | 'faster'>('standard');
+  const [expedited, setExpedited] = useState<number[]>([]);
   const [deliveryBy, setDeliveryBy] = useState('');
   const [noPayment, setNoPayment] = useState(false);
   const [coupon, setCoupon] = useState('');
@@ -478,7 +498,7 @@ export function CheckoutScreen() {
       setSelectedAddress(nextAddr);
       setCreatingAddress(false);
       await addressesQuery.refetch();
-      await fetchQuote(nextAddr.postal_code);
+      await fetchQuote(nextAddr.postal_code,speed,useStoreCredit,deliveryBy,[]);
     } catch (e) {
       hapticError();
       setError((e as Error).message);
@@ -487,7 +507,8 @@ export function CheckoutScreen() {
     }
   };
 
-  const fetchQuote = async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy) => {
+  const fetchQuote = async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy, makers = expedited) => {
+    const selected = nextSpeed === 'standard' && !nextDeliveryBy.trim() ? makers : [];
     setBusy(true);
     setError('');
     try {
@@ -496,12 +517,14 @@ export function CheckoutScreen() {
         body: {
           postal_code: pin,
           delivery_speed: nextSpeed,
+          ...(selected.length ? { expedited_makers: selected.join(',') } : {}),
           use_store_credit: nextCredit,
           ...(nextSpeed === 'standard' && nextDeliveryBy.trim() ? { delivery_by: nextDeliveryBy.trim() } : {}),
           ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
           ...(intent ? { intent } : {}),
         },
       });
+      setExpedited(selected);
       setQuoteData(q);
       setStep(2);
       hapticLight();
@@ -532,6 +555,7 @@ export function CheckoutScreen() {
           ...(quoteData.policy_revision !== undefined ? { expected_policy_revision: quoteData.policy_revision } : {}),
           expected_total_cents: quoteData.total_cents,
           expected_shipping_cents: quoteData.shipping_cents,
+          ...(expedited.length ? { expedited_makers: expedited.join(',') } : {}),
           delivery_speed: speed,
           ...(speed === 'standard' && deliveryBy.trim() ? { delivery_by: deliveryBy.trim() } : {}),
           ...(noPayment && bootstrapQuery.data?.config?.no_payment_demo ? { no_payment: true } : {}),
@@ -574,8 +598,13 @@ export function CheckoutScreen() {
     }
   };
 
+  const paying = useRef(false);
   const runRazorpay = async (res: CheckoutPlaceResponse) => {
-    if (!res.payment_intent || !res.razorpay_key_id) return;
+    if (!res.payment_intent || !res.razorpay_key_id || paying.current) return;
+    paying.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
     try {
       const payment = await openRazorpayCheckout({
         key: res.razorpay_key_id,
@@ -606,8 +635,11 @@ export function CheckoutScreen() {
       if (e instanceof RazorpayCancelledError || e instanceof RazorpayUnavailableError) {
         setNotice(`${e.message} Your order ${res.order.order_number} is saved and can be paid from My Orders.`);
       } else {
-        setError((e as Error).message);
+        setError('Payment could not be confirmed. Check My Orders and your bank before trying again.');
       }
+    } finally {
+      paying.current = false;
+      setBusy(false);
     }
   };
 
@@ -663,7 +695,7 @@ export function CheckoutScreen() {
                         disabled={busy}
                         onPress={() => {
                           setSelectedAddress(addr);
-                          void fetchQuote(addr.postal_code);
+                          void fetchQuote(addr.postal_code,speed,useStoreCredit,deliveryBy,[]);
                         }}
                       />
                     </Card>
@@ -724,7 +756,7 @@ export function CheckoutScreen() {
               setSpeed(next);
               const nextDate = next === 'faster' ? '' : deliveryBy;
               if (next === 'faster') setDeliveryBy('');
-              void fetchQuote(selectedAddress.postal_code, next, useStoreCredit, nextDate);
+              void fetchQuote(selectedAddress.postal_code, next, useStoreCredit, nextDate, []);
             }}
             options={[
               { label: 'Standard delivery', value: 'standard' },
@@ -770,6 +802,14 @@ export function CheckoutScreen() {
           />
           <Card accent>
             <DeliveryQuote quote={quoteData} />
+            {!deliveryBy.trim() && quoteData.delivery_shipments?.map(shipment => shipment.alternative ? (
+              <Action key={shipment.variant_id} secondary disabled={busy}
+                label={`${shipment.maker || 'Shipment'} · ${shipment.expedited ? 'Use standard' : 'Get faster delivery'} · ${money(shipment.alternative.shipping_cents)} · ${shipment.alternative.transit_days} days in transit`}
+                onPress={() => {
+                  const next = shipment.expedited ? expedited.filter(id => id !== shipment.variant_id) : [...expedited, shipment.variant_id].sort();
+                  void fetchQuote(selectedAddress.postal_code, 'standard', useStoreCredit, '', next);
+                }} />
+            ) : null)}
           </Card>
           {!(selectedAddress.phone && selectedAddress.phone.replace(/\D/g, '').length >= 7) ? (
             <Field
@@ -894,20 +934,29 @@ function CustomerOrderDetail({ number }: { number: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const resuming = useRef(false);
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const { refetch } = query;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => {
+      setWaiting(null);
+      void refetch();
+    }, waiting);
+    return () => clearTimeout(timer);
+  }, [waiting, refetch]);
+
   const resumePayment = async (orderNumber: string) => {
+    if (resuming.current || waiting) return;
+    resuming.current = true;
+    setNotice('');
     setBusy(true);
     setError('');
     try {
-      const pi = await request<{
-        provider: string;
-        provider_order_id: string;
-        amount_cents: number;
-        currency: string;
-        razorpay_key_id?: string;
-      }>(`/orders/${encodeURIComponent(orderNumber)}/payment`, {
+      const pi = readResume(await request<unknown>(`/orders/${encodeURIComponent(orderNumber)}/payment`, {
         basePath: '/api/v1',
         method: 'POST',
-      });
+      }), orderNumber);
       if (pi.razorpay_key_id && pi.provider_order_id) {
         const paid = await openRazorpayCheckout({
           key: pi.razorpay_key_id,
@@ -929,8 +978,11 @@ function CustomerOrderDetail({ number }: { number: string }) {
         await query.refetch();
       }
     } catch (e) {
-      setError((e as Error).message);
+      setWaiting(recoveryDelay(e));
+      setError((e as Error).message + ' Check the order status before retrying.');
+      await query.refetch();
     } finally {
+      resuming.current = false;
       setBusy(false);
     }
   };
@@ -1038,7 +1090,7 @@ function CustomerOrderDetail({ number }: { number: string }) {
                 <Card accent>
                   <Copy>Payment is pending for this order.</Copy>
                   <View style={workspaceStyles.row}>
-                    <Action label={busy ? 'Opening…' : 'Complete payment'} disabled={busy} onPress={() => void resumePayment(detail.order_number)} />
+                    <Action label={waiting ? 'Checking payment…' : busy ? 'Opening…' : 'Complete payment'} disabled={busy || !!waiting} onPress={() => void resumePayment(detail.order_number)} />
                     <Action label="Cancel order" danger secondary disabled={busy} onPress={() => setCancelOpen(true)} />
                   </View>
                 </Card>

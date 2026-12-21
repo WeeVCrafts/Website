@@ -1,3 +1,6 @@
+import { PackingEditor } from './packing-editor';
+import { Amount, CartonDiagram, LinkAction, ProductThumb, StudioState, Trend, UploadReview } from './studio-parts';
+import { inventoryPreview } from '@/api/queue';
 import { useMutation } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -5,7 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Image, Switch, Text, View } from 'react-native';
 import { catalogOrigin, getPublicCategories, productImageURL, type PublicCategory } from '@/api/catalog';
 import type { SupportAttachment, SupportMessage, SupportTicket } from '@/api/customer';
 import type {
@@ -19,11 +22,12 @@ import type {
   SellerProductDraft,
   SellerReportSummary,
 } from '@/api/seller';
-import { makeIdempotencyKey } from '@/api/workspace';
+import { makeIdempotencyKey, WorkspaceError } from '@/api/workspace';
 import { money } from '@/features/catalog/catalog-grid';
 import { ProductMedia } from '@/features/catalog/product-media';
 import { hapticError, hapticSuccess } from '@/platform/haptics';
-import { colors } from '@/ui/theme';
+import { StudioRow, openStudio, studioTitle } from './studio';
+import { colors, fonts } from '@/ui/theme';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
   Action,
@@ -37,6 +41,7 @@ import {
   ReadResult,
   SearchField,
   SectionHeader,
+  StepHeader,
   SheetModal,
   StatGrid,
   StatusBadge,
@@ -49,6 +54,7 @@ function BoxMeasurements({ plan }: { plan: CartonPlan }) {
   const { L, W, H } = plan.outside_mm;
   return (
     <>
+      <CartonDiagram dimensions={plan.outside_mm}/>
       <Text style={workspaceStyles.emphasis}>{plan.carton_name || 'Carton'}</Text>
       <Copy>
         Outside {L / 10} × {W / 10} × {H / 10} cm · {plan.weight_grams} g packed
@@ -57,73 +63,70 @@ function BoxMeasurements({ plan }: { plan: CartonPlan }) {
   );
 }
 
-export function SellerOverviewScreen() {
-  const ordersQuery = useWorkspaceQuery<{ Orders: SellerOrderRow[] | null }>('/seller/fulfillment');
-  const earningsQuery = useWorkspaceQuery<{ summary: SellerReportSummary; open_net_cents: number }>('/seller/earnings');
-  const profileQuery = useWorkspaceQuery<{ display_name: string; status: string; public_location?: string }>('/seller/profile');
-  const go = (section: string) => router.push({ pathname: '/workspace/[section]', params: { section } });
+type OrderQueue = {
+  Orders: SellerOrderRow[] | null;
+  OrderItems?: Record<number,{Name:string;Quantity:number;ImageURL?:string;PaidCents:number}[]>;
+};
 
+export function SellerOverviewScreen() {
+  const ordersQuery = useWorkspaceQuery<OrderQueue>('/seller/fulfillment');
+  const [days,setDays] = useState<7|30>(7);
+  const sales = useWorkspaceQuery<SellerAnalyticsData>(`/seller/analytics?days=${days}`);
+  const inventory = useWorkspaceQuery<SellerInventoryRow[]>('/seller/inventory');
+  const profile = useWorkspaceQuery<{display_name:string; status:string}>('/seller/profile');
+  if(profile.isPending && ordersQuery.isPending) return <>
+    <Text accessibilityRole="header" style={studioTitle}>Loading studio</Text>
+    {[1,2,3].map(i=><Card key={i}><View style={{height:78,gap:12}}>{[90,60,75].map(width=><View key={width} style={{height:15,width:`${width}%`,backgroundColor:colors.surfaceSoft,borderRadius:8}}/>)}</View></Card>)}
+    <Copy>Fetching your latest orders…</Copy>
+  </>;
   return (
     <>
-      <ReadResult query={profileQuery}>
-        {(p) => (
-          <Card accent>
-            <View style={workspaceStyles.between}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Subheading>{p.display_name || 'Seller studio'}</Subheading>
-                {p.public_location ? <Text style={workspaceStyles.muted}>{p.public_location}</Text> : null}
-              </View>
-              <StatusBadge status={p.status} />
-            </View>
-            <Copy>Manage handcrafted listings, inventory levels, order packing, and studio payouts.</Copy>
-          </Card>
-        )}
+      <ReadResult query={profile}>
+        {p => <Text accessibilityRole="header" style={studioTitle}>{p.display_name || 'My studio'}</Text>}
       </ReadResult>
-
-      {earningsQuery.data ? (
-        <StatGrid
-          items={[
-            {
-              label: 'Pending orders',
-              value: earningsQuery.data.summary.PendingOrders + earningsQuery.data.summary.ProcessingOrders,
-              onPress: () => go('fulfillment'),
-            },
-            {
-              label: 'Open payable',
-              value: money(earningsQuery.data.open_net_cents),
-              onPress: () => go('sellerEarnings'),
-            },
-            {
-              label: 'Gross sales',
-              value: money(earningsQuery.data.summary.GrossSalesCents),
-              onPress: () => go('sellerAnalytics'),
-            },
-            {
-              label: 'Units sold',
-              value: earningsQuery.data.summary.UnitsSold,
-              onPress: () => go('sellerCatalog'),
-            },
-          ]}
-        />
-      ) : null}
-
-      <Card>
-        <Subheading>Quick actions</Subheading>
-        <View style={workspaceStyles.row}>
-          <Action label="Fulfillment" compact onPress={() => go('fulfillment')} />
-          <Action label="Listings" secondary compact onPress={() => go('sellerCatalog')} />
-          <Action label="Inventory" secondary compact onPress={() => go('sellerInventory')} />
-          <Action label="Analytics" secondary compact onPress={() => go('sellerAnalytics')} />
-          <Action label="Box fit" secondary compact onPress={() => go('packaging')} />
-          <Action label="Studio setup" secondary compact onPress={() => go('sellerSetup')} />
-        </View>
-      </Card>
-
+      <ReadResult query={sales}>
+        {data => <View style={{backgroundColor:colors.forest,borderRadius:20,padding:19,gap:7}}>
+          <View style={workspaceStyles.between}>
+            <Text style={{color:colors.surface,fontFamily:fonts.body}}>Gross sales</Text>
+            <Text accessibilityRole="button" accessibilityLabel="Change sales period"
+              style={{color:'#F3D395',fontFamily:fonts.strong}} onPress={()=>setDays(days===7?30:7)}>Last {days} days ⌄</Text>
+          </View>
+          <View style={workspaceStyles.between}>
+            <Text style={{fontFamily:fonts.strong,color:colors.surface,fontSize:30}}>{money(data.gross_cents)}</Text>
+            <Trend points={data.trend_cents} small/>
+          </View>
+          <Text style={{color:colors.surface,fontFamily:fonts.body}}>{data.orders_count} {data.orders_count===1?'order':'orders'} · {data.units_sold} {data.units_sold===1?'unit':'units'} sold</Text>
+        </View>}
+      </ReadResult>
+      <SectionHeader title="Order queue" right={<LinkAction label="View all" onPress={()=>openStudio('fulfillment')}/>}/>
+      <ReadResult query={ordersQuery}>
+        {data=>{
+          const stages=(data.Orders ?? []).map(o=>(o.SellerStage || o.Status || '').toLowerCase());
+          const pending=stages.filter(stage=>['placed','pending'].includes(stage)).length;
+          const packing=stages.filter(stage=>['accepted','packing'].includes(stage)).length;
+          return <Card>
+            <StudioRow icon="check-circle" label="Confirm new orders" badge={pending+' new'} warning={pending>0}
+              onPress={()=>openStudio('fulfillment',{stage:'placed'})}/>
+            <StudioRow icon="package" label="Pack for pickup" badge={packing+(packing===1?' order':' orders')}
+              onPress={()=>openStudio('fulfillment',{stage:'prepare'})}/>
+          </Card>;
+        }}
+      </ReadResult>
+      <SectionHeader title="Low stock" right={<LinkAction label="Inventory" onPress={()=>openStudio('sellerInventory')}/>}/>
+      <ReadResult query={inventory} empty="No inventory yet.">
+        {rows=>{
+          const low=rows.filter(item=>item.AvailableQuantity<=5).sort((a,b)=>a.AvailableQuantity-b.AvailableQuantity);
+          return <Card>{low.length ? low.slice(0,4).map(item=>
+            <StudioRow key={item.VariantID} image={item.image_url} icon="box" label={item.ProductName} note={item.SKU} warning
+              badge={item.AvailableQuantity>0 ? item.AvailableQuantity+' left':'Sold out'}
+              onPress={()=>openStudio('sellerInventory',{sku:item.SKU})}/>) : <Copy>No low stock items.</Copy>}</Card>;
+        }}
+      </ReadResult>
       {ordersQuery.data?.Orders?.length ? (
         <Card>
           <View style={workspaceStyles.between}>
             <Subheading>Recent orders</Subheading>
-            <Action label="See all" secondary compact onPress={() => go('fulfillment')} />
+            <LinkAction label="See all" onPress={() => openStudio('fulfillment',{stage:'recent'})} />
           </View>
           {ordersQuery.data.Orders.slice(0, 5).map((o, idx) => (
             <View
@@ -157,6 +160,7 @@ export function SellerOverviewScreen() {
 }
 
 type SellerAnalyticsData = {
+  trend_cents?: number[];
   days: number;
   gross_cents: number;
   orders_count: number;
@@ -191,6 +195,11 @@ export function SellerAnalyticsScreen() {
               ]}
             />
             <Card>
+              <Subheading>Gross sales</Subheading>
+              <Trend points={data.trend_cents}/>
+              <Copy>Last {data.days} days · {money(data.gross_cents)}</Copy>
+            </Card>
+            <Card>
               <Subheading>Top handcrafted pieces</Subheading>
               {data.top_products?.length ? (
                 data.top_products.map((p, idx) => (
@@ -211,75 +220,61 @@ export function SellerAnalyticsScreen() {
   );
 }
 
+function matchesStage(filter:string,order:SellerOrderRow){
+  const stage=(order.SellerStage || order.Status || '').toLowerCase();
+  if(filter==='prepare') return ['accepted','packing'].includes(stage);
+  if(filter==='placed') return ['placed','pending'].includes(stage);
+  if(filter==='shipped') return ['shipped','delivered'].includes(stage);
+  return filter==='all' || stage===filter;
+}
+
 export function SellerFulfillment() {
-  const { orderNumber } = useLocalSearchParams<{ orderNumber?: string }>();
-  const [stageFilter, setStageFilter] = useState<'all' | 'placed' | 'accepted' | 'packing' | 'ready_to_ship' | 'shipped'>('all');
+  const [filters,setFilters] = useState(false);
+  const { orderNumber, stage } = useLocalSearchParams<{ orderNumber?: string; stage?: string }>();
+  const [stageFilter, setStageFilter] = useState<'all' | 'prepare' | 'placed' | 'accepted' | 'packing' | 'ready_to_ship' | 'shipped'>(stage==='placed'||stage==='prepare'?stage:'all');
   const [search, setSearch] = useState('');
-  const query = useWorkspaceQuery<{ Orders: SellerOrderRow[] | null }>('/seller/fulfillment');
+  const query = useWorkspaceQuery<OrderQueue>('/seller/fulfillment');
 
   if (orderNumber) return <SellerOrderDetail number={orderNumber} />;
 
   const q = search.trim().toLowerCase();
   const orders = query.data?.Orders ?? [];
+  const stages = (['all','placed','accepted','packing','ready_to_ship','shipped','prepare'] as const).map((value,i)=>({
+    value,label:['All','New','Accepted','Packing','Ready','Shipped','To pack'][i],
+    count:orders.filter(o=>matchesStage(value,o)).length
+  }));
 
   return (
     <>
-      <ChipBar
-        value={stageFilter}
-        onChange={setStageFilter}
-        options={[
-          { label: 'All', value: 'all', count: orders.length },
-          {
-            label: 'New',
-            value: 'placed',
-            count: orders.filter((o) => ['placed', 'pending'].includes((o.SellerStage || o.Status).toLowerCase())).length,
-          },
-          {
-            label: 'Accepted',
-            value: 'accepted',
-            count: orders.filter((o) => (o.SellerStage || o.Status).toLowerCase() === 'accepted').length,
-          },
-          {
-            label: 'Packing',
-            value: 'packing',
-            count: orders.filter((o) => (o.SellerStage || o.Status).toLowerCase() === 'packing').length,
-          },
-          {
-            label: 'Ready',
-            value: 'ready_to_ship',
-            count: orders.filter((o) => (o.SellerStage || o.Status).toLowerCase() === 'ready_to_ship').length,
-          },
-          {
-            label: 'Shipped',
-            value: 'shipped',
-            count: orders.filter((o) => ['shipped', 'delivered'].includes((o.SellerStage || o.Status).toLowerCase())).length,
-          },
-        ]}
-      />
-      <SearchField value={search} onChangeText={setSearch} placeholder="Search order number" accessibilityLabel="Search fulfillment orders" />
+      <View style={{flexDirection:'row',alignItems:'center',gap:6}}>
+        <View style={{flex:1}}><SearchField value={search} onChangeText={setSearch} placeholder="Search order number" accessibilityLabel="Search fulfillment orders" /></View>
+        <LinkAction label="Filters" onPress={()=>setFilters(true)}/>
+      </View>
+      <ChipBar value={stageFilter} onChange={setStageFilter} options={stages}/>
+      <SheetModal visible={filters} title="Order filters" onClose={()=>setFilters(false)}>
+        {stages.map(option=><StudioRow key={option.value} icon={stageFilter===option.value?'check-circle':'circle'}
+          label={option.label} badge={String(option.count)} onPress={()=>{setStageFilter(option.value);setFilters(false);}}/>)}
+      </SheetModal>
       <ReadResult query={query}>
         {(data) => {
           const rows = (data.Orders ?? []).filter((o) => {
-            const st = (o.SellerStage || o.Status).toLowerCase();
-            if (stageFilter === 'placed' && st !== 'placed' && st !== 'pending') return false;
-            else if (stageFilter === 'shipped' && st !== 'shipped' && st !== 'delivered') return false;
-            else if (stageFilter !== 'all' && stageFilter !== 'placed' && stageFilter !== 'shipped' && st !== stageFilter)
-              return false;
-            return !q || o.Number.toLowerCase().includes(q);
+            return matchesStage(stageFilter,o) && (!q || o.Number.toLowerCase().includes(q));
           });
-          if (!rows.length) {
-            return (
-              <Card>
-                <Copy>No orders match this fulfillment stage.</Copy>
-              </Card>
-            );
-          }
+          if(!rows.length) return <StudioState icon={q?'search':'inbox'} title={q?'No results':'You’re caught up'}
+            body={q?'Check the spelling or clear the current filters.':'No orders in this queue.'}
+            action={q?'Clear filters':'Show all orders'} onPress={()=>{setStageFilter('all');setSearch('');}}/>;
           return rows.map((order) => (
             <Card key={order.ID}>
               <View style={workspaceStyles.between}>
                 <Text style={workspaceStyles.emphasis}>{order.Number}</Text>
                 <StatusBadge status={order.SellerStage || order.Status} />
               </View>
+              {data.OrderItems?.[order.ID]?.map((line,i)=><View key={i} style={workspaceStyles.between}>
+                <ProductThumb path={line.ImageURL}/>
+                <View style={{flex:1}}><Text style={workspaceStyles.emphasis}>{line.Name}</Text><Copy>Qty {line.Quantity}</Copy></View>
+                <Text style={workspaceStyles.emphasis}>{money(line.PaidCents)}</Text>
+              </View>)}
+              {data.OrderItems?.[order.ID]?.length ? <DetailRow label="Order value" value={money(data.OrderItems[order.ID].reduce((sum,x)=>sum+x.PaidCents,0))}/> : null}
               {order.TotalCents ? <DetailRow label="Order value" value={money(order.TotalCents)} /> : null}
               <Action
                 label="Open fulfillment"
@@ -338,6 +333,12 @@ function SellerOrderDetail({ number }: { number: string }) {
       await query.refetch();
     } catch (e) {
       hapticError();
+      if (e instanceof WorkspaceError && e.status === 409) {
+        setChanged(true);
+        setError('Order changed. Check the latest status before taking another action.');
+        await query.refetch();
+        return;
+      }
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -369,12 +370,21 @@ function SellerOrderDetail({ number }: { number: string }) {
     }
   };
 
-  const uploadVideo = async (pkgId: number) => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return;
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], quality: 0.7 });
-    if (picked.canceled || !picked.assets[0]) return;
-    const asset = picked.assets[0];
+  const [video,setVideo]=useState<{asset:ImagePicker.ImagePickerAsset;pkgId:number}|null>(null);
+  const [parcel,setParcel]=useState<{id:number;kind:'slip'|'tracking'}|null>(null);
+  const [changed,setChanged]=useState(false);
+  const [preparing,setPreparing]=useState(false);
+  const chooseVideo = async(pkgId:number)=>{
+    try {
+      const perm=await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if(!perm.granted){setError('Allow photo access to select packing evidence.');return;}
+      const picked=await ImagePicker.launchImageLibraryAsync({mediaTypes:['videos'],quality:0.7});
+      if(!picked.canceled && picked.assets[0]){setError('');setVideo({asset:picked.assets[0],pkgId});}
+    } catch {setError('Cannot open the video picker.');}
+  };
+  const uploadVideo=async()=>{
+    if(!video || busy)return;
+    const {asset,pkgId}=video;
     const form = new FormData();
     form.append('package_id', String(pkgId));
     form.append('packing_video', {
@@ -390,6 +400,7 @@ function SellerOrderDetail({ number }: { number: string }) {
         body: form,
       });
       hapticSuccess();
+      setVideo(null);
       setNotice('Packing video uploaded.');
       await query.refetch();
     } catch (e) {
@@ -406,16 +417,42 @@ function SellerOrderDetail({ number }: { number: string }) {
       <ReadResult query={query}>
         {(order) => {
           const sellerRow = order.Sellers?.[0];
-          const stage = (sellerRow?.LifecycleStatus || order.Status).toLowerCase();
+          const current=order.Packages?.find(pkg=>pkg.ID===parcel?.id);
+          if(changed) return <StudioState icon="refresh-cw" title="Order changed" body="Reload the latest order before packing or handing it over." action="Reload order" onPress={()=>void query.refetch().then(result=>{if(!result.error){setChanged(false);setError('');}})}/>;
+          const stage = (sellerRow?.LifecycleStatus || sellerRow?.Status || order.Status || '').toLowerCase();
           const revision = sellerRow?.Revision ?? 0;
           const sellerId = sellerRow?.SellerID ?? 0;
           const reviewKey = sellerRow?.PackingReviewKey ?? '';
+          const hold = order.Packages?.some(p=>p.CancellationRequested || p.CancellationNeedsReview);
           const canAccept = stage === 'placed' || stage === 'pending';
-          const canPack = stage === 'accepted' || stage === 'packing';
-          const canReady = stage === 'packing';
+          const canPack = !hold && (stage === 'accepted' || stage === 'packing');
+          const canReady = !hold && stage === 'packing';
           const canReject = stage === 'placed' || stage === 'pending' || stage === 'accepted';
           return (
             <>
+              <SheetModal visible={!!video} title={error?'Upload interrupted':'Packing video'} onClose={()=>{if(!busy)setVideo(null);}}>
+                {video ? <UploadReview asset={video.asset} video failed={!!error} busy={busy} choose={()=>void chooseVideo(video.pkgId)} confirm={()=>void uploadVideo()}>
+                  <Copy>Show the items, protective wrapping and sealed carton for package #{video.pkgId}.</Copy>
+                  <Alert>{error}</Alert>
+                </UploadReview>:null}
+              </SheetModal>
+              <SheetModal visible={!!current} title={parcel?.kind==='slip'?'Packing slip':'Shipment details'} onClose={()=>setParcel(null)}>
+                {current ? <>
+                  <Subheading>{order.Number} · Package #{current.ID}</Subheading>
+                  <StatusBadge status={current.Status}/>
+                  {current.Courier ? <DetailRow label="Carrier" value={current.Courier}/> : null}
+                  {current.AWB ? <DetailRow label="AWB" value={current.AWB}/> : null}
+                  {parcel?.kind==='slip' ? <>
+                    {current.Items?.map((line,i)=><DetailRow key={i} label={line.Name} value={line.Quantity+' × '+line.SKU}/>)}
+                    <Copy>Print the official PDF for this package.</Copy>
+                    <Alert>{error}</Alert>
+                    <Action label="Open PDF" disabled={busy} onPress={()=>void downloadSlip(current.ID)}/>
+                  </> : <>
+                    {current.Scans?.map((scan,i)=><Card key={i}><Subheading>{scan.Activity || statusLabel(scan.Status)}</Subheading><Copy>{scan.Location} · {new Date(scan.ScannedAt).toLocaleString()}</Copy></Card>)}
+                    {!current.Scans?.length ? <Copy>{current.LastScanLocation || 'Waiting for the first courier scan.'}</Copy>:null}
+                  </>}
+                </>:null}
+              </SheetModal>
               <Card>
                 <View style={workspaceStyles.between}>
                   <Subheading>{order.Number}</Subheading>
@@ -424,13 +461,19 @@ function SellerOrderDetail({ number }: { number: string }) {
                 {sellerRow?.DeliveryMethod ? <DetailRow label="Method" value={statusLabel(sellerRow.DeliveryMethod)} /> : null}
                 {sellerRow?.QuotedShippingCents ? <DetailRow label="Shipping" value={money(sellerRow.QuotedShippingCents)} /> : null}
                 {sellerRow?.ReadyToShipBy ? <DetailRow label="Ship deadline" value={sellerRow.ReadyToShipBy} /> : null}
+                {order.Lines?.some(line=>(line.Cancelled ?? line.CancelledQuantity ?? 0)>0) ? <>
+                  <Subheading>Cancelled items</Subheading>
+                  {order.Lines.filter(line=>(line.Cancelled ?? line.CancelledQuantity ?? 0)>0).map(line=><DetailRow key={line.ID} label={line.Name} value={String(line.Cancelled ?? line.CancelledQuantity)}/>)}
+                  <Copy>Check the remaining quantities before handover.</Copy>
+                </>:null}
+                {hold ? <Alert>Hold handover. A package cancellation is under review.</Alert> : null}
                 {order.Lines?.map((line) => (
-                  <DetailRow key={line.ID} label={line.Name} value={`Qty ${line.Quantity}`} />
+                  <DetailRow key={line.ID} label={line.Name} value={`Qty ${line.Quantity} · ${line.Cancelled ?? line.CancelledQuantity ?? 0} cancelled`} />
                 ))}
               </Card>
 
               <Card accent>
-                <Subheading>Guided fulfillment actions</Subheading>
+                <Subheading>{canPack?'Prepare items':canAccept?'Confirm order':'Order status'}</Subheading>
                 <View style={workspaceStyles.row}>
                   {canAccept ? (
                     <Action
@@ -447,7 +490,7 @@ function SellerOrderDetail({ number }: { number: string }) {
                         secondary
                         compact
                         disabled={busy}
-                        onPress={() => void runAction('quick_pack', { SellerID: sellerId, Revision: revision })}
+                        onPress={() => setPreparing(true)}
                       />
                       {reviewKey ? (
                         <Action
@@ -478,9 +521,11 @@ function SellerOrderDetail({ number }: { number: string }) {
                 ) : null}
               </Card>
 
+              <ConfirmActionModal visible={preparing && canPack} title="Prepare items" message="Check quantities and padding. Generate the package plan for this order?" confirmLabel="Quick pack" onCancel={()=>setPreparing(false)} busy={busy} onConfirm={()=>{setPreparing(false);void runAction('quick_pack',{SellerID:sellerId,Revision:revision});}}/>
               {order.Sellers?.flatMap((seller) =>
                 (seller.PackingPlan ?? []).map((parcel, index) => (
                   <Card key={seller.SellerID + '-' + index}>
+                    <Subheading>Carton plan</Subheading>
                     <BoxMeasurements plan={parcel.plan} />
                     {parcel.pickup_location ? <DetailRow label="Pickup" value={parcel.pickup_location} /> : null}
                     {Object.entries(parcel.plan.items ?? {}).map(([variant, quantity]) => (
@@ -503,11 +548,16 @@ function SellerOrderDetail({ number }: { number: string }) {
                         <Text style={workspaceStyles.emphasis}>Package #{pkg.ID}</Text>
                         <StatusBadge status={pkg.Status} />
                       </View>
+                      {!hold && ['pickup_scheduled','pickup_booked','pickup scheduled','pickup booked'].includes(pkg.Status.toLowerCase()) ?
+                        <StudioState icon="truck" title="Pickup booked" body="Keep the labelled parcel ready for collection."/> : null}
+                      {pkg.AWB || pkg.Scans?.length ? <LinkAction label="Shipment details" onPress={()=>setParcel({id:pkg.ID,kind:'tracking'})}/> : null}
+                      {pkg.LastScanLocation ? <DetailRow label="Last scan" value={pkg.LastScanLocation}/> : null}
+                      {pkg.EstimatedDeliveryAt ? <DetailRow label="Estimated delivery" value={pkg.EstimatedDeliveryAt.slice(0,10)}/> : null}
                       {pkg.AWB ? <DetailRow label="Carrier" value={`${pkg.Courier || 'Courier'} · ${pkg.AWB}`} /> : null}
                       <View style={workspaceStyles.row}>
-                        <Action label="Packing slip PDF" secondary compact disabled={busy} onPress={() => void downloadSlip(pkg.ID)} />
-                        <Action label="Packing video" secondary compact disabled={busy} onPress={() => void uploadVideo(pkg.ID)} />
-                        {pkg.DeliveryMethod === 'manual' && pkg.Status === 'created' && (stage === 'ready_to_ship' || stage === 'shipped') ? (
+                        <Action label="Packing slip PDF" secondary compact disabled={busy} onPress={() => setParcel({id:pkg.ID,kind:"slip"})} />
+                        <Action label="Packing video" secondary compact disabled={busy} onPress={() => void chooseVideo(pkg.ID)} />
+                        {!hold && pkg.DeliveryMethod === 'manual' && pkg.Status === 'created' && (stage === 'ready_to_ship' || stage === 'shipped') ? (
                           <Action
                             label="Manual dispatch"
                             compact
@@ -595,6 +645,7 @@ export function PackagingAssistant() {
   const { request } = useAccount();
   const [before, setBefore] = useState(0);
   const [search, setSearch] = useState('');
+  const [slot,setSlot]=useState<1|2|null>(null);
   const [first, setFirst] = useState<ProductOption>();
   const [second, setSecond] = useState<ProductOption>();
   const query = useWorkspaceQuery<PackagingSetup>('/seller/packaging' + (before > 0 ? '?before=' + before : ''));
@@ -612,8 +663,8 @@ export function PackagingAssistant() {
         Choose two products (or the same product twice) to check saved carton fit and pickup location compatibility.
       </Copy>
       <Card>
-        <DetailRow label="Item 1" value={first ? `${first.Product} · ${first.SKU}` : 'Tap below to choose'} />
-        <DetailRow label="Item 2" value={second ? `${second.Product} · ${second.SKU}` : 'Tap below to choose'} />
+        <StudioRow label="Item 1" icon="box" note={first ? first.Product+' · '+first.SKU:'Choose a variant'} onPress={()=>setSlot(1)}/>
+        <StudioRow label="Item 2" icon="box" note={second ? second.Product+' · '+second.SKU:'Choose a variant'} onPress={()=>setSlot(2)}/>
         <View style={workspaceStyles.row}>
           <Action
             label="Check box fit"
@@ -625,7 +676,7 @@ export function PackagingAssistant() {
           <Action
             label="Clear"
             secondary
-            disabled={!first || fit.isPending}
+            disabled={(!first && !second) || fit.isPending}
             onPress={() => {
               setFirst(undefined);
               setSecond(undefined);
@@ -636,6 +687,11 @@ export function PackagingAssistant() {
         <Alert>{fit.error?.message}</Alert>
         {fit.data ? <FitResult fit={fit.data} /> : null}
       </Card>
+      {query.data?.TotalVariants != null ? (
+        <PackingEditor setup={query.data} first={first} refresh={() => {fit.reset(); void query.refetch();}} />
+      ) : null}
+      <Subheading>Choose a variant</Subheading>
+      {slot ? <Copy>Choosing item {slot}</Copy> : null}
       <SearchField value={search} onChangeText={setSearch} placeholder="Filter variants by product or SKU" accessibilityLabel="Filter packaging options" />
       <ReadResult query={query}>
         {(data) => {
@@ -650,10 +706,11 @@ export function PackagingAssistant() {
                   key={option.ID}
                   label={`${option.Product} · ${option.SKU}`}
                   secondary
-                  disabled={!!second || fit.isPending}
+                  disabled={(!slot && !!second) || fit.isPending}
                   onPress={() => {
-                    if (first) setSecond(option);
+                    if(slot===2 || (!slot && first)) setSecond(option);
                     else setFirst(option);
+                    setSlot(null);setSearch('');fit.reset();
                   }}
                 />
               ))}
@@ -671,10 +728,11 @@ export function PackagingAssistant() {
 
 function FitResult({ fit }: { fit: FitResultData }) {
   if (fit.MissingWrap) return <Copy>Add wrapped item measurements before checking again.</Copy>;
-  if (fit.SeparateOrigins) return <Copy>These products need separate shipments because they have different pickup locations.</Copy>;
-  if (!fit.Box.carton_id) return <Copy>No saved carton at this pickup location fits both items.</Copy>;
+  if (fit.SeparateOrigins) return <StudioState icon="package" title="Separate boxes" body="These products need separate shipments because they have different pickup locations."/>;
+  if (!fit.Box?.carton_id) return <StudioState icon="package" title="Separate boxes" body="No saved carton at this pickup location fits both items."/>;
   return (
     <>
+      <Subheading>Box fit result</Subheading><StatusBadge status="Fits together" tone="forest"/>
       <BoxMeasurements plan={fit.Box} />
       {fit.Pickup ? <DetailRow label="Pickup" value={fit.Pickup} /> : null}
     </>
@@ -690,12 +748,12 @@ export function SellerCatalogScreen() {
   if (productId) return <SellerProductEditor productId={productId} />;
 
   const q = search.trim().toLowerCase();
-  const products = query.data ?? [];
+  const products = (query.data ?? []).map(p=>p.status==='approved'?{...p,status:'active'}:p);
 
   return (
     <>
       <SectionHeader
-        title="My listings"
+        title={statusFilter==='archived'?'Archived listings':'My listings'}
         right={
           <Action
             compact
@@ -714,10 +772,11 @@ export function SellerCatalogScreen() {
           { label: 'Active', value: 'active', count: products.filter((p) => p.status === 'active').length },
           { label: 'Pending', value: 'pending_review', count: products.filter((p) => p.status === 'pending_review').length },
           { label: 'Draft', value: 'draft', count: products.filter((p) => p.status === 'draft').length },
+          { label: 'Rejected', value:'rejected',count:products.filter(p=>p.status==='rejected').length },
           { label: 'Archived', value: 'archived', count: products.filter((p) => p.status === 'archived').length },
         ]}
       />
-      <SearchField value={search} onChangeText={setSearch} placeholder="Filter listings by title, SKU, or category" accessibilityLabel="Search seller listings" />
+      <SearchField value={search} onChangeText={setSearch} placeholder="Find a listing" accessibilityLabel="Search seller listings" />
       <ReadResult query={query} empty="No listings yet. Create your first product draft above.">
         {(items) => {
           const filtered = items.filter((p) => {
@@ -732,20 +791,22 @@ export function SellerCatalogScreen() {
           if (!filtered.length) {
             return (
               <Card>
-                <Copy>No listings match this filter.</Copy>
+                <Subheading>No matching items</Subheading><Copy>Check the spelling or clear the filters.</Copy>
+                <Action secondary label="Clear filters" onPress={()=>{setSearch('');setStatusFilter('all');}}/>
               </Card>
             );
           }
           return filtered.map((p) => (
             <Card key={p.id}>
               <View style={workspaceStyles.between}>
+                <ProductThumb path={p.image_url}/>
                 <Text style={[workspaceStyles.emphasis, { flex: 1 }]}>{p.name}</Text>
                 <StatusBadge status={p.status} />
               </View>
               <DetailRow label="Price" value={money(p.price_cents)} />
               <DetailRow label="Stock & category" value={`${p.stock} avail · ${p.category_name || p.category_slug}`} />
               <Action
-                label="Edit listing, variants & media"
+                label="Listing details"
                 secondary
                 compact
                 onPress={() =>
@@ -774,6 +835,10 @@ type SellerVariantRow = {
 
 function SellerProductEditor({ productId }: { productId: string }) {
   const { account, request } = useAccount();
+  const [page,setPage]=useState<'details'|'edit'|'variants'|'photos'|'submitted'>('details');
+  const [photo,setPhoto]=useState<ImagePicker.ImagePickerAsset|null>(null);
+  const [decision,setDecision] = useState<'archive'|'submit'|'restore'|null>(null);
+  const [story,setStoryStep] = useState(false);
   const isNew = productId === 'new';
   const detailQuery = useWorkspaceQuery<{
     product: SellerProductDraft & { preparation_days?: number };
@@ -816,12 +881,12 @@ function SellerProductEditor({ productId }: { productId: string }) {
   const existing = detailQuery.data?.product;
   const effName = name ?? existing?.name ?? '';
   const effCategory = categorySlug ?? existing?.category_slug ?? 'crafts';
-  const effPrice = priceRupees ?? (existing ? String(Math.round(existing.price_cents / 100)) : '');
-  const effCompare = compareRupees ?? (existing?.compare_at_cents ? String(Math.round(existing.compare_at_cents / 100)) : '');
+  const effPrice = priceRupees ?? (existing ? String(existing.price_cents / 100) : '');
+  const effCompare = compareRupees ?? (existing?.compare_at_cents ? String(existing.compare_at_cents / 100) : '');
   const effSku = sku ?? existing?.sku ?? '';
   const effPrepDays = prepDays ?? String(existing?.preparation_days ?? 2);
   const effDesc = description ?? existing?.description ?? '';
-  const effReturnable = returnable ?? existing?.returnable ?? true;
+  const effReturnable = returnable ?? existing?.returnable ?? isNew;
   const effReturnDays = returnDays ?? String(existing?.return_window_days ?? 7);
 
   const saveDraft = async (): Promise<number | null> => {
@@ -829,7 +894,12 @@ function SellerProductEditor({ productId }: { productId: string }) {
     setError('');
     setNotice('');
     try {
-      const priceCents = Math.max(100, Math.round((Number(effPrice || '0')) * 100));
+      if (!/^\d+(?:\.\d{1,2})?$/.test(effPrice.trim()) || Number(effPrice)<=0) throw new Error('Enter a positive price with up to two decimal places.');
+      if (effCompare.trim() && (!/^\d+(?:\.\d{1,2})?$/.test(effCompare.trim()) || Number(effCompare)<Number(effPrice))) throw new Error('MRP must be at least the selling price.');
+      if (!effDesc.trim()) throw new Error('Add a craft story or description.');
+      if(isNew && (!/^\d+$/.test(stock) || Number(stock)>100000))throw new Error('Enter stock from 0 to 100,000.');
+      if(!/^\d+$/.test(effPrepDays) || (effReturnable && !/^[1-9]\d*$/.test(effReturnDays)))throw new Error('Check dispatch and return days.');
+      const priceCents = Math.round(Number(effPrice) * 100);
       const compareCents = Number(effCompare) > 0 ? Math.round(Number(effCompare) * 100) : null;
       const body = {
         Name: effName.trim(),
@@ -840,10 +910,11 @@ function SellerProductEditor({ productId }: { productId: string }) {
         CompareAtCents: compareCents,
         SKU: effSku.trim(),
         InitialStock: Math.max(0, Number.parseInt(stock || '0', 10) || 0),
-        PreparationDays: Math.max(0, Number.parseInt(effPrepDays || '2', 10) || 0),
+        PreparationDays: isNew || prepDays!==null ? Number(effPrepDays) : undefined,
         Returnable: effReturnable,
         ReturnWindowDays: effReturnable ? Math.max(1, Number.parseInt(effReturnDays || '7', 10) || 7) : 0,
-        DeliveryLabel: 'Delivery to serviceable PIN codes in India',
+        DeliveryLabel: existing?.delivery_label || 'Delivery to serviceable PIN codes in India',
+        ProductType: existing?.product_type, CraftAttributes: existing?.craft_attributes, SearchTags: existing?.search_tags,
       };
       if (isNew) {
         const created = await request<SellerProductDraft>('/seller/products', { method: 'POST', body });
@@ -869,14 +940,18 @@ function SellerProductEditor({ productId }: { productId: string }) {
     }
   };
 
+  const choosePhoto=async()=>{
+    try {
+      const perm=await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if(!perm.granted){setError('Allow photo access to select a product image.');return;}
+      const picked=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.85});
+      if(!picked.canceled && picked.assets[0]){setError('');setPhoto(picked.assets[0]);}
+    } catch {setError('Cannot open the photo picker.');}
+  };
   const uploadMedia = async () => {
-    const id = isNew ? await saveDraft() : Number(productId);
-    if (!id || !account) return;
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return;
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
-    if (picked.canceled || !picked.assets[0]) return;
-    const asset = picked.assets[0];
+    const id=Number(productId);
+    if(!photo || !id || !account || busy)return;
+    const asset=photo;
     setBusy(true);
     setError('');
     try {
@@ -907,7 +982,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
         body: { media_id: mediaId },
       });
       hapticSuccess();
-      setNotice('Product photo uploaded.');
+      setPhoto(null);setNotice('Product photo uploaded.');
       await detailQuery.refetch();
     } catch (e) {
       hapticError();
@@ -947,6 +1022,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
         body: { reason: `Seller ${action} via mobile studio` },
       });
       hapticSuccess();
+      setPage(action==='submit'?'submitted':'details');
       setNotice(`Listing ${action} succeeded.`);
       await detailQuery.refetch();
     } catch (e) {
@@ -959,7 +1035,8 @@ function SellerProductEditor({ productId }: { productId: string }) {
   const saveVariant = async () => {
     if (!variantModal) return;
     const cents = Math.round((Number(vPrice) || 0) * 100);
-    if (!vName.trim() || !vSku.trim() || cents <= 0) {
+    if (variantModal.mode==='create' && (!/^\d+$/.test(vStock) || Number(vStock)>100000)){setError('Stock must be a whole number between 0 and 100,000.');return;}
+    if (!vName.trim() || !vSku.trim() || !Number.isSafeInteger(cents) || cents <= 0) {
       setError('Variant name, SKU, and positive price are required.');
       return;
     }
@@ -1005,19 +1082,30 @@ function SellerProductEditor({ productId }: { productId: string }) {
     }
   };
 
-  return (
-    <>
+  if(!isNew && !existing) return <ReadResult query={detailQuery}>{()=> <Copy>Listing unavailable.</Copy>}</ReadResult>;
+  return (<>
       <Alert>{error}</Alert>
       <Alert tone="success">{notice}</Alert>
-      {existing ? (
-        <View style={workspaceStyles.between}>
-          <StatusBadge status={existing.status} />
-          <Text style={workspaceStyles.muted}>SKU {existing.sku}</Text>
-        </View>
-      ) : null}
-
+      {existing && page==='submitted' ? <StudioState icon="check-circle" title="Listing submitted" body="We’ll review the saved listing before publishing it." action="Listing details" onPress={()=>setPage('details')}/>:null}
+      {existing && page!=='submitted' ? <>
+        <Subheading>{page==='details'?'Listing details':existing.name}</Subheading>
+        <ChipBar value={page} onChange={setPage} options={[
+          {value:'details',label:'Details'},{value:'edit',label:'Edit listing'},{value:'variants',label:'Variants'},{value:'photos',label:'Photos'}
+        ]}/>
+        {page==='details'?<Card>
+          {detailQuery.data?.media?.[0]?.url || existing.image_url ? <ProductMedia path={detailQuery.data?.media?.[0]?.url || existing.image_url || ''}/> : null}
+          <View style={workspaceStyles.between}><Subheading>{existing.name}</Subheading><StatusBadge status={existing.status}/></View>
+          <DetailRow label="Category" value={existing.category_name || existing.category_slug}/>
+          <DetailRow label="SKU" value={existing.sku}/>
+          <DetailRow label="Price" value={money(existing.price_cents)}/>
+          <DetailRow label="Available" value={String(existing.stock)}/>
+          <Action label="Edit listing" onPress={()=>setPage('edit')}/>
+        </Card>:null}
+      </>:null}
+      {isNew || page==='edit' ?
       <Card>
-        <Subheading>{isNew ? 'Create listing' : 'Edit listing'}</Subheading>
+        {isNew ? <StepHeader step={story?2:1} total={2} title={story?'Craft story':'New listing'}/> : <Subheading>Edit listing</Subheading>}
+        {!story ? <>
         <Field label="Product title" value={effName} onChangeText={setName} />
         {categories.length > 0 ? (
           <ChipBar
@@ -1033,7 +1121,11 @@ function SellerProductEditor({ productId }: { productId: string }) {
         <Field label="SKU (optional)" value={effSku} onChangeText={setSku} autoCapitalize="characters" />
         {isNew ? <Field label="Initial stock" value={stock} onChangeText={setStock} keyboardType="number-pad" /> : null}
         <Field label="Dispatch prep days" value={effPrepDays} onChangeText={setPrepDays} keyboardType="number-pad" />
-        <Field label="Craft story & description" value={effDesc} onChangeText={setDescription} multiline />
+        {isNew ? <Action label="Continue" disabled={!effName.trim() || !(Number(effPrice)>0)} onPress={()=>setStoryStep(true)}/> : null}
+        </> : null}
+        {!isNew || story ? <>
+        {isNew ? <Action compact secondary label="Edit listing details" onPress={()=>setStoryStep(false)}/> : null}
+        <Field label="Craft story & description"  value={effDesc} onChangeText={setDescription} multiline />
         <View style={workspaceStyles.between}>
           <Text style={workspaceStyles.emphasis}>Returnable craft item</Text>
           <Switch value={effReturnable} onValueChange={setReturnable} trackColor={{ true: colors.forest }} />
@@ -1042,11 +1134,12 @@ function SellerProductEditor({ productId }: { productId: string }) {
           <Field label="Return window (days)" value={effReturnDays} onChangeText={setReturnDays} keyboardType="number-pad" />
         ) : null}
         <Action label={busy ? 'Saving…' : 'Save draft'} disabled={busy || !effName.trim()} onPress={() => void saveDraft()} />
-      </Card>
+        </> : null}
+      </Card>:null}
 
       {!isNew ? (
         <>
-          <Card>
+          {page==='variants'?<Card>
             <SectionHeader
               title={`Variants (${detailQuery.data?.variants?.length ?? 0})`}
               right={
@@ -1076,7 +1169,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
                       onPress={() => {
                         setVName(v.Name);
                         setVSku(v.SKU);
-                        setVPrice(String(Math.round(v.PriceCents / 100)));
+                        setVPrice(String(v.PriceCents / 100));
                         setVStock(String(v.Available ?? 0));
                         setVariantModal({ mode: 'edit', v });
                       }}
@@ -1088,10 +1181,10 @@ function SellerProductEditor({ productId }: { productId: string }) {
             ) : (
               <Copy>Single default SKU active.</Copy>
             )}
-          </Card>
+          </Card>:null}
 
-          <Card>
-            <Subheading>Product photos & publishing</Subheading>
+          {page==='photos'?<Card>
+            <Subheading>Product photos</Subheading>
             {detailQuery.data?.media?.map((m, idx) => (
               <View key={m.id} style={{ gap: 6 }}>
                 {productImageURL(m.url) ? <ProductMedia path={m.url} /> : null}
@@ -1111,7 +1204,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
                             basePath: '/api/v1',
                             method: 'POST',
                             body: { product_id: Number(productId), media_id: m.id },
-                          }).then(() => detailQuery.refetch());
+                          }).then(() => detailQuery.refetch()).catch((e:Error)=>setError(e.message));
                         }}
                       />
                     ) : null}
@@ -1119,21 +1212,38 @@ function SellerProductEditor({ productId }: { productId: string }) {
                 </View>
               </View>
             ))}
+            <Action label="Upload photo" secondary disabled={busy} onPress={() => void choosePhoto()} />
+          </Card>:null}
+          {page==='details' || page==='photos'?<Card>
             <View style={workspaceStyles.row}>
-              <Action label="Upload photo" secondary disabled={busy} onPress={() => void uploadMedia()} />
-              {existing?.status !== 'pending_review' && existing?.status !== 'archived' ? (
-                <Action label="Submit for review" disabled={busy} onPress={() => void runLifecycle('submit')} />
+              {existing?.status !== 'approved' && existing?.status !== 'pending_review' && existing?.status !== 'archived' ? (
+                <Action label="Submit for review" disabled={busy} onPress={() => setDecision('submit')} />
               ) : null}
               {existing?.status !== 'archived' ? (
-                <Action label="Archive" danger compact disabled={busy} onPress={() => void runLifecycle('archive')} />
+                <Action label="Archive" danger compact disabled={busy} onPress={() => setDecision('archive')} />
               ) : (
-                <Action label="Restore" compact disabled={busy} onPress={() => void runLifecycle('restore')} />
+                <Action label="Restore" compact disabled={busy} onPress={() => setDecision('restore')} />
               )}
             </View>
-          </Card>
+          </Card>:null}
         </>
       ) : null}
 
+      <SheetModal title={error?'Upload interrupted':'Upload photo'} visible={!!photo} onClose={()=>{if(!busy)setPhoto(null);}}>
+        {photo ? <UploadReview asset={photo} failed={!!error} busy={busy} choose={()=>void choosePhoto()} confirm={()=>void uploadMedia()}><Alert>{error}</Alert></UploadReview>:null}
+      </SheetModal>
+      <ConfirmActionModal visible={decision!==null}
+        title={decision==='archive'?'Archive listing?':decision==='submit'?'Review listing':'Restore listing?'}
+        message={decision==='submit' ? 'Submit the saved listing for review? Unsaved edits will be excluded.' : decision==='archive' ? 'This listing will leave your active catalog.' : 'Return this listing to your catalog?'}
+        extraContent={existing ? <Card><Subheading>{existing.name}</Subheading>
+          <DetailRow label="Saved price" value={money(existing.price_cents)}/>
+          <DetailRow label="Available stock" value={String(existing.stock)}/>
+          <DetailRow label="Variants" value={detailQuery.data?.variants?.length ?? 0}/>
+          <DetailRow label="Photos" value={detailQuery.data?.media?.length ?? 0}/>
+          <DetailRow label="Returns" value={existing.returnable ? (existing.return_window_days ?? 7)+' days':'Non-returnable'}/></Card>:null}
+        confirmLabel={decision==='submit'?'Submit for review':decision==='archive'?'Archive':'Restore'}
+        danger={decision==='archive'} busy={busy} onCancel={()=>setDecision(null)}
+        onConfirm={()=>{if(decision) void runLifecycle(decision);setDecision(null);}}/>
       <SheetModal
         visible={variantModal !== null}
         title={variantModal?.mode === 'create' ? 'Add product variant' : 'Edit variant'}
@@ -1142,7 +1252,8 @@ function SellerProductEditor({ productId }: { productId: string }) {
         <Field label="Variant name" value={vName} onChangeText={setVName} placeholder="e.g. Natural Indigo 2m" />
         <Field label="SKU" value={vSku} onChangeText={setVSku} autoCapitalize="characters" />
         <Field label="Price (₹)" value={vPrice} onChangeText={setVPrice} keyboardType="numeric" />
-        <Field label="Stock" value={vStock} onChangeText={setVStock} keyboardType="number-pad" />
+        {variantModal?.mode==='create' ? <Field label="Stock" value={vStock} onChangeText={setVStock} keyboardType="number-pad" /> : <Copy>Adjust stock in Inventory to record the reason.</Copy>}
+        <Alert>{error}</Alert>
         <Action label={busy ? 'Saving…' : 'Save variant'} disabled={busy} onPress={() => void saveVariant()} />
       </SheetModal>
     </>
@@ -1153,7 +1264,9 @@ export function SellerInventoryScreen() {
   const { request } = useAccount();
   const query = useWorkspaceQuery<SellerInventoryRow[]>('/seller/inventory');
   const [filter, setFilter] = useState<'all' | 'low' | 'out'>('all');
-  const [search, setSearch] = useState('');
+  const {sku} = useLocalSearchParams<{sku?:string}>();
+  const [search,setSearch] = useState(typeof sku==='string'?sku:'');
+  const [receipt,setReceipt]=useState<{name:string;before:number;after:number;reason:string}|null>(null);
   const [adjustItem, setAdjustItem] = useState<SellerInventoryRow | null>(null);
   const [delta, setDelta] = useState('1');
   const [reason, setReason] = useState('');
@@ -1161,21 +1274,24 @@ export function SellerInventoryScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const preview = adjustItem ? inventoryPreview(adjustItem.AvailableQuantity, delta) : null;
   const applyAdjust = async () => {
-    if (!adjustItem) return;
-    const num = Number.parseInt(delta, 10);
-    if (!Number.isInteger(num) || num === 0 || reason.trim().length < 3) {
-      setError('Enter a non-zero integer quantity delta and a brief reason.');
+    if (!adjustItem || busy) return;
+    if (!preview || reason.trim().length < 3 || reason.trim().length > 500) {
+      setError('Enter a valid adjustment and a reason of 3 to 500 characters.');
       return;
     }
+    const num = preview.delta;
     setBusy(true);
     setError('');
     try {
       await request('/seller/inventory/adjust', {
+        headers: { 'X-Expected-Stock': String(adjustItem.AvailableQuantity) },
         method: 'POST',
         body: { VariantID: adjustItem.VariantID, Delta: num, Reason: reason.trim() },
       });
       hapticSuccess();
+      setReceipt({name:adjustItem.ProductName,before:adjustItem.AvailableQuantity,after:preview.after,reason:reason.trim()});
       setNotice(`Adjusted ${adjustItem.SKU} by ${num > 0 ? `+${num}` : num}.`);
       setAdjustItem(null);
       setDelta('1');
@@ -1221,16 +1337,17 @@ export function SellerInventoryScreen() {
           if (!filtered.length) {
             return (
               <Card>
-                <Copy>No inventory SKUs match this filter.</Copy>
+                <Subheading>No matching items</Subheading><Action label="Clear filters" onPress={()=>{setSearch('');setFilter('all');}}/>
               </Card>
             );
           }
           return filtered.map((item) => (
             <Card key={item.VariantID}>
               <View style={workspaceStyles.between}>
+                <ProductThumb path={item.image_url}/>
                 <Text style={[workspaceStyles.emphasis, { flex: 1 }]}>{item.ProductName}</Text>
                 <StatusBadge
-                  status={item.AvailableQuantity <= 0 ? 'out_of_stock' : item.Status}
+                  status={item.AvailableQuantity <= 0 ? 'out_of_stock' : item.AvailableQuantity <= 5 ? 'low_stock' : item.Status}
                   tone={item.AvailableQuantity <= 5 ? 'clay' : undefined}
                 />
               </View>
@@ -1252,6 +1369,9 @@ export function SellerInventoryScreen() {
         }}
       </ReadResult>
 
+      <SheetModal visible={!!receipt} title="Stock updated" onClose={()=>setReceipt(null)}>
+        {receipt ? <><Subheading>{receipt.name}</Subheading><DetailRow label="Previous stock" value={receipt.before}/><DetailRow label="Adjustment" value={receipt.after-receipt.before}/><DetailRow label="Available now" value={receipt.after}/><DetailRow label="Reason" value={receipt.reason}/><Action label="Back to inventory" onPress={()=>setReceipt(null)}/></>:null}
+      </SheetModal>
       <SheetModal
         visible={adjustItem !== null}
         title={`Adjust stock · ${adjustItem?.SKU ?? ''}`}
@@ -1263,9 +1383,12 @@ export function SellerInventoryScreen() {
             <Action key={p} compact secondary label={p} onPress={() => setDelta(p)} />
           ))}
         </View>
+        <Alert>{error}</Alert>
+        {!preview && adjustItem ? <Alert>{'Check quantity. Available now: '+adjustItem.AvailableQuantity}</Alert>:null}
         <Field label="Quantity delta (+ or -)" value={delta} onChangeText={setDelta} keyboardType="numbers-and-punctuation" />
+        <Copy>{preview ? `Expected available stock: ${preview.after}` : 'Enter a non-zero whole number within ±100,000. Available stock cannot go below zero.'}</Copy>
         <Field label="Audit reason" value={reason} onChangeText={setReason} placeholder="e.g. Fresh studio batch" />
-        <Action label={busy ? 'Saving…' : 'Apply adjustment'} disabled={busy} onPress={() => void applyAdjust()} />
+        <Action label={busy ? 'Saving…' : 'Apply adjustment'} disabled={busy || !preview} onPress={() => void applyAdjust()} />
       </SheetModal>
     </>
   );
@@ -1274,7 +1397,7 @@ export function SellerInventoryScreen() {
 export function SellerConfirmationsScreen() {
   const { request } = useAccount();
   const [filter, setFilter] = useState<'all' | 'open' | 'answered' | 'closed'>('all');
-  const query = useWorkspaceQuery<{ ID: number; CaseNumber: string; Question: string; Answer?: string; Status: string }[]>(
+  const query = useWorkspaceQuery<{ ID: number; CaseNumber: string; Question: string; Messages?:{Author:string; Body:string}[]; Answer?: string; Status: string }[]>(
     '/seller/confirmations',
   );
   const [replyId, setReplyId] = useState<number | null>(null);
@@ -1311,6 +1434,7 @@ export function SellerConfirmationsScreen() {
                 <StatusBadge status={r.Status} />
               </View>
               <Copy>{r.Question}</Copy>
+              {r.Messages?.map((m,i)=><DetailRow key={i} label={m.Author} value={m.Body}/>)}
               {r.Answer ? <DetailRow label="Your reply" value={r.Answer} /> : null}
               {r.Status === 'open' ? <Action label="Reply" compact onPress={() => setReplyId(r.ID)} /> : null}
             </Card>
@@ -1401,6 +1525,8 @@ export function SellerSupportScreen() {
     }
   };
 
+  const [attachment,setAttachment] = useState<{uri:string;name:string}|null>(null);
+  const [files,setFiles]=useState(false);
   const openAttachment = async (att: SupportAttachment) => {
     const id = att.id ?? att.ID;
     const filename = att.file_name ?? att.FileName ?? 'attachment';
@@ -1415,7 +1541,7 @@ export function SellerSupportScreen() {
         headers,
         idempotent: true,
       });
-      await Sharing.shareAsync(target.uri);
+      setAttachment({uri:target.uri,name:filename});
     } catch (e) {
       setError((e as Error).message);
     }
@@ -1437,6 +1563,15 @@ export function SellerSupportScreen() {
                 </View>
                 {ticket.order_number ? <DetailRow label="Order" value={ticket.order_number} /> : null}
               </Card>
+              <Action label={'Attachments ('+(attachments?.length ?? 0)+')'} secondary onPress={()=>setFiles(!files)}/>
+              <SheetModal visible={!!attachment} title="File preview" onClose={()=>setAttachment(null)}>
+                {attachment ? <>
+                  {/\.(png|jpg|jpeg|webp)$/i.test(attachment.name)?<Image resizeMode="contain" style={{width:'100%',height:260}} source={{uri:attachment.uri}}/>:null}
+                  <Copy>{attachment.name}</Copy>
+                  <Action label="Open file" onPress={()=>void Sharing.shareAsync(attachment.uri).catch(()=>setError('Cannot open file.'))}/>
+                </>:null}
+              </SheetModal>
+              {files ? <>
               <Card>
                 <View style={workspaceStyles.between}>
                   <Subheading>Attachments ({attachments?.length ?? 0})</Subheading>
@@ -1458,7 +1593,8 @@ export function SellerSupportScreen() {
                   );
                 })}
               </Card>
-              {messages.map((m) => (
+              </>:null}
+              {(messages ?? []).map((m) => (
                 <Card key={m.id}>
                   <View style={workspaceStyles.between}>
                     <Text style={workspaceStyles.emphasis}>{m.author}</Text>
@@ -1516,7 +1652,7 @@ export function SellerSupportScreen() {
         }
       </ReadResult>
 
-      <SheetModal visible={creating} title="Open seller support case" onClose={() => setCreating(false)}>
+      <SheetModal visible={creating} title="New case" onClose={() => setCreating(false)}>
         <Field label="Related order number (optional)" value={orderNumber} onChangeText={setOrderNumber} autoCapitalize="characters" />
         <Field label="Subject" value={subject} onChangeText={setSubject} />
         <Field label="Message (min 10 chars)" value={message} onChangeText={setMessage} multiline />
@@ -1561,6 +1697,7 @@ type SellerClaimRow = {
 };
 
 export function SellerReturnsScreen() {
+  const [returnId,setReturnId] = useState<number|null>(null);
   const [tab, setTab] = useState<'returns' | 'claims'>('returns');
   const query = useWorkspaceQuery<{
     returns: { ID: number; OrderNumber?: string; Status: string; Reason: string; Carrier?: string; Tracking?: string }[];
@@ -1608,8 +1745,12 @@ export function SellerReturnsScreen() {
                   <Text style={workspaceStyles.emphasis}>{r.OrderNumber || `Return #${r.ID}`}</Text>
                   <StatusBadge status={r.Status} />
                 </View>
+                <Action label="Return details" secondary compact onPress={()=>setReturnId(r.ID)}/>
+                <SheetModal visible={returnId===r.ID} title={'Return #'+r.ID} onClose={()=>setReturnId(null)}>
+                <DetailRow label="Status" value={statusLabel(r.Status)}/>
                 {r.Tracking ? <DetailRow label="Tracking" value={`${r.Carrier || 'Courier'} · ${r.Tracking}`} /> : null}
                 <Copy>{r.Reason}</Copy>
+                </SheetModal>
               </Card>
             ))
           ) : (
@@ -1624,6 +1765,7 @@ export function SellerReturnsScreen() {
 }
 
 export function SellerEarningsScreen() {
+  const [batch,setBatch] = useState<number|null>(null);
   const query = useWorkspaceQuery<{
     summary: SellerReportSummary;
     open_net_cents: number;
@@ -1642,16 +1784,17 @@ export function SellerEarningsScreen() {
     <ReadResult query={query}>
       {({ summary, open_net_cents, settlements }) => (
         <>
+          <Amount label="Open payable" value={money(open_net_cents)} note="Pending settlement"/>
           <StatGrid
             items={[
               { label: 'Gross sales', value: money(summary.GrossSalesCents) },
-              { label: 'Open payable', value: money(open_net_cents) },
               { label: 'Delivered orders', value: summary.DeliveredOrders },
               { label: 'Units sold', value: summary.UnitsSold },
             ]}
           />
-          <Subheading>Settlement payouts ({settlements.length})</Subheading>
-          {settlements.length === 0 ? (
+          <StudioRow icon="bar-chart-2" label="Store analytics" note="Sales and top products" onPress={()=>openStudio('sellerAnalytics')}/>
+          <Subheading>Settlement payouts ({settlements?.length ?? 0})</Subheading>
+          {!settlements?.length ? (
             <Card>
               <Copy>No settlement batches created yet.</Copy>
             </Card>
@@ -1664,9 +1807,15 @@ export function SellerEarningsScreen() {
                   </Text>
                   <StatusBadge status={s.status} />
                 </View>
-                <DetailRow label="Gross / Commission" value={`${money(s.gross_cents)} / ${money(s.commission_cents)}`} />
+                <Action secondary compact label="Settlement details" onPress={()=>setBatch(s.id)}/>
+                <SheetModal visible={batch===s.id} title={'Settlement #'+s.id} onClose={()=>setBatch(null)}>
+                <Amount label={'Batch #'+s.id+' · '+statusLabel(s.status)} value={money(s.net_cents)} note={s.created_at?.slice(0,10) || 'Net payout'}/>
+                <DetailRow label="Gross" value={money(s.gross_cents)}/>
+                <DetailRow label="Commission" value={money(s.commission_cents)}/>
+                <DetailRow label="Net payout" value={money(s.net_cents)}/>
                 {s.bank_reference ? <DetailRow label="Bank ref" value={s.bank_reference} /> : null}
                 {s.created_at ? <DetailRow label="Created" value={s.created_at.slice(0, 10)} /> : null}
+                </SheetModal>
               </Card>
             ))
           )}
@@ -1677,6 +1826,7 @@ export function SellerEarningsScreen() {
 }
 
 export function SellerSetupScreen() {
+  const [editing,setEditing] = useState(false);
   const { request } = useAccount();
   const query = useWorkspaceQuery<{
     id: number;
@@ -1710,6 +1860,12 @@ export function SellerSetupScreen() {
               <Subheading>{p.display_name}</Subheading>
               <StatusBadge status={p.status} />
             </View>
+            {!editing ? <>
+              <DetailRow label="Location" value={p.public_location || 'Add location'}/>
+              <DetailRow label="Technique" value={p.public_technique || 'Add technique'}/>
+              <Copy>{p.public_story || 'Share the story behind your craft.'}</Copy>
+              <Action label="Edit studio profile" onPress={()=>setEditing(true)}/>
+            </> : <>
             <Field label="Studio display name" value={effName} onChangeText={setName} />
             <Field label="Craft region / town" value={effLoc} onChangeText={setLocation} placeholder="e.g. Bhuj, Gujarat" />
             <Field label="Traditional technique" value={effTech} onChangeText={setTechnique} placeholder="e.g. Extra-weft Kala cotton weaving" />
@@ -1732,12 +1888,14 @@ export function SellerSetupScreen() {
                   .then(() => {
                     hapticSuccess();
                     setNotice('Studio profile updated.');
+                    setEditing(false);
                     setReason('');
                     return query.refetch();
                   })
                   .catch((e: Error) => setError(e.message));
               }}
             />
+            </>}
           </Card>
         )}
       </ReadResult>

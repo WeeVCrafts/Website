@@ -19,6 +19,10 @@
         "projectId": "8c4b22e7-29e3-4b89-af9c-102b15c7eab9"
       }
     },
+    "android": {
+      "package": "com.weevcrafts.mobile",
+      "googleServicesFile": "./google-services.json"
+    },
     "ios": {
       "bundleIdentifier": "com.weevcrafts.mobile",
       "buildNumber": "4",
@@ -75,6 +79,7 @@
       }
     },
     "plugins": [
+      "./withNotificationColor.js",
       [
         "expo-router",
         {
@@ -90,6 +95,7 @@
       [
         "expo-build-properties",
         {
+          "android": { "kotlinVersion": "2.3.20" },
           "ios": {
             "useFrameworks": "dynamic"
           }

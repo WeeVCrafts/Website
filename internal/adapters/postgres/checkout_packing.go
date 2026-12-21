@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ type ratedParcel struct {
 }
 
 type sellerPackingOptions struct {
+	scores   map[string]int
 	base     deliveryDecision
 	snapshot bool
 	plans    [][]ratedParcel
@@ -102,8 +104,8 @@ func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine
 	}
 	var all []sellerPackingOptions
 	for _, key := range origins {
-		if groupCounts[key.seller] > 1 && sellerUnits[key.seller] > 32 {
-			return nil, nil, ports.ErrShippingParcelMissing
+		if sellerUnits[key.seller] > 32 && (groupCounts[key.seller] > 1 || slices.ContainsFunc(groups[key], func(l deliveryLine) bool { return l.wrapped != "" })) {
+			return nil, nil, ports.ErrPackingLimit
 		}
 		group := groups[key]
 		profile := profiles[key.seller]
@@ -126,6 +128,10 @@ func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine
 	if err := d.ratePackingOptions(ctx, all, pin); err != nil {
 		return nil, nil, err
 	}
+	scores := d.performance.snapshot(ctx)
+	for i := range all {
+		all[i].scores = scores
+	}
 	if requested != "" {
 		return chooseDeliveryBy(all, deadline)
 	}
@@ -143,18 +149,48 @@ func (d *checkoutDelivery) pricedPlans(ctx context.Context, lines []deliveryLine
 		fastestDays = max(fastestDays, fastest)
 		known = known && best.days > 0 && fastest > 0
 	}
+	standard = mergeSellerPacking(standard)
+	// A faster service for one maker can still help when another maker
+	// determines the final arrival date of the entire order.
+	if len(standard) > 1 {
+		for i := range standard {
+			var parts []deliveryDecision
+			for _, group := range all {
+				if group.base.seller != standard[i].seller {
+					continue
+				}
+				fastest := group.fastest()
+				if fastest == 0 {
+					parts = nil
+					break
+				}
+				part, ok := group.choose(fastest)
+				if !ok {
+					parts = nil
+					break
+				}
+				parts = append(parts, part)
+			}
+			if len(parts) > 0 {
+				upgrade := mergeSellerPacking(parts)[0]
+				if upgrade.days > 0 && upgrade.days < standard[i].days {
+					standard[i].alternative = &upgrade
+				}
+			}
+		}
+	}
 	if !known || fastestDays >= standardDays {
-		return mergeSellerPacking(standard), nil, nil
+		return standard, nil, nil
 	}
 	var faster []deliveryDecision
 	for _, group := range all {
 		best, ok := group.choose(fastestDays)
 		if !ok {
-			return mergeSellerPacking(standard), nil, nil
+			return standard, nil, nil
 		}
 		faster = append(faster, best)
 	}
-	return mergeSellerPacking(standard), mergeSellerPacking(faster), nil
+	return standard, mergeSellerPacking(faster), nil
 }
 
 func estimatedDispatchDate(today time.Time, lines []deliveryLine) time.Time {
@@ -185,6 +221,11 @@ func chooseDeliveryBy(groups []sellerPackingOptions, deadline time.Time) ([]deli
 		if !ok {
 			return nil, nil, ports.ErrDeliveryDateUnavailable
 		}
+		base, ok := group.choose(0)
+		if !ok {
+			return nil, nil, ports.ErrDeliveryDateUnavailable
+		}
+		decision.standardFreight = base.rate.RateCents
 		decision.requestedDate = deadline.Format(time.DateOnly)
 		decision.arrival = group.readyAt.AddDate(0, 0, decision.days).Format(time.DateOnly)
 		decision.packBy = group.readyAt.Format(time.DateOnly)
@@ -207,6 +248,7 @@ func mergeSellerPacking(groups []deliveryDecision) []deliveryDecision {
 		current.packages = append(current.packages, group.packages...)
 		current.estimate, current.rate.ID = ports.Parcel{}, 0
 		current.rate.RateCents += group.rate.RateCents
+		current.standardFreight += group.standardFreight
 		current.arrival = max(current.arrival, group.arrival)
 		current.packBy = min(current.packBy, group.packBy)
 		if current.days == 0 || group.days == 0 {
@@ -307,6 +349,7 @@ func (d *checkoutDelivery) singleItemRate(ctx context.Context, line deliveryLine
 }
 
 func buildPackingOptions(lines []deliveryLine, profile DeliveryProfile, requireSnapshot bool) ([][]ratedParcel, bool, error) {
+	var missing, measured []deliveryLine
 	var items []packaging.Item
 	var cartons []packaging.Carton
 	configured := false
@@ -324,6 +367,11 @@ func buildPackingOptions(lines []deliveryLine, profile DeliveryProfile, requireS
 			}
 		}
 		item.Variant, item.Quantity = line.variant, line.quantity
+		if line.wrapped == "" {
+			missing = append(missing, line)
+		} else {
+			measured = append(measured, line)
+		}
 		items = append(items, item)
 	}
 	if !configured && !requireSnapshot {
@@ -332,6 +380,29 @@ func buildPackingOptions(lines []deliveryLine, profile DeliveryProfile, requireS
 			return nil, false, err
 		}
 		return [][]ratedParcel{{{dimensions: old[0].estimate}}}, false, nil
+	}
+	// Preserve the safe multi-item plans for fully measured items. Unmeasured
+	// variants can only travel in their own measured standalone parcels.
+	if configured && len(missing) > 0 {
+		plans, _, err := buildPackingOptions(measured, profile, true)
+		if err != nil {
+			return nil, false, err
+		}
+		separate, _, err := buildPackingOptions(missing, profile, true)
+		if err != nil {
+			return nil, false, err
+		}
+		units := 0
+		for _, line := range lines {
+			units += line.quantity
+		}
+		if units > 32 {
+			return nil, false, ports.ErrShippingParcelMissing
+		}
+		for i := range plans {
+			plans[i] = append(plans[i], separate[0]...)
+		}
+		return plans, true, nil
 	}
 	var options [][]ratedParcel
 	for _, plan := range packaging.Plans(items, cartons) {
@@ -476,7 +547,7 @@ func (group sellerPackingOptions) choose(maxDays int) (deliveryDecision, bool) {
 				if option.ID <= 0 || option.RateCents <= 0 || (maxDays > 0 && (days == 0 || days > maxDays)) {
 					continue
 				}
-				if chosen.ID == 0 || checkoutCourierLess(option, chosen) {
+				if chosen.ID == 0 || preferCourier(option, chosen, group.scores) {
 					chosen = option
 				}
 			}
@@ -540,6 +611,11 @@ func reserveCheckoutCartons(ctx context.Context, tx pgx.Tx, order int64, d deliv
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(counts)) {
+		// Lock first. A SELECT started before a competing reservation commits
+		// otherwise counts reservations using the old statement snapshot.
+		if _, err := tx.Exec(ctx, `SELECT id FROM seller_packaging_cartons WHERE id=$1 FOR UPDATE`, id); err != nil {
+			return err
+		}
 		var available *int
 		err := tx.QueryRow(ctx, `SELECT CASE WHEN c.stock IS NOT NULL THEN `+cartonAvailable+` END
 			FROM seller_packaging_cartons c WHERE c.id=$1 AND c.seller_id=$2 AND c.pickup_location=$3 AND c.active FOR UPDATE OF c`, id, d.seller, pickups[id]).Scan(&available)
@@ -563,11 +639,85 @@ func reserveCheckoutCartons(ctx context.Context, tx pgx.Tx, order int64, d deliv
 }
 
 func selectDeliverySpeed(ctx context.Context, standard, faster []deliveryDecision) ([]deliveryDecision, error) {
+	if raw := domain.ExpeditedMakers(ctx); raw != "" {
+		if len(raw) > 504 || domain.DeliverySpeed(ctx) == "faster" || domain.DeliveryBy(ctx) != "" {
+			return nil, ports.ErrQuoteChanged
+		}
+		result := slices.Clone(standard)
+		for _, id := range strings.Split(raw, ",") {
+			i := slices.IndexFunc(standard, func(d deliveryDecision) bool { return strconv.FormatInt(d.variant, 10) == id })
+			if i < 0 || standard[i].alternative == nil || result[i].expedited {
+				return nil, ports.ErrQuoteChanged
+			}
+			previous := standard[i]
+			previous.alternative = nil
+			result[i] = *standard[i].alternative
+			result[i].alternative = &previous
+			result[i].expedited = true
+			result[i].standardFreight = previous.rate.RateCents
+		}
+		return result, nil
+	}
 	if domain.DeliverySpeed(ctx) != "faster" {
 		return standard, nil
 	}
 	if len(faster) == 0 {
 		return nil, ports.ErrQuoteChanged
 	}
+	for i := range faster {
+		for _, s := range standard {
+			if faster[i].seller == s.seller {
+				faster[i].standardFreight = s.rate.RateCents
+				break
+			}
+		}
+	}
 	return faster, nil
+}
+
+// Expose only customer-facing fields. Keep pickup addresses and carton costs private.
+func addParcelDetails(delivery *domain.CheckoutDelivery, lines []deliveryLine, decisions []deliveryDecision) {
+	for i := range delivery.Shipments {
+		summary := &delivery.Shipments[i]
+		for _, d := range decisions {
+			if d.variant != summary.VariantID {
+				continue
+			}
+			if alt := d.alternative; alt != nil {
+				speed := "faster"
+				if d.expedited {
+					speed = "standard"
+				}
+				summary.Expedited = d.expedited
+				summary.Upgrade = &domain.CheckoutDeliveryOption{Speed: speed, ShippingCents: alt.rate.RateCents, TransitDays: alt.days}
+			}
+			add := func(items map[int64]int, amount int64, days int) {
+				p := domain.ShipmentParcel{ShippingCents: amount, TransitDays: days}
+				if ready, err := time.Parse(time.DateOnly, d.readyToShipBy); err == nil && days > 0 {
+					p.Arrival = ready.AddDate(0, 0, days).Format(time.DateOnly)
+				}
+				for _, l := range lines {
+					if l.seller != d.seller {
+						continue
+					}
+					n := l.quantity
+					if items != nil {
+						n = items[l.variant]
+					}
+					if n > 0 {
+						summary.Maker = l.maker
+						p.Contents = append(p.Contents, fmt.Sprintf("%s × %d", l.productName, n))
+					}
+				}
+				summary.Details = append(summary.Details, p)
+			}
+			if len(d.packages) == 0 {
+				add(nil, d.rate.RateCents, d.days)
+			}
+			for _, p := range d.packages {
+				add(p.Plan.Items, p.RateCents, p.Days)
+			}
+			break
+		}
+	}
 }

@@ -125,7 +125,7 @@ func (h *LivePortalHandler) exportSellerEarningsCSV(w http.ResponseWriter, r *ht
 	w.Header().Set("Content-Disposition", `attachment; filename="weevcrafts-seller-earnings.csv"`)
 	w.Header().Set("Cache-Control", "no-store")
 	writer := csv.NewWriter(w)
-	_ = writer.Write([]string{"Order", "Date (IST)", "Product / Entry", "Gross (INR)", "Platform Fee 9% (INR)", "Other Deductions (INR)", "Net Earnings (INR)", "Status", "Payout Reference"})
+	_ = writer.Write([]string{"Order", "Date (IST)", "Product / Entry", "Gross (INR)", "Platform Fee (INR)", "Other Deductions (INR)", "Net Earnings (INR)", "Status", "Payout Reference"})
 	for rows.Next() {
 		var orderNo, dateStr, productTitle, statusLabel, payoutRef string
 		var gross, fee, other, net int64
@@ -542,7 +542,7 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 	if h.pool == nil {
 		return
 	}
-	page.CommissionRateLabel = "9%"
+	page.CommissionRateLabel = "15%"
 	page.ViewMode = "list"
 	if r.URL.Query().Get("view") == "grid" {
 		page.ViewMode = "grid"
@@ -588,7 +588,7 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 		h.loadSellerAddresses(r, page, studio, sellerID)
 	case "earnings":
 		page.Title = "Earnings & Payouts"
-		page.Subtitle = "Track sales, transparent 9% marketplace fees, and payout settlements."
+		page.Subtitle = "Track sales, transparent 15% marketplace fees, and payout settlements."
 		h.loadSellerBankAccount(r, page, studio, sellerID)
 		h.loadSellerControlMetrics(r, page, studio, sellerID)
 		h.enrichEarningsPage(r, page, sellerID)
@@ -730,7 +730,7 @@ func toSalesPoints(buckets []domaincommerce.SellerSalesBucket) []viewmodels.Sell
 			Label:         b.Label,
 			DateISO:       b.DateISO,
 			GrossRupees:   formatIndianRupees(b.RevenueCents),
-			NetRupees:     formatIndianRupees((b.RevenueCents * 91) / 100),
+			NetRupees:     formatIndianRupees((b.RevenueCents * 85) / 100),
 			RevenueCents:  b.RevenueCents,
 			OrderCount:    b.OrderCount,
 			HeightPercent: pct,

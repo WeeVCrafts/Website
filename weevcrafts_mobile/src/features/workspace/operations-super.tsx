@@ -53,7 +53,7 @@ export function InsightsScreen() {
       />
       <ReadResult query={query}>
         {(d) => {
-          const maxTrend = Math.max(1, ...d.revenue_trend.map((p) => p.value));
+          const maxTrend = Math.max(1, ...(d.revenue_trend ?? []).map((p) => p.value));
           return (
             <>
               <StatGrid
@@ -69,7 +69,7 @@ export function InsightsScreen() {
 
               <Card>
                 <Subheading>Revenue trend (last {d.days} days)</Subheading>
-                {d.revenue_trend.slice(-10).map((pt) => (
+                {(d.revenue_trend ?? []).slice(-10).map((pt) => (
                   <View key={pt.label} style={superStyles.barRow}>
                     <Text style={superStyles.barLabel}>{pt.label}</Text>
                     <View style={superStyles.barTrack}>
@@ -87,7 +87,7 @@ export function InsightsScreen() {
 
               <Card>
                 <Subheading>Accounts by role</Subheading>
-                {d.role_distribution.map((slice) => (
+                {(d.role_distribution ?? []).map((slice) => (
                   <DetailRow key={slice.label} label={statusLabel(slice.label)} value={slice.value} />
                 ))}
                 <DetailRow label="Suspended accounts" value={d.suspended_users} />
@@ -645,7 +645,7 @@ export function CategoriesScreen() {
 
       <ReadResult query={query}>
         {(data) => {
-          const list = data.categories.filter(
+          const list = (data.categories ?? []).filter(
             (c) => !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q),
           );
           if (!list.length) return <Card><Copy>No categories match.</Copy></Card>;
@@ -705,7 +705,7 @@ export function CategoriesScreen() {
         <SearchField value={catProdSearch} onChangeText={setCatProdSearch} placeholder="Search catalog products…" />
         <ReadResult query={catProdsQuery} empty="No products found.">
           {({ products }) =>
-            products.slice(0, 30).map((p) => {
+            (products ?? []).slice(0, 30).map((p) => {
               const inCat = p.category_slug === assignCat?.slug || p.assigned;
               return (
                 <View key={p.id} style={superStyles.listRow}>
@@ -742,7 +742,7 @@ export function CommissionsScreen() {
   const [editId, setEditId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [categorySlug, setCategorySlug] = useState('');
-  const [basisPoints, setBasisPoints] = useState('900');
+  const [basisPoints, setBasisPoints] = useState('1500');
   const [active, setActive] = useState(true);
   const [reason, setReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -756,7 +756,7 @@ export function CommissionsScreen() {
     setEditId(null);
     setName('');
     setCategorySlug('');
-    setBasisPoints('900');
+    setBasisPoints('1500');
     setActive(true);
     setReason('');
     setModalOpen(true);
@@ -780,7 +780,7 @@ export function CommissionsScreen() {
       const payload = {
         name: name.trim(),
         category_slug: categorySlug.trim().toLowerCase(),
-        basis_points: Number(basisPoints || '900'),
+        basis_points: Number(basisPoints || '1500'),
         active,
         reason: reason.trim() || 'Updated marketplace commission schedule',
       };
@@ -866,9 +866,9 @@ export function CommissionsScreen() {
         title={editId ? 'Edit commission rule' : 'New commission rule'}
         onClose={() => setModalOpen(false)}
       >
-        <Field label="Rule name" value={name} onChangeText={setName} placeholder="Standard Textiles 9%" />
+        <Field label="Rule name" value={name} onChangeText={setName} placeholder="Standard Textiles 15%" />
         <Field label="Category slug (blank for default)" value={categorySlug} onChangeText={setCategorySlug} autoCapitalize="none" />
-        <Field label="Basis points (900 = 9%, 1200 = 12%)" value={basisPoints} onChangeText={setBasisPoints} keyboardType="number-pad" />
+        <Field label="Basis points (1500 = 15%)" value={basisPoints} onChangeText={setBasisPoints} keyboardType="number-pad" />
         <View style={workspaceStyles.between}>
           <Text style={workspaceStyles.emphasis}>Active</Text>
           <Switch value={active} onValueChange={setActive} trackColor={{ false: colors.border, true: colors.forest }} />
@@ -962,7 +962,7 @@ export function FulfillmentSetupScreen() {
   };
 
   const batchApproveTax = async (note: string) => {
-    const items = (query.data?.items ?? []).filter((s) => s.Kind.toLowerCase().includes('tax'));
+    const items = (query.data?.items ?? []).filter((s) => (s.Kind ?? '').toLowerCase().includes('tax'));
     if (!items.length) return;
     setBusy(true);
     setErr('');
@@ -1031,7 +1031,7 @@ export function FulfillmentSetupScreen() {
     }
   };
 
-  const pendingTaxCount = (query.data?.items ?? []).filter((s) => s.Kind.toLowerCase().includes('tax')).length;
+  const pendingTaxCount = (query.data?.items ?? []).filter((s) => (s.Kind ?? '').toLowerCase().includes('tax')).length;
 
   return (
     <>
@@ -1093,7 +1093,7 @@ export function FulfillmentSetupScreen() {
               {d.submission.Payload ? (
                 <Card accent>
                   <Subheading>Submitted data</Subheading>
-                  {Object.entries(d.submission.Payload).map(([k, v]) => (
+                  {Object.entries(d.submission.Payload ?? {}).map(([k, v]) => (
                     <DetailRow key={k} label={statusLabel(k)} value={typeof v === 'object' ? JSON.stringify(v) : String(v)} />
                   ))}
                 </Card>
@@ -1180,10 +1180,79 @@ export function FulfillmentSetupScreen() {
   );
 }
 
+type FreightOverview = {
+  MatchedSellerOrders: number; CustomerShipping: number; CarrierCost: number; ShippingDiscount: number;
+  Variants: number; Wrapped: number; Missing: number; Cartons: number;
+  PendingInvoices: number; Discrepancies: number; MissingCosts: number;
+  Booked: number; Material: number; Billed: number; WeightCharges: number;
+  MatchedBill: number; MatchedBooking: number;
+  Review?: { AWB: string; Courier: string; Booked: number; Billed: number; Invoiced: boolean }[] | null;
+};
+
+function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () => void }) {
+  const { request } = useAccount();
+  const [awb, setAwb] = useState('');
+  const [reference, setReference] = useState('');
+  const [kind, setKind] = useState('invoice');
+  const [amount, setAmount] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const [whole, fraction = ''] = amount.split('.');
+      await request('/ops/shipping-readiness', { method: 'POST', body: {
+        Tracking: awb.trim(), Key: reference.trim(), Kind: kind,
+        FreightCents: Number(whole) * 100 + Number(fraction.padEnd(2, '0')),
+      } });
+      setReference('');
+      setAmount('');
+      setAwb('');
+      setMessage('Statement entry saved.');
+      refresh();
+    } catch {
+      setMessage('Entry unconfirmed. Check the AWB and invoice line before retrying with the same reference.');
+    } finally {
+      setConfirm(false);
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <Subheading>Shipping costs and packing</Subheading>
+      <Copy>{data.Wrapped} of {data.Variants} wrapped · {data.Missing} missing measurements · {data.Cartons} boxes</Copy>
+      <Copy>{data.PendingInvoices} awaiting invoices · {data.Discrepancies} flagged · {data.MissingCosts} incomplete costs</Copy>
+      <DetailRow label="Recorded bookings" value={money(data.Booked)} />
+      <DetailRow label="Net statements" value={money(data.Billed)} />
+      <DetailRow label="Weight charges" value={money(data.WeightCharges)} />
+      <DetailRow label="Known materials" value={money(data.Material)} />
+      <DetailRow label="Matched bills vs bookings" value={`${money(data.MatchedBill)} vs ${money(data.MatchedBooking)}`} />
+      {data.MatchedSellerOrders > 0 ? <Copy>For {data.MatchedSellerOrders} fully invoiced seller orders · Customer shipping after refunds {money(data.CustomerShipping)} · Carrier {money(data.CarrierCost)} · Discounts {money(data.ShippingDiscount)}</Copy> : null}
+      {data.Review?.map(row => (
+        <Action key={row.AWB} secondary label={`${row.Courier} · ${row.AWB} · ${row.Invoiced ? money(row.Billed) : 'Awaiting invoice'}`} onPress={() => setAwb(row.AWB)} />
+      ))}
+      <Field label="AWB" value={awb} onChangeText={setAwb} />
+      <Field label="Invoice and line reference" value={reference} onChangeText={setReference} />
+      <ChipBar value={kind} onChange={setKind} options={[
+        {label:'Base freight', value:'invoice'}, {label:'Weight', value:'weight'},
+        {label:'Return to origin', value:'rto'}, {label:'Credit', value:'credit'},
+      ]} />
+      <Field label="Amount (₹)" keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+      {message ? <Copy>{message}</Copy> : null}
+      <Action label="Record statement line" disabled={busy || !awb.trim() || !reference.trim() || !/^\d{1,7}(\.\d{1,2})?$/.test(amount) || Number(amount)<=0 || Number(amount)>1000000} onPress={() => setConfirm(true)} />
+      <ConfirmActionModal visible={confirm} title="Confirm statement entry" busy={busy} confirmLabel="Record"
+        message={`Verify ${reference} for AWB ${awb} · ${kind} ₹${amount}. Credits reduce costs. No money moves.`}
+        onCancel={() => setConfirm(false)} onConfirm={() => void save()} />
+    </Card>
+  );
+}
+
 export function ShippingReadinessMatrixScreen() {
   const [search, setSearch] = useState('');
   const [before, setBefore] = useState<number>(0);
-  const query = useWorkspaceQuery<{ items: OpsShippingReadinessItem[] | null; next_before?: number }>(
+  const query = useWorkspaceQuery<{ items: OpsShippingReadinessItem[] | null; next_before?: number; freight?: FreightOverview }>(
     `/ops/shipping-readiness?q=${encodeURIComponent(search.trim())}${before ? `&before=${before}` : ''}`,
   );
 
@@ -1197,6 +1266,7 @@ export function ShippingReadinessMatrixScreen() {
         }}
         placeholder="Search product or SKU…"
       />
+      {query.data?.freight ? <FreightReview data={query.data.freight} refresh={() => void query.refetch()} /> : null}
       <ReadResult query={query}>
         {({ items, next_before }) => {
           const list = items ?? [];
@@ -1238,7 +1308,7 @@ type ReadinessPayload = {
   checked_at: string;
   summary: string;
   checks?: { label: string; status: string; detail: string }[];
-  issues: { id: number; seller_id: number; code: string; detail: string; opened_at: string }[];
+  issues: { id: number; seller_id?: number; code: string; detail: string; opened_at?: string }[];
 };
 
 export function ReadinessScreen() {
@@ -1346,11 +1416,11 @@ export function ReadinessScreen() {
               </Card>
             ) : null}
 
-            {r.issues.map((issue) => (
+            {(r.issues ?? []).map((issue) => (
               <Card key={issue.id}>
                 <View style={workspaceStyles.between}>
                   <Subheading>{statusLabel(issue.code)}</Subheading>
-                  <Copy>Seller #{issue.seller_id}</Copy>
+                  {issue.seller_id ? <Copy>Seller #{issue.seller_id}</Copy> : null}
                 </View>
                 <Copy>{issue.detail}</Copy>
               </Card>
@@ -1624,9 +1694,9 @@ export function SystemHealthScreen() {
               <DetailRow label="Idle" value={h.db_pool.idle_conns} />
             </Card>
           ) : null}
-          <SectionHeader title="Background job queue" subtitle={`${h.jobs.length} recent job(s)`} />
-          {h.jobs.length ? (
-            h.jobs.map((j) => (
+          <SectionHeader title="Background job queue" subtitle={`${(h.jobs ?? []).length} recent job(s)`} />
+          {(h.jobs ?? []).length ? (
+            (h.jobs ?? []).map((j) => (
               <Card key={j.id}>
                 <View style={workspaceStyles.between}>
                   <Subheading>{j.kind}</Subheading>

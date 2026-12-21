@@ -255,7 +255,7 @@ templ PortalInventory(p viewmodels.AdminPage) {
 					<tr><th scope="row" class="record-title"><span class="person-cell"><img width="80" height="80" src={ item.Image } alt=""/>{ item.Name }</span></th><td data-label="SKU">{ item.SKU }</td><td data-label="On hand" class="numeric">{ item.Stock }</td><td data-label="Reserved" class="numeric">{ item.Reserved }</td><td data-label="Available" class="numeric">{ item.Available }
  if p.PortalRoot=="/super-admin" {
  <details><summary>Adjust stock</summary><form method="post" action="/super-admin/inventory/adjust" data-stock-adjustment data-available={ item.Available }>
- <input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="variant_id" value={ item.VariantID }/>
+ <input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="variant_id" value={ item.VariantID }/><input type="hidden" name="expected_stock" value={ item.Available }/>
  <label>Adjustment<select name="adjustment_type"><option value="add">Add stock</option><option value="remove">Remove stock</option></select></label>
  <label>Units<input name="quantity" type="number" min="1" max="100000" required/></label><label>Reason<input name="reason" minlength="3" maxlength="500" required/></label>
  <p role="status" data-stock-preview>Reserved units are unchanged.</p><button class="admin-button primary" type="submit">Save stock change</button></form></details>

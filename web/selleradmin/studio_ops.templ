@@ -236,7 +236,7 @@ templ StudioInventoryContent(p viewmodels.SellerAdminPage) {
 											if p.CanInventoryWrite {
 												<form class="sr-inline-adjust" method="post" action="/seller-admin/inventory/adjust" data-stock-adjustment data-available={ item.Available } data-reserved={ item.Reserved } novalidate>
 													<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-													<input type="hidden" name="variant_id" value={ item.VariantID }/>
+													<input type="hidden" name="variant_id" value={ item.VariantID }/><input type="hidden" name="expected_stock" value={ item.Available }/>
 													@InventoryReturnFilters(p)
 													<select name="adjustment_type" aria-label="Adjustment mode">
 														<option value="add">Add units</option>
@@ -307,7 +307,7 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 					<div>
 						<strong>{ p.TotalSalesRupees }</strong>
 						<span>Total Sales ({ p.PlatformFeeRupees } fee)</span>
-						<small>Period gross sales · 9% transparent fee</small>
+						<small>Period gross sales · 15% standard fee</small>
 					</div>
 				</div>
 				<div class="sr-kpi-card">
@@ -370,12 +370,12 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 				} else if p.EarningsTab == "invoices" {
 					<div class="sr-info-box">
 						<h3>Commission Invoices &amp; Tax Statements</h3>
-						<p>Each order settled on WeevCrafts carries a 9% marketplace commission breakdown. Download the full ledger CSV statement for accounting &amp; GST filings.</p>
+						<p>Each order settled on WeevCrafts carries a 15% standard marketplace commission breakdown. Download the full ledger CSV statement for accounting &amp; GST filings.</p>
 						<a class="seller-button primary" href="/seller-admin/earnings/export.csv?period=all" style="margin-top:.75rem;">Download All-Time Earnings CSV</a>
 					</div>
 				} else {
 					if len(p.Ledger) == 0 {
-						@SellerTableEmpty("No order ledger entries in this period.", "Paid orders record gross sales, 9% fee, and net earnings here immediately.")
+						@SellerTableEmpty("No order ledger entries in this period.", "Paid orders record gross sales, fees, and net earnings here immediately.")
 					} else {
 						<div class="seller-table-scroll">
 							<table class="ui-table ui-table--records">
@@ -384,7 +384,7 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 										<th scope="col">Date</th>
 										<th scope="col">Order &amp; Product</th>
 										<th scope="col">Gross Amount</th>
-										<th scope="col">Fee (9%)</th>
+										<th scope="col">Fee</th>
 										<th scope="col">Deductions</th>
 										<th scope="col">Net Earnings</th>
 										<th scope="col">Status</th>
@@ -399,7 +399,7 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 												<small class="sr-sub-cell">{ entry.ProductTitle }</small>
 											</td>
 											<td data-label="Gross">{ entry.Sale }</td>
-											<td data-label="Fee (9%)">{ entry.CommissionRupees }</td>
+											<td data-label="Fee">{ entry.CommissionRupees }</td>
 											<td data-label="Deductions">{ entry.OtherDeductionsRupees }</td>
 											<td data-label="Net"><strong>{ entry.Net }</strong></td>
 											<td data-label="Status">

@@ -332,10 +332,18 @@ func mapServiceError(w http.ResponseWriter, err error, fallbackMessage string) {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Requested record could not be found.")
 	case errors.Is(err, ports.ErrFulfillmentConflict), errors.Is(err, ports.ErrQuoteChanged), errors.Is(err, ports.ErrIdempotencyConflict), errors.Is(err, ports.ErrCatalogConflict), errors.Is(err, ports.ErrManagementConflict), errors.Is(err, ports.ErrFinalActiveVariant), errors.Is(err, ports.ErrVariantReservedStock), errors.Is(err, ports.ErrSellerPendingWork):
 		writeError(w, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, ports.ErrDraftStockConflict):
+		writeError(w, http.StatusConflict, "STOCK_CHANGED", "Available stock changed. Refresh inventory before saving.")
 	case errors.Is(err, ports.ErrInsufficientStock):
 		writeError(w, http.StatusConflict, "OUT_OF_STOCK", "Available stock is insufficient for this request.")
 	case errors.Is(err, ports.ErrCheckoutEligibility):
 		writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Review the unavailable items in your cart.")
+	case errors.Is(err, ports.ErrPackingLimit):
+		writeError(w, http.StatusUnprocessableEntity, "PACKING_LIMIT", "Split this purchase into orders of up to 32 units per maker for automatic packing. Your cart is saved.")
+	case errors.Is(err, ports.ErrShippingParcelMissing):
+		writeError(w, 422, "PARCEL_UNAVAILABLE", "Parcel measurements are unavailable. Your cart is saved.")
+	case errors.Is(err, ports.ErrShippingUnavailable), errors.Is(err, ports.ErrShippingPending):
+		writeError(w, 503, "SHIPPING_QUOTE_UNAVAILABLE", "Delivery prices are unavailable. Your cart is saved. Please retry.")
 	case errors.Is(err, ports.ErrDeliveryUnavailable):
 		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_UNAVAILABLE", "Delivery is unavailable for the selected PIN code.")
 	case errors.Is(err, ports.ErrDeliveryDateUnavailable):

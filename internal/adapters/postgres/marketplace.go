@@ -428,6 +428,12 @@ func (r *MarketplaceRepository) Act(ctx context.Context, actor int64, c ports.Ma
 		if err != nil {
 			return err
 		}
+		if c.Action == "record_freight" {
+			if a.role != "super_admin" {
+				return ports.ErrForbidden
+			}
+			return recordFreight(ctx, tx, actor, c)
+		}
 		if c.Action == "retry_job" {
 			if !a.company() || len(strings.TrimSpace(c.Reason)) < 4 || len(c.Reason) > 1000 {
 				return ports.ErrForbidden

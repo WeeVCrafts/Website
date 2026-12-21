@@ -7,6 +7,7 @@ import { colors, fonts } from '@/ui/theme';
 
 export default function ShopLayout() {
   const { account, guestRequest } = useAccount();
+  const studio = account?.role === 'seller' ? { headerShown:false, tabBarStyle:{ display:'none' as const } } : {};
   const isStaff = Boolean(account && account.role !== 'customer');
 
   const bagQuery = useQuery({
@@ -69,6 +70,7 @@ export default function ShopLayout() {
       <Tabs.Screen
         name="workspace-home"
         options={{
+          ...studio,
           title: account?.role === 'seller' ? 'Studio' : 'Operations',
           headerTitle: account?.role === 'seller' ? 'Seller Studio' : 'Operations',
           tabBarAccessibilityLabel: account?.role === 'seller' ? 'Seller studio' : 'Operations workspace',
@@ -85,6 +87,7 @@ export default function ShopLayout() {
       <Tabs.Screen
         name="account"
         options={{
+          ...studio,
           title: 'Account',
           tabBarAccessibilityLabel: 'Account and workspace',
           tabBarBadge: account?.unreadCount && account.unreadCount > 0 ? account.unreadCount : undefined,

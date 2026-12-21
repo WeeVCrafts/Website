@@ -18,6 +18,9 @@ templ SupportDocument(p viewmodels.SupportPortalPage) {
       <link rel="stylesheet" href={ assets.URL("css/fonts.min.css") }/>
       <link rel="stylesheet" href={ assets.URL("css/support-portal.min.css") }/>
       <link rel="stylesheet" href={ assets.URL("css/ui-standards.min.css") }/>
+      if assets.BrowserDSN() != "" {
+        <script defer src={ assets.URL("js/browser-errors.min.js") } data-dsn={ assets.BrowserDSN() } data-environment={ assets.BrowserEnvironment() } data-release={ assets.BrowserRelease() }></script>
+      }
       <script defer src={ assets.URL("js/ui-standards.min.js") }></script>
       <style>[x-cloak]{display:none!important}</style>
       <script defer src={ assets.URL("js/alpine.min.js") }></script>

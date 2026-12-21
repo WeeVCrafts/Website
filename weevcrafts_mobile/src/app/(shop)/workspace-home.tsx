@@ -1,3 +1,4 @@
+import { StudioPage } from '@/features/workspace/studio';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -38,9 +39,15 @@ export default function StaffWorkspaceHomeTab() {
     );
   }
 
+  if (account.role === 'seller') return (
+    <StudioPage section="sellerOverview" onRefresh={onRefresh} refreshing={refreshing}>
+      <SellerOverviewScreen />
+    </StudioPage>
+  );
+
   return (
     <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
-      {account.role === 'seller' ? <SellerOverviewScreen /> : <OperationsOverview />}
+      <OperationsOverview />
     </WorkspacePage>
   );
 }

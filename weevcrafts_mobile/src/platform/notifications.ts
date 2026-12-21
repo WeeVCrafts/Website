@@ -3,6 +3,7 @@ import {
   getMessaging,
   getToken,
   onNotificationOpenedApp,
+  onTokenRefresh,
   registerDeviceForRemoteMessages,
 } from '@react-native-firebase/messaging';
 import * as Device from 'expo-device';
@@ -33,11 +34,11 @@ export async function registerNativePushToken(): Promise<PushPermissionResult> {
     finalStatus = requested.status;
   }
   if (finalStatus !== 'granted') {
-    return { ok: false, reason: 'Enable notification permissions in iOS Settings to receive alerts.' };
+    return { ok: false, reason: 'Enable notifications in your device settings to receive alerts.' };
   }
   if (!Device.isDevice) {
     // Simulator cannot receive real APNs/FCM device tokens; return a clear non-fatal notice.
-    return { ok: false, reason: 'Push notifications require a physical iPhone (Simulator detected).' };
+    return { ok: false, reason: 'Push notifications require a physical phone.' };
   }
   try {
     const messaging = getMessaging();
@@ -47,7 +48,10 @@ export async function registerNativePushToken(): Promise<PushPermissionResult> {
       return { ok: true, token: fcmToken, platform: Platform.OS === 'ios' ? 'ios' : 'android' };
     }
   } catch {
-    // Fall back to raw native device push token if Firebase Messaging is unavailable at runtime.
+    // Android native tokens also use FCM. Never send a raw APNs token to FCM.
+  }
+  if (Platform.OS === 'ios') {
+    return { ok: false, reason: 'Firebase registration is unavailable. Try again later.' };
   }
   try {
     const nativeToken = await Notifications.getDevicePushTokenAsync();
@@ -55,7 +59,7 @@ export async function registerNativePushToken(): Promise<PushPermissionResult> {
     if (raw.length < 20) {
       return { ok: false, reason: 'Could not obtain a valid push token.' };
     }
-    return { ok: true, token: raw, platform: Platform.OS === 'ios' ? 'ios' : 'android' };
+    return { ok: true, token: raw, platform: 'android' };
   } catch {
     return { ok: false, reason: 'Push token registration requires APNs and Firebase Messaging entitlements.' };
   }
@@ -96,4 +100,16 @@ export function subscribeNotificationTaps(onRoute: (linkUrl: string) => void) {
     expoSub.remove();
     fcmUnsub();
   };
+}
+
+
+export function subscribeTokenRefresh(onRefresh: (token: string, platform: string) => void) {
+  if (!Device.isDevice || Platform.OS === 'web') return () => {};
+  try {
+    return onTokenRefresh(getMessaging(), (token) => {
+      if (token.length >= 20) onRefresh(token, Platform.OS);
+    });
+  } catch {
+    return () => {};
+  }
 }

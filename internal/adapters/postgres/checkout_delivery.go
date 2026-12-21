@@ -23,6 +23,7 @@ type DeliveryProfile struct {
 }
 
 type checkoutDelivery struct {
+	performance courierHistory
 	checker     ports.CheckoutDeliveryChecker
 	environment string
 	profiles    map[int64]DeliveryProfile
@@ -53,6 +54,7 @@ type cachedDeliveryPayload struct {
 }
 
 type deliveryLine struct {
+	productName, maker             string
 	variant, seller                int64
 	price                          int64
 	quantity                       int
@@ -63,6 +65,9 @@ type deliveryLine struct {
 	preparationDays                sql.NullInt64
 }
 type deliveryDecision struct {
+	standardFreight                  int64
+	alternative                      *deliveryDecision
+	expedited                        bool
 	seller, variant                  int64
 	method                           string
 	days                             int
@@ -81,7 +86,7 @@ func (r *CommerceRepository) ConfigureCheckoutDelivery(checker ports.CheckoutDel
 	if r.delivery != nil {
 		shared = r.delivery.sharedCache
 	}
-	r.delivery = &checkoutDelivery{checker: checker, environment: environment, profiles: maps.Clone(profiles), sharedCache: shared, cache: make(map[deliveryRoute]deliveryCacheEntry)}
+	r.delivery = &checkoutDelivery{performance: courierHistory{pool: r.pool}, checker: checker, environment: environment, profiles: maps.Clone(profiles), sharedCache: shared, cache: make(map[deliveryRoute]deliveryCacheEntry)}
 }
 
 // WithDeliveryCache attaches a shared cache (e.g. Redis) for checkout delivery
@@ -137,7 +142,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 			return nil, err
 		}
 	}
-	query := `SELECT v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,p.preparation_days,` + cartPackingFields + `
+	query := `SELECT p.name,COALESCE((SELECT display_name FROM sellers WHERE id=p.seller_id),''),v.id,COALESCE(p.seller_id,0),v.price_cents,ci.quantity,parcel.shipping_weight_g,parcel.shipping_length_cm,parcel.shipping_width_cm,parcel.shipping_height_cm,p.preparation_days,` + cartPackingFields + `
 	FROM carts c JOIN cart_items ci ON ci.cart_id=c.id JOIN product_variants v ON v.id=ci.variant_id JOIN products p ON p.id=v.product_id
 	JOIN marketplace_variant_parcels parcel ON parcel.variant_id=v.id` + cartPackingJoins + `
 	WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND c.expires_at>now() ORDER BY v.id`
@@ -149,7 +154,7 @@ func checkoutDeliveryLines(ctx context.Context, q deliveryQuery, user, cart int6
 	var lines []deliveryLine
 	for rows.Next() {
 		var l deliveryLine
-		if err := rows.Scan(&l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.preparationDays, &l.verifiedPickup, &l.pickupLocation, &l.wrapped, &l.cartons, &l.explicitPickup); err != nil {
+		if err := rows.Scan(&l.productName, &l.maker, &l.variant, &l.seller, &l.price, &l.quantity, &l.parcel.WeightGrams, &l.parcel.LengthCM, &l.parcel.WidthCM, &l.parcel.HeightCM, &l.preparationDays, &l.verifiedPickup, &l.pickupLocation, &l.wrapped, &l.cartons, &l.explicitPickup); err != nil {
 			return nil, err
 		}
 		lines = append(lines, l)
@@ -305,7 +310,13 @@ func (d *checkoutDelivery) checkOptions(ctx context.Context, lines []deliveryLin
 	if err != nil {
 		return nil, nil, err
 	}
-	applyCheckoutPreparation(lines, time.Now(), standard, faster)
+	now := time.Now()
+	applyCheckoutPreparation(lines, now, standard, faster)
+	for i := range standard {
+		if alt := standard[i].alternative; alt != nil {
+			alt.readyToShipBy = standard[i].readyToShipBy
+		}
+	}
 	return standard, faster, nil
 }
 

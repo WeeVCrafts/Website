@@ -22,6 +22,8 @@ export default function SearchScreen() {
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortOption>('relevance');
+  const [price, setPrice] = useState('');
+  const [stocked, setStocked] = useState(false);
   const [category, setCategory] = useState<string>('');
 
   const categoriesQuery = useQuery({
@@ -35,7 +37,7 @@ export default function SearchScreen() {
     return () => clearTimeout(timer);
   }, [draft]);
 
-  const result = useCatalog(query, sort === 'relevance' ? undefined : sort, category || undefined);
+  const result = useCatalog(query, sort === 'relevance' ? undefined : sort, category || undefined, price || undefined, stocked);
   const categories = categoriesQuery.data ?? [];
 
   return (
@@ -61,7 +63,7 @@ export default function SearchScreen() {
                 setDraft('');
                 setQuery('');
               }}
-              hitSlop={8}
+              hitSlop={14}
             >
               <Feather name="x-circle" size={17} color={colors.muted} />
             </Pressable>
@@ -86,6 +88,19 @@ export default function SearchScreen() {
               </Pressable>
             );
           })}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: stocked }}
+            onPress={() => setStocked(!stocked)} style={[styles.chip, stocked && styles.selected]}>
+            <Text style={[styles.chipLabel, stocked && styles.selectedLabel]}>In stock</Text>
+          </Pressable>
+          {[
+            ['under-1000', 'Under ₹1,000'], ['under-1500', 'Under ₹1,500'],
+            ['1000-2500', '₹1,000 – ₹2,500'], ['2500-5000', '₹2,500 – ₹5,000'], ['over-5000', '₹5,000+'],
+          ].map(([id, label]) => (
+            <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: price === id }}
+              onPress={() => setPrice(price === id ? '' : id)} style={[styles.chip, price === id && styles.selected]}>
+              <Text style={[styles.chipLabel, price === id && styles.selectedLabel]}>{label}</Text>
+            </Pressable>
+          ))}
           {categories.map((c) => {
             const active = category === c.slug;
             return (
@@ -108,8 +123,9 @@ export default function SearchScreen() {
 
       <CatalogGrid
         result={result}
+        onClearFilters={query || category || price || stocked ? () => { setDraft(''); setQuery(''); setCategory(''); setPrice(''); setStocked(false); } : undefined}
         emptyMessage={
-          query || category
+          query || category || price || stocked
             ? 'No crafts matched. Try a different search or clear filters.'
             : 'Type a craft, material, region, or maker studio.'
         }
@@ -133,7 +149,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    height: 44,
+    minHeight: 44,
     borderRadius: 12,
     paddingHorizontal: 13,
     backgroundColor: colors.paper,
@@ -149,6 +165,8 @@ const styles = StyleSheet.create({
   },
   chips: { gap: 8, paddingVertical: 2 },
   chip: {
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: 999,
     paddingHorizontal: 13,
     paddingVertical: 7,

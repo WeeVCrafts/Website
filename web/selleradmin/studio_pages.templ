@@ -100,7 +100,7 @@ templ StudioDashboard(p viewmodels.SellerAdminPage) {
 					<div>
 						<strong>{ p.TotalSalesRupees }</strong>
 						<span>Sales (This Week)</span>
-						<small>9% marketplace commission</small>
+						<small>15% standard marketplace commission</small>
 					</div>
 				</a>
 				<a class="sr-kpi-card" href="/seller-admin/earnings">
@@ -633,7 +633,7 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 							<h3>Estimated Earnings Breakdown</h3>
 							<div class="sr-margin-grid">
 								<div><small>Customer Price</small><strong data-calc-gross>₹0</strong></div>
-								<div><small>WeevCrafts Fee (9%)</small><strong data-calc-fee>₹0</strong></div>
+								<div><small>WeevCrafts Fee (15%)</small><strong data-calc-fee>₹0</strong></div>
 								<div><small>Your Net Payout</small><strong data-calc-net class="sr-text-forest">₹0</strong></div>
 								<div><small>Estimated Profit Margin</small><strong data-calc-margin>—</strong></div>
 							</div>
@@ -746,7 +746,7 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 				if form.ID != "" && form.Status != "draft" && form.Status != "rejected" && form.InitialStockVariant != "" {
 					<form id="basic-stock-adjust" method="post" action="/seller-admin/inventory/adjust" novalidate hidden>
 						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-						<input type="hidden" name="variant_id" value={ form.InitialStockVariant }/>
+						<input type="hidden" name="variant_id" value={ form.InitialStockVariant }/><input type="hidden" name="expected_stock" value={ form.InitialStock }/>
 						<input type="hidden" name="return_to" value={ "/seller-admin/products/" + form.ID + "/edit?step=1" }/>
 					</form>
 				}

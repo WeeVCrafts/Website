@@ -1,3 +1,7 @@
+import { StudioPage } from '@/features/workspace/studio';
+import { reportScreenError } from '@/platform/monitoring';
+import type { ErrorBoundaryProps } from 'expo-router';
+import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { type ComponentType, useState } from 'react';
@@ -121,6 +125,18 @@ const screens: Record<Section, ComponentType> = {
   systemHealth: SystemHealthScreen,
 };
 
+export function ErrorBoundary({error,retry}: ErrorBoundaryProps) {
+  useEffect(() => reportScreenError(error), [error]);
+  return <WorkspacePage>
+    <Card>
+      <Subheading>This screen could not load</Subheading>
+      <Copy>Try again or return to your workspace. Check the latest status before repeating an action.</Copy>
+      <Action label="Try again" onPress={() => void retry()} />
+      <Action secondary label="Go to Account" onPress={() => router.replace('/account')} />
+    </Card>
+  </WorkspacePage>;
+}
+
 export default function WorkspaceSectionScreen() {
   const params = useLocalSearchParams<{ section?: string | string[] }>();
   const section = Array.isArray(params.section) ? params.section[0] ?? '' : params.section ?? '';
@@ -194,6 +210,14 @@ export default function WorkspaceSectionScreen() {
   }
 
   const Screen = screens[section as Section];
+  if (account.role === 'seller') return (
+    <>
+      <Stack.Screen options={{headerShown:false}} />
+      <StudioPage section={section} onRefresh={onRefresh} refreshing={refreshing}>
+        <Screen />
+      </StudioPage>
+    </>
+  );
 
   return (
     <>

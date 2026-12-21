@@ -301,7 +301,14 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 		} else if s.CheckoutCourierID > 0 && s.CheckoutRateCents > 0 {
 			return ports.ErrShippingUnavailable
 		}
-		if err = p.Store.StartPackageAction(ctx, id, "assign"); err != nil {
+		if budget, ok := p.Store.(interface {
+			StartFreightAssignment(context.Context, int64, int64) error
+		}); ok {
+			err = budget.StartFreightAssignment(ctx, id, freight)
+		} else {
+			err = p.Store.StartPackageAction(ctx, id, "assign")
+		}
+		if err != nil {
 			return err
 		}
 		fresh, e := p.Shipping.Assign(ctx, s, courier)
@@ -350,12 +357,16 @@ func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
 }
 
 func approvedCheckoutCourier(s ports.Shipment, options []ports.CourierOption) ports.CourierOption {
+	var alternative ports.CourierOption
 	for _, option := range options {
+		if option.ID > 0 && option.Recommended && s.CheckoutTransitDays > 0 && option.RateCents > 0 && option.RateCents < s.CheckoutRateCents && optionMeetsCheckoutTransit(option, s.CheckoutTransitDays) && (alternative.ID == 0 || option.RateCents < alternative.RateCents) {
+			alternative = option
+		}
 		if option.ID == s.CheckoutCourierID && option.RateCents > 0 && option.RateCents <= s.CheckoutRateCents && optionMeetsCheckoutTransit(option, s.CheckoutTransitDays) {
 			return option
 		}
 	}
-	return ports.CourierOption{}
+	return alternative
 }
 
 func optionMeetsCheckoutTransit(option ports.CourierOption, promised int) bool {

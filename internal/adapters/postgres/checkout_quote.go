@@ -11,9 +11,27 @@ import (
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
+func shippingSupport(subtotal, coupon int64, freeShipping bool, decisions []deliveryDecision) int64 {
+	if freeShipping {
+		return 0
+	}
+	var base int64
+	for _, d := range decisions {
+		if d.method != "shiprocket" {
+			continue
+		}
+		charge := d.rate.RateCents
+		if d.standardFreight > 0 {
+			charge = min(charge, d.standardFreight)
+		}
+		base += charge
+	}
+	return domaincommerce.ShippingSupport(subtotal-coupon, base)
+}
+
 // checkoutDiscount is shared by preview and transactional order placement.
 // Placement locks coupon counters before validating their remaining capacity.
-func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cartID, shipping int64, code string, lock bool) (couponID, promotionID, discount int64, err error) {
+func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cartID, shipping int64, code string, lock bool) (couponID, promotionID, discount int64, freeShipping bool, err error) {
 	if code == "" {
 		return
 	}
@@ -56,6 +74,7 @@ func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cart
 	case "fixed":
 		discount = min(value, eligible)
 	case "free_shipping":
+		freeShipping = true
 		discount = shipping
 	default:
 		err = ports.ErrCouponInvalid
@@ -70,6 +89,9 @@ func (r *CommerceRepository) QuoteOrder(ctx context.Context, userID, cartID int6
 func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, cartID int64, coupon, pin string) (domaincommerce.CheckoutQuote, error) {
 	var quote domaincommerce.CheckoutQuote
 	quote.CartID = cartID
+	if domaincommerce.ExpeditedMakers(ctx) != "" && (pin == "" || !r.LiveDeliveryRates()) {
+		return quote, ports.ErrQuoteChanged
+	}
 	if domaincommerce.DeliveryBy(ctx) != "" && (pin == "" || !r.LiveDeliveryRates()) {
 		return quote, ports.ErrDeliveryDateUnavailable
 	}
@@ -111,6 +133,7 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 		if pin != "" && !revision.Config.Settings.Policy.Serves(pin) {
 			return ports.ErrDeliveryUnavailable
 		}
+		var priced []deliveryDecision
 		if r.delivery != nil && pin != "" {
 			lines, err := checkoutDeliveryLines(ctx, tx, userID, cartID, false)
 			if err != nil {
@@ -138,7 +161,9 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 				r.delivery.compareShipping(ctx, lines, decisions, r.deliveryProfiles(lines), pin)
 			}
 			quote.CheckoutDelivery = summarizeCheckoutDelivery(decisions)
+			addParcelDetails(&quote.CheckoutDelivery, lines, decisions)
 			if r.LiveDeliveryRates() {
+				priced = decisions
 				quote.ShippingCents, err = checkoutDeliveryCharge(decisions)
 				if err != nil {
 					return err
@@ -159,7 +184,10 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 			}
 		}
 		quote.ShippingPending = r.LiveDeliveryRates() && pin == ""
-		_, _, quote.DiscountCents, err = checkoutDiscount(ctx, tx, userID, cartID, quote.ShippingCents, strings.TrimSpace(coupon), false)
+		var freeShipping bool
+		_, _, quote.DiscountCents, freeShipping, err = checkoutDiscount(ctx, tx, userID, cartID, quote.ShippingCents, strings.TrimSpace(coupon), false)
+		quote.ShippingSupportCents = shippingSupport(quote.SubtotalCents, quote.DiscountCents, freeShipping, priced)
+		quote.DiscountCents += quote.ShippingSupportCents
 		quote.TotalCents = quote.SubtotalCents + quote.ShippingCents - quote.DiscountCents
 		if err == nil {
 			quote.CreditAvailableCents, err = creditAvailable(ctx, tx, userID)

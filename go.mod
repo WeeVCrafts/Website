@@ -5,6 +5,7 @@ go 1.26.11
 require (
 	firebase.google.com/go/v4 v4.22.0
 	github.com/a-h/templ v0.3.1020
+	github.com/getsentry/sentry-go v0.50.1
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.9.2

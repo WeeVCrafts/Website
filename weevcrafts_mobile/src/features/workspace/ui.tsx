@@ -1,5 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,6 +18,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { catalogOrigin } from '@/api/catalog';
 import { hapticLight, hapticSelection } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
+
+export const StudioContext = createContext(false);
 
 export function WorkspacePage({
   children,
@@ -73,7 +75,7 @@ export function Heading({ children }: { children: ReactNode }) {
 
 export function Subheading({ children }: { children: ReactNode }) {
   return (
-    <Text accessibilityRole="header" style={styles.subheading}>
+    <Text accessibilityRole="header" style={[styles.subheading, useContext(StudioContext) && styles.studioHeading]}>
       {children}
     </Text>
   );
@@ -84,7 +86,7 @@ export function Copy({ children }: { children: ReactNode }) {
 }
 
 export function Card({ children, accent = false }: { children: ReactNode; accent?: boolean }) {
-  return <View style={[styles.card, accent && styles.cardAccent]}>{children}</View>;
+  return <View style={[styles.card, useContext(StudioContext) && styles.studioCard, accent && styles.cardAccent]}>{children}</View>;
 }
 
 export function Alert({ children, tone = 'error' }: { children?: string | null; tone?: 'error' | 'info' | 'success' }) {
@@ -92,6 +94,7 @@ export function Alert({ children, tone = 'error' }: { children?: string | null; 
   return (
     <View
       accessibilityRole="alert"
+      accessibilityLiveRegion={tone === 'error' ? 'assertive' : 'polite'}
       style={[
         styles.banner,
         tone === 'error' && styles.bannerError,
@@ -531,7 +534,14 @@ export function ReadResult<T>({
   empty?: string;
   children: (data: T) => ReactNode;
 }) {
+  const studio=useContext(StudioContext);
   if (query.isPending) return <Loading label="Loading workspace" />;
+  if(studio && query.error?.message.includes('Could not reach WeevCrafts'))return <Card>
+    <Feather name="wifi-off" color={colors.forest} size={24}/>
+    <Subheading>Connection lost</Subheading>
+    <Copy>Reconnect to load the latest details. Check the current status before repeating an action.</Copy>
+    <Action label="Retry" onPress={()=>void query.refetch()}/>
+  </Card>;
   if (query.error)
     return (
       <Card>
@@ -545,7 +555,7 @@ export function ReadResult<T>({
         />
       </Card>
     );
-  if (query.data === undefined || (empty && Array.isArray(query.data) && !query.data.length)) {
+  if (query.data == null || (empty && Array.isArray(query.data) && !query.data.length)) {
     return (
       <Card>
         <Copy>{empty ?? 'No results yet.'}</Copy>
@@ -556,7 +566,7 @@ export function ReadResult<T>({
 }
 
 export function statusLabel(value: string) {
-  if (!value) return '';
+  if (!value || typeof value !== "string") return '';
   return value.replaceAll('_', ' ').replace(/^\w/, (first) => first.toUpperCase());
 }
 
@@ -594,8 +604,11 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
   },
+  studioCard: { borderWidth: 1, borderColor: colors.border, borderRadius: 16, shadowOpacity: 0 },
+  studioHeading: { fontFamily: fonts.title, fontSize: 22, lineHeight: 29, color: colors.forest },
   cardAccent: { backgroundColor: colors.surfaceSoft },
   action: {
+    maxWidth: '100%',
     minHeight: 46,
     minWidth: 44,
     paddingHorizontal: 16,
@@ -605,7 +618,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  compactAction: { minHeight: 38, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 10 },
+  compactAction: { minHeight: 44, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 10 },
   secondary: { backgroundColor: colors.surfaceSoft },
   danger: { backgroundColor: colors.clay },
   actionText: { fontFamily: fonts.strong, color: colors.surface, fontSize: 15, textAlign: 'center' },
@@ -726,7 +739,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 4,
   },
-  detailLabel: { color: colors.muted, fontFamily: fonts.body, fontSize: 13.5 },
+  detailLabel: { maxWidth: '48%', flexShrink: 1, color: colors.muted, fontFamily: fonts.body, fontSize: 13.5 },
   detailValue: { color: colors.ink, fontFamily: fonts.strong, fontSize: 13.5, textAlign: 'right', flexShrink: 1 },
   detailRight: { flexShrink: 1, alignItems: 'flex-end' },
   sectionHeader: {

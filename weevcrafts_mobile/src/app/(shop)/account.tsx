@@ -1,3 +1,4 @@
+import { StudioPage, StudioTools } from '@/features/workspace/studio';
 import Feather from '@expo/vector-icons/Feather';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -108,7 +109,7 @@ const GROUPS: { title: string; sections: Section[] }[] = [
   },
   {
     title: 'Marketplace operations',
-    sections: ['overview', 'confirmations', 'deliveryExceptions', 'opsReturns', 'catalogModeration', 'reviewsModeration', 'opsInventory', 'finance', 'paymentReviews', 'brands', 'coupons', 'customers'],
+    sections: ['overview', 'marketplaceOrders', 'sellers', 'support', 'settlements', 'confirmations', 'deliveryExceptions', 'opsReturns', 'catalogModeration', 'reviewsModeration', 'opsInventory', 'finance', 'paymentReviews', 'brands', 'coupons', 'customers'],
   },
   {
     title: 'Platform control',
@@ -124,7 +125,7 @@ function MenuRow({ section, badgeCount }: { section: Section; badgeCount?: numbe
   const icon = SECTION_ICONS[section] ?? 'chevron-right';
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole="button" accessibilityLabel={sectionTitle(section)}
       onPress={() => {
         hapticLight();
         router.push({ pathname: '/workspace/[section]', params: { section } });
@@ -168,6 +169,8 @@ export default function AccountScreen() {
       </WorkspacePage>
     );
   }
+
+  if (account.role === 'seller') return <StudioPage section="more"><StudioTools /></StudioPage>;
 
   const role = account.role as Role;
   const workspace = workspaceFor(role);

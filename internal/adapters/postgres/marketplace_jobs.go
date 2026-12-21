@@ -152,6 +152,14 @@ func (r *MarketplaceRepository) ShippingOrder(ctx context.Context, id int64) (po
 	return s, rows.Err()
 }
 func (r *MarketplaceRepository) StartPackageAction(ctx context.Context, id int64, action string) error {
+	return r.startPackageAction(ctx, id, action, 0)
+}
+
+func (r *MarketplaceRepository) StartFreightAssignment(ctx context.Context, id, freight int64) error {
+	return r.startPackageAction(ctx, id, "assign", freight)
+}
+
+func (r *MarketplaceRepository) startPackageAction(ctx context.Context, id int64, action string, freight int64) error {
 	return WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		var order int64
 		if err := tx.QueryRow(ctx, `SELECT o.id FROM orders o JOIN marketplace_packages p ON p.order_id=o.id WHERE p.id=$1 FOR UPDATE OF o`, id).Scan(&order); err != nil {
@@ -170,12 +178,17 @@ func (r *MarketplaceRepository) StartPackageAction(ctx context.Context, id int64
 		if !allowed {
 			return ports.ErrShippingPending
 		}
+		if action == "assign" {
+			if err := reserveFreight(ctx, tx, id, freight); err != nil {
+				return err
+			}
+		}
 		_, err = tx.Exec(ctx, `UPDATE marketplace_packages SET pending_action=$2,updated_at=now() WHERE id=$1`, id, action)
 		return err
 	})
 }
 func (r *MarketplaceRepository) RejectPackageAction(ctx context.Context, id int64, action string, courier int64) error {
-	_, err := r.pool.Exec(ctx, `UPDATE marketplace_packages SET pending_action='',rejected_courier_ids=CASE WHEN $3>0 THEN array_append(rejected_courier_ids,$3) ELSE rejected_courier_ids END,updated_at=now() WHERE id=$1 AND pending_action=$2`, id, action, courier)
+	_, err := r.pool.Exec(ctx, `UPDATE marketplace_packages SET pending_action='',reserved_freight_cents=CASE WHEN $2='assign' THEN NULL ELSE reserved_freight_cents END,rejected_courier_ids=CASE WHEN $3>0 THEN array_append(rejected_courier_ids,$3) ELSE rejected_courier_ids END,updated_at=now() WHERE id=$1 AND pending_action=$2`, id, action, courier)
 	return err
 }
 func (r *MarketplaceRepository) SavePackage(ctx context.Context, id int64, s ports.Shipment, pending string) error {
@@ -613,7 +626,7 @@ func (r *MarketplaceRepository) CompleteCancellation(ctx context.Context, id int
 			return err
 		}
 		var shipping int64
-		if err = tx.QueryRow(ctx, `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM order_items WHERE order_id=o.id AND quantity>cancelled_quantity) AND NOT EXISTS(SELECT 1 FROM marketplace_packages WHERE order_id=o.id AND status IN ('picked_up','in_transit','out_for_delivery','delivered','ndr','rto')) THEN GREATEST(0,o.shipping_cents-COALESCE(o.shipping_discount_cents,0)-COALESCE((SELECT sum(shipping_cents) FROM marketplace_refunds WHERE order_id=o.id AND status<>'rejected'),0)) ELSE 0 END FROM orders o WHERE id=$1`, order).Scan(&shipping); err != nil {
+		if err = tx.QueryRow(ctx, sellerCancellationShipping, order, seller).Scan(&shipping); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE marketplace_cancellations SET status='completed' WHERE id=$1`, id); err != nil {

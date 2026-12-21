@@ -84,6 +84,12 @@ func (r *MarketplaceRepository) SellerParcelSetup(ctx context.Context, actor, be
 		data.Next = data.Options[24].ID
 		data.Options = data.Options[:25]
 	}
+	err = r.pool.QueryRow(ctx, `SELECT count(*),count(pm.variant_id),count(*) FILTER(WHERE m.shipping_weight_g<100 OR least(m.shipping_length_cm,m.shipping_width_cm,m.shipping_height_cm)<1)
+ FROM product_variants v JOIN products p ON p.id=v.product_id JOIN marketplace_variant_parcels m ON m.variant_id=v.id
+ LEFT JOIN variant_packaging_measurements pm ON pm.variant_id=v.id WHERE p.seller_id=$1 AND p.status<>'archived' AND v.status='active'`, seller).Scan(&data.TotalVariants, &data.WrappedVariants, &data.MissingVariants)
+	if err != nil {
+		return data, err
+	}
 	data.Cartons, data.PackingPickups, err = r.readSellerCartons(ctx, seller)
 	return data, err
 }

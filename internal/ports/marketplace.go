@@ -7,20 +7,20 @@ import (
 )
 
 type MarketplaceLine struct {
-	ID, SellerID                        int64
-	Name, SKU                           string
-	VariantID                           int64
-	Quantity, Cancelled, Refunded       int
-	PaidCents                           int64
-	CanCancel, CanReturn                bool
-	Returnable                          bool
-	ReturnWindowDays                    int
-	OpeningStatus                       string
-	OpeningConfirmedAt                  *time.Time
-	OpeningVideoName                    string
-	CanConfirmOpening                   bool
-	HasActiveClaim                      bool
-	ParcelHint                          Parcel
+	ID, SellerID                  int64
+	Name, SKU                     string
+	VariantID                     int64
+	Quantity, Cancelled, Refunded int
+	PaidCents                     int64
+	CanCancel, CanReturn          bool
+	Returnable                    bool
+	ReturnWindowDays              int
+	OpeningStatus                 string
+	OpeningConfirmedAt            *time.Time
+	OpeningVideoName              string
+	CanConfirmOpening             bool
+	HasActiveClaim                bool
+	ParcelHint                    Parcel
 }
 type MarketplacePackage struct {
 	ID int64
@@ -156,6 +156,7 @@ type PackageTrackingStore interface {
 	SavePackageTracking(context.Context, int64, TrackingHistory) error
 }
 type MarketplaceCommand struct {
+	FreightCents                                                 int64
 	PackingReviewKey                                             string
 	InspectionPassed                                             bool
 	Kind, Resolution, EvidenceException, ReturnClass, QCEvidence string

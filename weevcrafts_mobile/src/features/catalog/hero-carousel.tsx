@@ -191,7 +191,16 @@ export function HeroBannerCarousel({
                       {slide.kicker || 'HANDMADE · AUTHENTIC · MEANINGFUL'}
                     </Text>
                   </View>
-                  {items.length > 1 ? (
+                  {items[activeIndex]?.secondary?.url && items[activeIndex]?.secondary?.label ? (
+        <Pressable
+          accessibilityRole="button"
+          style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}
+          onPress={() => onNavigateUrl(items[activeIndex]?.secondary?.url ?? '/products')}
+        >
+          <Text style={{ color: colors.forest, fontFamily: fonts.strong }}>{items[activeIndex].secondary?.label}</Text>
+        </Pressable>
+      ) : null}
+      {items.length > 1 ? (
                     <View style={styles.counterPill}>
                       <Text style={styles.counterText}>
                         {index + 1} / {items.length}

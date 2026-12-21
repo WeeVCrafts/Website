@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState } from 'react-native';
 import {
   readSession,
+  watchExpiry,
   requiresSignIn,
   workspaceRawRequest,
   workspaceRequest,
@@ -10,6 +11,7 @@ import {
   type AccountSession,
   type WorkspaceRequestOptions,
 } from '@/api/workspace';
+import { subscribeTokenRefresh } from '@/platform/notifications';
 import { deleteSecureItem, getSecureItem, setSecureItem, STORAGE_KEYS } from '@/platform/storage';
 
 type ActiveAccount = AccountSession & { generation: number };
@@ -54,10 +56,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setAccount(null);
       setNotice(notice);
       void deleteSecureItem(STORAGE_KEYS.sessionToken);
-      const keys = { queryKey: ['workspace', session.generation] };
-      void client.cancelQueries(keys).finally(() => {
-        client.removeQueries(keys);
-      });
+      // Remove only this identity's cached data. A new sign-in can occur while cancellation settles.
+      for (const queryKey of [
+        ['workspace', session.generation], ['cart', session.generation],
+        ['bootstrap', session.generation], ['makers', 'preview', session.generation],
+        ['makers', 'directory', session.generation],
+      ]) {
+        client.removeQueries({ queryKey });
+      }
+      client.removeQueries({ predicate: (q) => q.queryKey[0] === 'maker' && q.queryKey[2] === session.userId });
     },
     [client],
   );
@@ -137,7 +144,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const request = useCallback(
     async <T,>(path: string, options: RequestOptions = {}) => {
-      const session = active.current ?? account;
+      const session = active.current;
       if (!session || session.expiresAt <= Date.now()) {
         if (session) clearAccount(session, 'Your session ended. Sign in again.');
         throw new WorkspaceError('Sign in to continue.', 401);
@@ -145,18 +152,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try {
         const data = await workspaceRequest<T>(path, { ...options, token: session.token });
         if (active.current !== session) throw new WorkspaceError('Sign in to continue.', 401);
+        // Detail writes can leave the still-mounted Studio, queue and catalog stale.
+        if (session.role === 'seller' && options.method && options.method !== 'GET') {
+          const resource = path.split('/')[2];
+          const affected = resource === 'fulfillment' ? ['fulfillment', 'inventory', 'products', 'analytics', 'earnings']
+            : resource === 'products' || resource === 'inventory' ? ['products', 'inventory'] : [];
+          if (path.startsWith('/seller/') && affected.length) {
+            void client.invalidateQueries({
+              queryKey: ['workspace', session.generation],
+              predicate: q => affected.includes(String(q.queryKey[2]).split('?')[0].slice('/seller/'.length))
+                && String(q.queryKey[2]).startsWith('/seller/') && q.queryKey[2] !== path,
+            });
+          }
+        }
         return data;
       } catch (error) {
         if (requiresSignIn(error)) clearAccount(session, 'Your session ended. Sign in again.');
         throw error;
       }
     },
-    [account, clearAccount],
+    [clearAccount, client],
   );
 
   const requestRaw = useCallback(
     async <T = unknown,>(path: string, options: RequestOptions = {}) => {
-      const session = active.current ?? account;
+      const session = active.current;
       if (!session || session.expiresAt <= Date.now()) {
         if (session) clearAccount(session, 'Your session ended. Sign in again.');
         throw new WorkspaceError('Sign in to continue.', 401);
@@ -170,7 +190,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     },
-    [account, clearAccount],
+    [clearAccount],
   );
 
   const guestRequest = useCallback(
@@ -182,14 +202,48 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         ...options,
         ...(session ? { token: session.token } : {}),
         headers,
+      }).catch((error) => {
+        if (session && requiresSignIn(error)) clearAccount(session, 'Your session ended. Sign in again.');
+        throw error;
       });
+      if (session !== active.current) throw new WorkspaceError('Session changed. Refresh your cart.', 401);
       if (!session && payload?.guest_token && payload.guest_token !== guestCartToken) {
         await setGuestCartToken(payload.guest_token);
       }
       return payload.data;
     },
-    [guestCartToken, setGuestCartToken],
+    [clearAccount, guestCartToken, setGuestCartToken],
   );
+
+  useEffect(() => {
+    if (!account) return;
+    const controller = new AbortController();
+    let rotation = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeTokenRefresh((token, platform) => {
+      if (active.current !== account) return;
+      const revision = ++rotation;
+      const update = async (attempt: number) => {
+        if (controller.signal.aborted || revision !== rotation || active.current !== account) return;
+        try {
+          await workspaceRequest('/push', {
+            method: 'PATCH', token: account.token, signal: controller.signal,
+            body: { token, platform },
+          });
+        } catch (error) {
+          if (controller.signal.aborted || revision !== rotation || attempt >= 2 ||
+              !(error instanceof WorkspaceError) || (error.status > 0 && error.status < 500)) return;
+          retry = setTimeout(() => void update(attempt + 1), attempt ? 15000 : 3000);
+        }
+      };
+      void update(0);
+    });
+    return () => {
+      clearTimeout(retry);
+      controller.abort();
+      unsubscribe();
+    };
+  }, [account]);
 
   const refreshSession = useCallback(async () => {
     const session = active.current;
@@ -201,6 +255,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         clearAccount(session, 'Your session ended. Sign in again.');
         return;
       }
+      if (active.current !== session) return;
       const updated = { ...current, generation: session.generation };
       active.current = updated;
       setAccount(updated);
@@ -211,10 +266,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!account) return;
-    const timer = setTimeout(
-      () => clearAccount(account, 'Your session ended. Sign in again.'),
-      Math.max(0, account.expiresAt - Date.now()),
-    );
+    const cancelExpiry = watchExpiry(account.expiresAt, () =>
+      clearAccount(account, 'Your session ended. Sign in again.'));
     let pending = false;
     const listener = AppState.addEventListener('change', (state) => {
       if (state !== 'active' || pending || active.current !== account) return;
@@ -224,7 +277,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       });
     });
     return () => {
-      clearTimeout(timer);
+      cancelExpiry();
       listener.remove();
     };
   }, [account, clearAccount, refreshSession]);

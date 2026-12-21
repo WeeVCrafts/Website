@@ -10,6 +10,7 @@ import (
 type MarketplacePickupChoice struct{ Name, PIN string }
 
 type MarketplacePage struct {
+	Freight                      *ports.FreightOverview
 	Workspace                    bool
 	OrderTab, OrderURL, Focus    string
 	RequestTask                  bool
