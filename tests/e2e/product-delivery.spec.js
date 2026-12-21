@@ -179,8 +179,8 @@ test('checkout supports keyboard delivery selection and keeps merchandise separa
   await expect(speed).toBeVisible();
   await expect(speed).toHaveValue('standard');
   await speed.focus();
-  await speed.press('ArrowDown');
-  await speed.press('Enter');
+  // Native select typeahead works on macOS and Linux, where arrow keys open different menus.
+  await speed.press('f');
   await expect(speed).toHaveValue('faster');
   await expect(page.locator('[data-checkout-pay-label]')).toHaveText('Pay ₹293');
   await expect(page.locator('[data-quote-subtotal]').first()).toHaveText('₹139');

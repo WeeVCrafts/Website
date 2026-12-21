@@ -61,3 +61,7 @@ For live Shiprocket checkout, apply the least of standard freight, ₹100 and 6%
 The release checks cover Docker readiness and browser journeys, PostgreSQL, quote and placement agreement, seller fee snapshots, refunds, mobile contract generation, type checking, lint and unit tests. Compare the remote main SHA, Coolify queue and container revision, migrations, default rate and public health after push. Physical Android and iPhone checks remain blocked.
 
 For rollback, pause new checkout and bookings, reconcile in-flight orders and revert the application with a reviewed follow-up migration for the default commission. Preserve order snapshots, freight records and shipping support allocations. Reverting the binary alone leaves the changed default in the database.
+
+### Local verification of the combined application
+
+The application at feb5f9f passed the Docker journeys in Chromium and WebKit, object storage checks, four shipping checks, 14 authenticated marketplace checks, 19 customer layout checks, 18 storefront checks, two fulfillment navigation checks and three finance checks. The delivery suite initially failed because ArrowDown and Enter left a native macOS select on its first option. This was reproduced on a plain select. Using the native keyboard shortcut F for Faster delivery passed all eight tests including placement, price and plan assertions. Only the test changed. Mobile schema compatibility, type checking and 19 unit tests passed. Lint has two existing warnings in studio.tsx.
