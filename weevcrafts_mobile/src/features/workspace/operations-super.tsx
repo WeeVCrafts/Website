@@ -1181,6 +1181,7 @@ export function FulfillmentSetupScreen() {
 }
 
 type FreightOverview = {
+  MonitoringSince?: string; Activity?: {Name:string;Attempts:number;Failures:number;LastIssue?:string;LastIssueAt?:string}[];
   MatchedSellerOrders: number; CustomerShipping: number; CarrierCost: number; ShippingDiscount: number;
   Variants: number; Wrapped: number; Missing: number; Cartons: number;
   PendingInvoices: number; Discrepancies: number; MissingCosts: number;
@@ -1191,6 +1192,8 @@ type FreightOverview = {
 
 function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () => void }) {
   const { request } = useAccount();
+  const [statement, setStatement] = useState('');
+  const [importing, setImporting] = useState(false);
   const [awb, setAwb] = useState('');
   const [reference, setReference] = useState('');
   const [kind, setKind] = useState('invoice');
@@ -1202,6 +1205,10 @@ function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () =
     if (busy) return;
     setBusy(true);
     try {
+      if (importing) {
+        const result = await request<{lines:number}>('/ops/shipping-readiness', {method:'POST', body:{Statement:statement,Confirmed:true}});
+        setStatement(''); setMessage(String(result.lines)+' lines matched. Existing entries were skipped.'); refresh(); return;
+      }
       const [whole, fraction = ''] = amount.split('.');
       await request('/ops/shipping-readiness', { method: 'POST', body: {
         Tracking: awb.trim(), Key: reference.trim(), Kind: kind,
@@ -1213,15 +1220,17 @@ function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () =
       setMessage('Statement entry saved.');
       refresh();
     } catch {
-      setMessage('Entry unconfirmed. Check the AWB and invoice line before retrying with the same reference.');
+      setMessage(importing ? 'Import unconfirmed. Check the statement rows and retry with the original references.' : 'Entry unconfirmed. Check the AWB and invoice line before retrying with the same reference.');
     } finally {
-      setConfirm(false);
+      setConfirm(false); setImporting(false);
       setBusy(false);
     }
   };
   return (
     <Card>
       <Subheading>Shipping costs and packing</Subheading>
+      {data.MonitoringSince ? <Copy>Activity since server start · {data.MonitoringSince}. Includes declined requests and retries.</Copy> : null}
+      {data.Activity?.map(s => <DetailRow key={s.Name} label={s.Name} value={(s.Name==='Mobile workspace errors'?String(s.Failures):s.Failures+' failed of '+s.Attempts)+(s.LastIssue?' · '+s.LastIssue+' · '+s.LastIssueAt:'')}/>) }
       <Copy>{data.Wrapped} of {data.Variants} wrapped · {data.Missing} missing measurements · {data.Cartons} boxes</Copy>
       <Copy>{data.PendingInvoices} awaiting invoices · {data.Discrepancies} flagged · {data.MissingCosts} incomplete costs</Copy>
       <DetailRow label="Recorded bookings" value={money(data.Booked)} />
@@ -1233,6 +1242,12 @@ function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () =
       {data.Review?.map(row => (
         <Action key={row.AWB} secondary label={`${row.Courier} · ${row.AWB} · ${row.Invoiced ? money(row.Billed) : 'Awaiting invoice'}`} onPress={() => setAwb(row.AWB)} />
       ))}
+      <Copy>Paste CSV with header awb,reference,kind,amount_inr. Up to 500 lines. Use invoice, weight, rto or credit and positive amounts.</Copy>
+      <Field multiline autoCapitalize="none" autoCorrect={false} label="Freight statement CSV" value={statement} onChangeText={setStatement} />
+      <Action label="Match statement" disabled={busy || !statement.trim()} onPress={() => setImporting(true)} />
+      <ConfirmActionModal visible={importing} title="Verify statement" busy={busy} confirmLabel="Import"
+        message="I verified the carrier statement. A conflicting row cancels this batch. Matching entries are skipped."
+        onCancel={() => setImporting(false)} onConfirm={() => void save()} />
       <Field label="AWB" value={awb} onChangeText={setAwb} />
       <Field label="Invoice and line reference" value={reference} onChangeText={setReference} />
       <ChipBar value={kind} onChange={setKind} options={[

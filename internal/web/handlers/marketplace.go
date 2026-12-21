@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -157,6 +158,34 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			f := r.PostForm
+			if f.Get("action") == "import_freight" {
+				if view.Role != "super_admin" || f.Get("confirmed") != "yes" {
+					http.Error(w, "Confirmation required", 403)
+					return
+				}
+				file, _, err := r.FormFile("statement")
+				if err != nil {
+					http.Error(w, "Choose a CSV statement.", 422)
+					return
+				}
+				defer file.Close()
+				raw, err := io.ReadAll(io.LimitReader(file, (256<<10)+1))
+				if err != nil || len(raw) > 256<<10 {
+					http.Error(w, "Use a CSV up to 256 KiB.", 422)
+					return
+				}
+				_, row, err := h.Repository.ImportFreightStatement(r.Context(), session.UserID, string(raw))
+				if err != nil {
+					if errors.Is(err, ports.ErrShippingInput) {
+						http.Error(w, fmt.Sprintf("No rows saved. Check CSV row %d for the required columns, AWB, reference, charge type or amount.", row), 422)
+						return
+					}
+					marketplaceHTTPError(w, err)
+					return
+				}
+				http.Redirect(w, r, root+"?saved=1&tab=analytics", http.StatusSeeOther)
+				return
+			}
 			if isMarketplaceSetupAction(f.Get("action")) {
 				if view.Role != "super_admin" {
 					http.Error(w, "Forbidden", 403)

@@ -125,8 +125,15 @@ const screens: Record<Section, ComponentType> = {
   systemHealth: SystemHealthScreen,
 };
 
+let lastWorkspaceReport = 0;
 export function ErrorBoundary({error,retry}: ErrorBoundaryProps) {
-  useEffect(() => reportScreenError(error), [error]);
+  const { request, account } = useAccount();
+  useEffect(() => {
+    reportScreenError(error);
+    if (!account || Date.now()-lastWorkspaceReport < 60000) return;
+    lastWorkspaceReport = Date.now();
+    void request('/diagnostics/workspace-error', {method:'POST'}).catch(() => {});
+  }, [error, account, request]);
   return <WorkspacePage>
     <Card>
       <Subheading>This screen could not load</Subheading>

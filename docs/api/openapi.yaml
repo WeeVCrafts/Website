@@ -1457,6 +1457,13 @@ paths:
         '200':
           description: Read seller fulfillment
         default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/diagnostics/workspace-error:
+    post:
+      summary: Count a signed-in mobile workspace failure without any diagnostic payload
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Aggregate count recorded}
+        default: {$ref: '#/components/responses/MobileFailure'}
   /api/v1/mobile/seller/packaging:
     post:
       summary: Save one verified seller carton or wrapped variant
@@ -1469,10 +1476,20 @@ paths:
               type: object
               required: [Verified]
               oneOf:
+                - required: [Variant, Packed]
                 - required: [Carton]
                 - required: [Item]
               properties:
                 Verified: {type: boolean, enum: [true]}
+                Variant: {type: integer, minimum: 1}
+                Packed:
+                  type: object
+                  required: [WeightGrams, LengthCM, WidthCM, HeightCM]
+                  properties:
+                    WeightGrams: {type: integer, minimum: 100, maximum: 50000}
+                    LengthCM: {type: integer, minimum: 1, maximum: 200}
+                    WidthCM: {type: integer, minimum: 1, maximum: 200}
+                    HeightCM: {type: integer, minimum: 1, maximum: 200}
                 Carton: {type: object, description: Inside and Outside dimensions in mm with Tare Filler and MaxGross in grams and MaterialCents in paise}
                 Item: {type: object, description: Variant with Product and Wrapped dimensions in mm and weights in grams}
       responses:
@@ -1657,7 +1674,7 @@ paths:
         default: {$ref: '#/components/responses/MobileFailure'}
   /api/v1/mobile/ops/shipping-readiness:
     post:
-      summary: Record a verified Shiprocket statement line as Super Admin
+      summary: Record a verified Shiprocket statement or one line as Super Admin
       security: [{mobileSession: []}]
       requestBody:
         required: true
@@ -1665,8 +1682,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [Tracking, Key, Kind, FreightCents]
+              oneOf:
+                - required: [Tracking, Key, Kind, FreightCents]
+                - required: [Statement, Confirmed]
               properties:
+                Statement: {type: string, maxLength: 262144, description: CSV with awb reference kind amount_inr columns and at most 500 entries}
+                Confirmed: {type: boolean, enum: [true]}
                 Tracking: {type: string}
                 Key: {type: string}
                 Kind: {type: string, enum: [invoice, weight, rto, credit]}

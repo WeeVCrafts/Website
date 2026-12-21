@@ -8,6 +8,7 @@ import (
 
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -55,6 +56,9 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	quote, err := h.orders.Quote(r.Context(), session.UserID, cart.ID, r.URL.Query().Get("coupon_code"), pin)
+	if pin != "" {
+		observability.Observe(observability.WebQuote, err)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, ports.ErrDeliveryDateUnavailable):

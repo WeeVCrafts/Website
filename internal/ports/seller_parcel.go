@@ -16,6 +16,8 @@ type SellerParcelOption struct {
 }
 
 type SellerParcelSetup struct {
+	Drafts                                          []ParcelDraft
+	BoxStarters                                     []BoxStarter
 	TotalVariants, WrappedVariants, MissingVariants int
 	Profiles                                        []SellerParcelProfile
 	Options                                         []SellerParcelOption
@@ -43,4 +45,14 @@ type SellerBoxFit struct {
 	Pickup          string
 	MissingWrap     bool
 	SeparateOrigins bool
+}
+
+type BoxStarter struct {
+	Name                            string
+	L, W, H, Tare, Filler, MaxGross int
+}
+type ParcelDraft struct {
+	Variant      int64
+	Product, SKU string
+	Parcel       Parcel
 }

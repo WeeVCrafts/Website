@@ -51,6 +51,12 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 			}
 		}
 		switch phase {
+		case "confirm_missing":
+			if p.Value("verified") != "yes" {
+				err = ports.ErrShippingInput
+				break
+			}
+			err = h.Repository.ConfirmMissingParcel(r.Context(), actor, int64(num("variant_id")), ports.Parcel{WeightGrams: num("weight_grams"), LengthCM: num("length_cm"), WidthCM: num("width_cm"), HeightCM: num("height_cm")})
 		case "create":
 			err = h.Repository.CreateSellerParcel(r.Context(), actor, p.Values.Get("profile_name"), ports.Parcel{
 				WeightGrams: num("weight_grams"), LengthCM: num("length_cm"), WidthCM: num("width_cm"), HeightCM: num("height_cm"),
@@ -142,6 +148,17 @@ func (h *MarketplaceHandler) serveSellerParcelSetup(w http.ResponseWriter, r *ht
 	if err != nil {
 		marketplaceHTTPError(w, err)
 		return
+	}
+	if r.Method == "GET" {
+		for _, box := range p.Setup.BoxStarters {
+			if box.Name != r.URL.Query().Get("starter") {
+				continue
+			}
+			p.Values = url.Values{"phase": {"save_carton"}, "carton_name": {box.Name}}
+			for k, v := range map[string]int{"inner_l_cm": box.L - 1, "inner_w_cm": box.W - 1, "inner_h_cm": box.H - 1, "outer_l_cm": box.L, "outer_w_cm": box.W, "outer_h_cm": box.H, "tare": box.Tare, "filler": box.Filler, "gross": box.MaxGross} {
+				p.Values.Set(k, strconv.Itoa(v))
+			}
+		}
 	}
 	if r.URL.Query().Get("saved") == "1" {
 		p.Notice = "Saved. New delivery quotes use the updated packaging for eligible options."

@@ -211,3 +211,24 @@ func TestCookieMutationStillRequiresCSRFWhileBearerSucceeds(t *testing.T) {
 		t.Fatalf("bearer logout should return 200, got %d (%s)", recBearer.Code, recBearer.Body.String())
 	}
 }
+
+func TestMobileWorkspaceMonitoring(t *testing.T) {
+	h := testHandler()
+	for _, tc := range []struct {
+		auth string
+		code int
+	}{{"", 401}, {"cookie", 403}, {"bearer", 200}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/diagnostics/workspace-error", nil)
+		if tc.auth == "cookie" {
+			req.AddCookie(&http.Cookie{Name: "wecratfs_session", Value: "tok-customer"})
+		}
+		if tc.auth == "bearer" {
+			req.Header.Set("Authorization", "Bearer tok-customer")
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Fatal(tc, rec.Code)
+		}
+	}
+}

@@ -102,7 +102,27 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 	<section class="commerce-panel seller-panel" id="packaging-boxes">
 		<h2>My packaging boxes</h2>
   <p>{ fmt.Sprintf("%d of %d options have wrapped measurements. %d need shipping measurements.",p.Setup.WrappedVariants,p.Setup.TotalVariants,p.Setup.MissingVariants) }</p>
-  <p>Measure each product with protective wrapping before placing it in a box. Use sealed outside dimensions for the shipping box.</p>
+  if len(p.Setup.Drafts)>0 {
+ <h3>Complete missing parcels</h3>
+ <p>These starting values are estimates. Measure each sealed parcel, including padding. Only confirmed measurements are used for quotes.</p>
+ for _, draft := range p.Setup.Drafts {
+ <details>
+ <summary>{draft.Product} · {draft.SKU}</summary>
+ <form method="post" class="marketplace-form seller-form-grid" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>
+ <input type="hidden" name="csrf_token" value={p.CSRFToken}/>
+ <input type="hidden" name="phase" value="confirm_missing"/>
+ <input type="hidden" name="variant_id" value={fmt.Sprint(draft.Variant)}/>
+ <label>Packed weight (g)<input required type="number" name="weight_grams" min="100" max="50000" value={fmt.Sprint(draft.Parcel.WeightGrams)}/></label>
+ <label>Length (cm)<input required type="number" name="length_cm" min="1" max="200" value={fmt.Sprint(draft.Parcel.LengthCM)}/></label>
+ <label>Width (cm)<input required type="number" name="width_cm" min="1" max="200" value={fmt.Sprint(draft.Parcel.WidthCM)}/></label>
+ <label>Height (cm)<input required type="number" name="height_cm" min="1" max="200" value={fmt.Sprint(draft.Parcel.HeightCM)}/></label>
+ <label><input type="checkbox" name="verified" value="yes" required/>I checked the sealed parcel and corrected the estimates.</label>
+ <button class="seller-button primary" type="submit">Save measured parcel</button>
+ </form>
+ </details>
+ }
+ }
+ <p>Measure each product with protective wrapping before placing it in a box. Use sealed outside dimensions for the shipping box.</p>
   if len(p.Setup.Cartons)==0 {
    <p role="status">Add a real box at each pickup location to compare packing layouts. Check sample orders before relying on combined shipping.</p>
   } else if p.Setup.WrappedVariants < p.Setup.TotalVariants {
@@ -123,7 +143,13 @@ templ SellerAutomaticPackaging(p viewmodels.SellerParcelPage) {
 					<button type="submit" class="seller-button outline">Retire { box.Name }</button>
 				</form>
 			}
-			<details open?={ p.Value("phase") == "save_carton" }>
+			<p>Start with an example box. Verify all values and choose the correct pickup before saving.</p>
+ <ul>
+ for _, example := range p.Setup.BoxStarters {
+ <li><a class="text-link" href={templ.SafeURL(parcelSetupPath+"&starter="+example.Name+"#packaging-boxes")}>{ fmt.Sprintf("%s · %d × %d × %d cm",example.Name,example.L,example.W,example.H) }</a></li>
+ }
+ </ul>
+ <details open?={ p.Value("phase") == "save_carton" }>
 				<summary>Add or update a box</summary>
 				<p>Measure usable inside and sealed outside dimensions in centimetres (for example, 12.0 × 10.0 × 6.0 cm). Save an existing name to update it for future orders.</p>
 				<form class="marketplace-form seller-form-grid" method="post" data-native-submit action={ templ.SafeURL(parcelSetupPath) }>

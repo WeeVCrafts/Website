@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/domain/packaging"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -84,7 +85,8 @@ func (r *MarketplaceRepository) PreviewSellerBoxFit(ctx context.Context, actor, 
 	return result, nil
 }
 
-func (r *MarketplaceRepository) SaveSellerCarton(ctx context.Context, actor int64, carton packaging.Carton) error {
+func (r *MarketplaceRepository) SaveSellerCarton(ctx context.Context, actor int64, carton packaging.Carton) (saveErr error) {
+	defer func() { observability.Observe(observability.PackingSave, saveErr) }()
 	carton.Name = strings.TrimSpace(carton.Name)
 	if !carton.Valid() || carton.Name == "" || utf8.RuneCountInString(carton.Name) > 80 ||
 		(carton.Available != nil && (*carton.Available < 0 || *carton.Available > 1000000)) {
@@ -151,7 +153,8 @@ func (r *MarketplaceRepository) ArchiveSellerCarton(ctx context.Context, actor, 
 	})
 }
 
-func (r *MarketplaceRepository) SaveVariantPackaging(ctx context.Context, actor int64, item packaging.Item) error {
+func (r *MarketplaceRepository) SaveVariantPackaging(ctx context.Context, actor int64, item packaging.Item) (saveErr error) {
+	defer func() { observability.Observe(observability.PackingSave, saveErr) }()
 	if !item.Valid() {
 		return ports.ErrShippingInput
 	}

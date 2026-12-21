@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -28,9 +30,8 @@ import (
 	applicationpayment "github.com/wecratfs/commerce/internal/application/payment"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
-	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
 )
 
 const (
@@ -281,6 +282,9 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		return
 	}
 	quote, err := h.deps.Orders.Quote(ctx, s.UserID, cart.ID, strings.TrimSpace(in.CouponCode), pin)
+	if pin != "" {
+		observability.Observe(observability.MobileQuote, err)
+	}
 	if err != nil {
 		mapServiceError(w, err, "Checkout quote could not be calculated.")
 		return

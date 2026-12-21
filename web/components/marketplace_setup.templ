@@ -261,6 +261,21 @@ templ MarketplaceAnalytics(p viewmodels.MarketplacePage) {
 templ FreightPanel(p viewmodels.MarketplacePage,f ports.FreightOverview) {
  <section aria-labelledby="shipping-costs">
  <h3 id="shipping-costs">Shipping costs and packing</h3>
+ <h4>Application activity</h4>
+ <p>Since this server started at {f.MonitoringSince}. Declined requests and retries count separately. Workspace errors are reported by signed-in mobile clients.</p>
+ <dl>
+ for _, signal := range f.Activity {
+ <dt>{signal.Name}</dt>
+ if signal.Name=="Mobile workspace errors" {
+ <dd>{fmt.Sprint(signal.Failures)}</dd>
+ } else {
+ <dd>{fmt.Sprintf("%d failed out of %d",signal.Failures,signal.Attempts)}</dd>
+ }
+ if signal.LastIssue!="" {
+ <dd>{signal.LastIssue} · {signal.LastIssueAt}</dd>
+ }
+ }
+ </dl>
  <p>{fmt.Sprintf("%d of %d variants measured with wrapping · %d missing parcel measurements · %d active boxes",f.Wrapped,f.Variants,f.Missing,f.Cartons)}</p>
  <p>{fmt.Sprintf("%d awaiting invoices · %d flagged charges · %d with incomplete costs",f.PendingInvoices,f.Discrepancies,f.MissingCosts)}</p>
  <dl>
@@ -298,6 +313,17 @@ templ FreightPanel(p viewmodels.MarketplacePage,f ports.FreightOverview) {
  }
  </tbody></table></div>
  }
+ <details>
+ <summary>Import a freight statement</summary>
+ <p>Use a CSV with four columns. Keep AWBs as text and give each invoice line a unique reference. Use invoice, weight, rto or credit with a positive rupee amount.</p>
+ <pre style="white-space:pre-wrap;overflow-wrap:anywhere">awb,reference,kind,amount_inr<br/>12345678,INV-123/1,invoice,85.50</pre>
+ <form class="marketplace-form" method="post" enctype="multipart/form-data" action={templ.SafeURL(p.ActionPath)} data-native-submit>
+ @MarketplaceFields(p,"import_freight")
+ <label>Statement CSV (500 lines, 256 KiB maximum)<input type="file" name="statement" accept="text/csv,.csv" required/></label>
+ <label><input type="checkbox" name="confirmed" value="yes" required/>I checked this file against the carrier bill. Matching entries will be skipped. A conflict cancels the entire import.</label>
+ <button class="seller-button primary" type="submit">Match and record charges</button>
+ </form>
+ </details>
  <details>
  <summary>Record a Shiprocket statement line</summary>
  <p>Use the base freight once per AWB. Enter adjustments separately. Credits reduce the total. This records costs only.</p>

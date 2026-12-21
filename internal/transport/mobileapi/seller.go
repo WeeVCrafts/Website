@@ -86,18 +86,28 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 		}
 		var changes struct {
 			Verified bool
+			Packed   *ports.Parcel
+			Variant  int64
 			Carton   *packaging.Carton
 			Item     *packaging.Item
 		}
 		if !decodeJSON(w, r, &changes) {
 			return
 		}
-		if !changes.Verified || (changes.Carton == nil) == (changes.Item == nil) {
+		count := 0
+		for _, given := range []bool{changes.Carton != nil, changes.Item != nil, changes.Packed != nil} {
+			if given {
+				count++
+			}
+		}
+		if !changes.Verified || count != 1 {
 			writeError(w, 422, "INVALID_PACKING", "Confirm one set of measured dimensions.")
 			return
 		}
 		var saveErr error
-		if box := changes.Carton; box != nil {
+		if changes.Packed != nil {
+			saveErr = h.deps.Marketplace.ConfirmMissingParcel(r.Context(), session.UserID, changes.Variant, *changes.Packed)
+		} else if box := changes.Carton; box != nil {
 			box.ID = 0
 			saveErr = h.deps.Marketplace.SaveSellerCarton(r.Context(), session.UserID, *box)
 		} else {

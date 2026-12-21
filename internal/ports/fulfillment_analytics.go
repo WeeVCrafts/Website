@@ -1,5 +1,10 @@
 package ports
 
+type ShippingSignal struct {
+	Name, LastIssue, LastIssueAt string
+	Attempts, Failures           int64
+}
+
 type CourierLaneMetric struct {
 	Courier          string
 	DestinationState string
@@ -40,6 +45,8 @@ type FulfillmentAnalytics struct {
 }
 
 type FreightOverview struct {
+	MonitoringSince                                                                   string
+	Activity                                                                          []ShippingSignal
 	MatchedSellerOrders, CustomerShipping, CarrierCost, ShippingDiscount              int64
 	Variants, Missing, Wrapped, Cartons, PendingInvoices, Discrepancies, MissingCosts int64
 	Billed, Material, WeightCharges, Booked, MatchedBill, MatchedBooking              int64

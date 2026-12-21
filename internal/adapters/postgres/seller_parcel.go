@@ -90,6 +90,9 @@ func (r *MarketplaceRepository) SellerParcelSetup(ctx context.Context, actor, be
 	if err != nil {
 		return data, err
 	}
+	if err = r.packingDrafts(ctx, seller, &data); err != nil {
+		return data, err
+	}
 	data.Cartons, data.PackingPickups, err = r.readSellerCartons(ctx, seller)
 	return data, err
 }

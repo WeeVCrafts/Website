@@ -6,6 +6,7 @@ import (
 	"regexp"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -112,6 +113,7 @@ func (r *MarketplaceRepository) FreightOverview(ctx context.Context, actor int64
 	if a.role != "super_admin" {
 		return f, ports.ErrForbidden
 	}
+	f.MonitoringSince, f.Activity = observability.Snapshot()
 	err = r.readSource().QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE shipping_weight_g<100 OR least(shipping_length_cm,shipping_width_cm,shipping_height_cm)<1),
  count(pm.variant_id),(SELECT count(*) FROM seller_packaging_cartons WHERE active)
  FROM marketplace_variant_readiness v LEFT JOIN variant_packaging_measurements pm ON pm.variant_id=v.variant_id`).Scan(&f.Variants, &f.Missing, &f.Wrapped, &f.Cartons)

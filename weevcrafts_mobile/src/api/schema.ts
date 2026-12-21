@@ -5914,6 +5914,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mobile/diagnostics/workspace-error": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Count a signed-in mobile workspace failure without any diagnostic payload */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Aggregate count recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/seller/packaging": {
         parameters: {
             query?: never;
@@ -5955,11 +5990,18 @@ export interface paths {
                     "application/json": {
                         /** @enum {boolean} */
                         Verified: true;
+                        Variant?: number;
+                        Packed?: {
+                            WeightGrams: number;
+                            LengthCM: number;
+                            WidthCM: number;
+                            HeightCM: number;
+                        };
                         /** @description Inside and Outside dimensions in mm with Tare Filler and MaxGross in grams and MaterialCents in paise */
                         Carton?: Record<string, never>;
                         /** @description Variant with Product and Wrapped dimensions in mm and weights in grams */
                         Item?: Record<string, never>;
-                    } & (unknown | unknown);
+                    } & (unknown | unknown | unknown);
                 };
             };
             responses: {
@@ -6729,7 +6771,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** Record a verified Shiprocket statement line as Super Admin */
+        /** Record a verified Shiprocket statement or one line as Super Admin */
         post: {
             parameters: {
                 query?: never;
@@ -6740,12 +6782,16 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
-                        Tracking: string;
-                        Key: string;
+                        /** @description CSV with awb reference kind amount_inr columns and at most 500 entries */
+                        Statement?: string;
+                        /** @enum {boolean} */
+                        Confirmed?: true;
+                        Tracking?: string;
+                        Key?: string;
                         /** @enum {string} */
-                        Kind: "invoice" | "weight" | "rto" | "credit";
-                        FreightCents: number;
-                    };
+                        Kind?: "invoice" | "weight" | "rto" | "credit";
+                        FreightCents?: number;
+                    } & (unknown | unknown);
                 };
             };
             responses: {

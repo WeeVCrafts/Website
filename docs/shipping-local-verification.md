@@ -65,3 +65,41 @@ For rollback, pause new checkout and bookings, reconcile in-flight orders and re
 ### Local verification of the combined application
 
 The application at feb5f9f passed the Docker journeys in Chromium and WebKit, object storage checks, four shipping checks, 14 authenticated marketplace checks, 19 customer layout checks, 18 storefront checks, two fulfillment navigation checks and three finance checks. The delivery suite initially failed because ArrowDown and Enter left a native macOS select on its first option. This was reproduced on a plain select. Using the native keyboard shortcut F for Faster delivery passed all eight tests including placement, price and plan assertions. Only the test changed. Mobile schema compatibility, type checking and 19 unit tests passed. Lint has two existing warnings in studio.tsx.
+
+## Follow-up after 7d6a532 — local operations changes
+
+Seller Studio → Fulfillment → Parcel profiles lists up to 25 missing active options at a time. The mobile packing editor shows the same drafts. Starter measurements are estimates, never confirmed catalogue records. Bouquet drafts use 500 g and 45 × 20 × 15 cm. Idol drafts use 1,500 g and 30 × 25 × 20 cm. Other missing options start at 500 g and 25 × 20 × 10 cm. Sellers must check the sealed package. A concurrent correction takes precedence over a stale draft. Compact, padded and long carton templates propose dimensions and weights. The seller must check usable inside dimensions, tare, filler, actual load rating, cost, stock and pickup. The system does not infer fragile handling or safe stacking from a product name.
+
+### Carrier statements
+
+Super Admin → Fulfillment → Analytics accepts the [statement template](shipping-statement-template.csv) on web and pasted CSV on mobile. This is a normalized import format. Map a carrier billing export into these four columns. Keep the AWB as text including leading zeroes. Reference each invoice line uniquely. Use one base invoice per AWB and separate weight, rto and credit lines. Amounts are positive rupees with up to two decimals. The system subtracts credits. Limit each file to 500 entries and 256 KiB. Exclude addresses, names, phone numbers and payment information.
+
+An example using fictitious data follows.
+
+```csv
+awb,reference,kind,amount_inr
+0001234567,INV-17/1,invoice,80.00
+0001234567,INV-17/2,weight,15.00
+0001234567,CN-18/1,credit,5.00
+```
+
+The resulting billed cost is ₹90. Exact replays are safe. Duplicate references within a file, unknown or ambiguous AWBs, invalid amounts and conflicting replays cancel the entire import. No payout or customer charge changes. A verified carrier feed is still needed for unattended retrieval.
+
+### Activity monitoring
+
+The Super Admin shipping panel shows per-server attempt counts, failures, last issue category and UTC timestamp since process start. Fixed categories restrict log content. Warning logs are limited to one per operation per minute. A signed-in mobile workspace error reports only that a screen failed, at most once per minute per app session. It sends no stack trace, customer details, payment fields or raw messages to this endpoint. Reports require connectivity. Native crashes and devices running older bundles are outside this signal. Server restarts reset counters. No external monitoring account was provisioned.
+
+Physical phones excluded from this local follow-up by owner request. The previous release exception has been used. No new deployment or mobile distribution.
+
+### Follow-up verification
+
+Passed targeted Go tests on isolated Docker PostgreSQL, handler and monitoring tests, Go vet, architecture checks, five browser checks and mobile contracts, types and 19 unit tests. Lint reports two pre-existing warnings in studio.tsx. Inspected seller and Super Admin forms at 390 and 1440 pixels. A local phone-width browser submitted three synthetic invoice rows and a verified seller draft successfully. PostgreSQL recorded ₹90 net and one measured variant. A deliberately unmatched file produced no booking changes and an aggregate error category on the dashboard. No live transactions or physical device runs.
+
+### Follow-up release decision
+
+After the local checks above, the owner explicitly approved pushing all remaining
+changes to main and verifying auto-deployment. The physical device waiver applies
+to this release only. The commit containing this entry identifies the candidate.
+There are no new migrations. Recovery uses a revert of this release while
+retaining all confirmed parcels and statement entries. Mobile distribution
+remains separate.

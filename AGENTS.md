@@ -105,3 +105,10 @@ changes to main with automatic deployment after available local checks pass.
 Physical Android and iPhone testing remains blocked. This exception applies
 only to this release. It does not authorize mobile distribution or change the
 device requirements for later releases. See docs/shipping-local-verification.md.
+
+## Shipping operations follow-up exception
+
+The owner approved one additional main push and automatic deployment of the
+shipping operations changes following 7d6a532, with physical phone testing
+waived for this release. This does not authorize mobile distribution or
+waive checks for later releases.

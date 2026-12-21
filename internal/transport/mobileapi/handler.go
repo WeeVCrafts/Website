@@ -21,6 +21,7 @@ import (
 	applicationpayment "github.com/wecratfs/commerce/internal/application/payment"
 	applicationprivacy "github.com/wecratfs/commerce/internal/application/privacy"
 	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -135,6 +136,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case path == "/diagnostics/workspace-error":
+		if r.Method != http.MethodPost {
+			writeError(w, 405, "METHOD_NOT_ALLOWED", "POST required.")
+			return
+		}
+		if _, _, ok := h.requireAuthenticated(w, r); !ok {
+			return
+		}
+		observability.Observe(observability.MobileScreen, nil)
+		writeJSON(w, 200, map[string]any{"data": map[string]bool{"recorded": true}})
 	case strings.HasPrefix(path, "/public"):
 		h.servePublic(w, r, path)
 	case strings.HasPrefix(path, "/auth/") || path == "/notifications" || path == "/notifications/read":

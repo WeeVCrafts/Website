@@ -10,6 +10,7 @@ import (
 	"time"
 
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
+	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
 )
 
@@ -137,7 +138,8 @@ func (p *MarketplaceProcessor) ndr(ctx context.Context, id int64) error {
 	}
 	return p.Store.ConfirmNDRAction(ctx, id)
 }
-func (p *MarketplaceProcessor) book(ctx context.Context, id int64) error {
+func (p *MarketplaceProcessor) book(ctx context.Context, id int64) (bookingErr error) {
+	defer func() { observability.Observe(observability.BookingAttempt, bookingErr) }()
 	if p.Shipping == nil {
 		return ports.ErrShippingUnavailable
 	}

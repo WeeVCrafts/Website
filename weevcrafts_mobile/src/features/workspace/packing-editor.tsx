@@ -20,6 +20,7 @@ export function PackingEditor({ setup, first, refresh }: {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const box = mode === 'box';
+  const [variant, setVariant] = useState(0);
   const field = (key: string, label: string) => (
     <Field key={key} label={label} value={values[key] ?? ''} keyboardType={key === 'Name' ? 'default' : 'decimal-pad'}
       onChangeText={value => setValues(old => ({ ...old, [key]: value }))} />
@@ -39,7 +40,9 @@ export function PackingEditor({ setup, first, refresh }: {
     if (busy) return;
     setBusy(true);
     try {
-      const body = box ? { Carton: {
+      const body = mode === 'packed' ? { Variant: variant, Packed: {
+        WeightGrams: amount('WeightGrams'), LengthCM: amount('LengthCM'), WidthCM: amount('WidthCM'), HeightCM: amount('HeightCM'),
+      }} : box ? { Carton: {
         Name: values.Name?.trim(), Pickup: pickup, Inside: dimensions('Inside'), Outside: dimensions('Outside'),
         Tare: amount('Tare'), Filler: amount('Filler'), MaxGross: amount('MaxGross'),
         Available: values.Stock?.trim() ? amount('Stock') : null, MaterialCents: amount('Cost',100,true),
@@ -64,11 +67,26 @@ export function PackingEditor({ setup, first, refresh }: {
   return <Card>
     <Subheading>Packing readiness</Subheading>
     <Copy>{setup.WrappedVariants} of {setup.TotalVariants} wrapped · {setup.MissingVariants} missing parcel measurements</Copy>
+    {setup.Drafts?.length ? <Copy>Missing parcels · These are estimates. Check each sealed package before saving.</Copy> : null}
+    {setup.Drafts?.map(d => <Action secondary key={d.Variant} label={d.Product+' · '+d.SKU} onPress={() => {
+      setVariant(d.Variant); setMode('packed'); setMessage('');
+      setValues(Object.fromEntries(Object.entries(d.Parcel).map(([k,v]) => [k,String(v)])));
+    }}/>)}
+    {mode === 'packed' ? <View>
+      <Copy>{setup.Drafts?.find(d => d.Variant === variant)?.Product} · Check and correct the estimates</Copy>
+      {field('WeightGrams','Packed weight (g)')}{field('LengthCM','Length (cm)')}{field('WidthCM','Width (cm)')}{field('HeightCM','Height (cm)')}
+      <Action label="Save measured parcel" disabled={busy} onPress={() => setConfirm(true)} />
+    </View> : null}
+    {setup.BoxStarters?.length ? <Copy>Example boxes · Check inside and outside sizes, tare and capacity before saving.</Copy> : null}
+    {setup.BoxStarters?.map(b => <Action secondary key={b.Name} label={b.Name+' · '+b.L+' × '+b.W+' × '+b.H+' cm'} onPress={() => {
+      setMode('box'); setMessage(''); setValues({ Name:b.Name, InsideL:String(b.L-1),InsideW:String(b.W-1),InsideH:String(b.H-1),
+        OutsideL:String(b.L),OutsideW:String(b.W),OutsideH:String(b.H), Tare:String(b.Tare),Filler:String(b.Filler),MaxGross:String(b.MaxGross) });
+    }}/>)}
     {setup.Cartons?.map(c => <Copy key={c.ID}>{c.Name} · {c.Pickup} · {c.Available ?? 'Stock untracked'}</Copy>)}
-    <ChipBar value={mode} onChange={next => { setMode(next); setMessage(''); }} options={[
+    <ChipBar value={mode} onChange={next => { setMode(next); setValues({}); setMessage(''); }} options={[
       {label:'Overview',value:'closed'},{label:'Box',value:'box'},{label:'Item 1',value:'item'},
     ]} />
-    {mode === 'closed' ? null : !box && !first ? <Copy>Select item 1 above to measure a variant.</Copy> : <>
+    {mode === 'closed' || mode === 'packed' ? null : !box && !first ? <Copy>Select item 1 above to measure a variant.</Copy> : <>
       <Copy>{box ? 'Use the same name and pickup to replace a box for future orders.' : first?.Product + ' · ' + first?.SKU}</Copy>
       <ChipBar value={pickup} onChange={setPickup} options={[{label:'Primary pickup',value:''}, ...(setup.PackingPickups ?? []).map(p => ({label:p,value:p}))]} />
       {box ? field('Name','Box name') : null}
@@ -88,9 +106,9 @@ export function PackingEditor({ setup, first, refresh }: {
         {!fragile ? field('TopLoad','Safe weight on top (g, default 0)') : null}
       </>}
       <Action label="Review measurements" disabled={busy} onPress={() => setConfirm(true)}/>
+    </>}
       <ConfirmActionModal visible={confirm} title="Confirm measurements" message="I measured this box or product and verified the pickup location. These details affect future delivery prices."
         confirmLabel="Save" busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void save()}/>
-    </>}
     {message ? <Copy>{message}</Copy> : null}
   </Card>;
 }

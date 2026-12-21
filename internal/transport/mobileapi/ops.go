@@ -2705,9 +2705,28 @@ func (h *Handler) opsShippingReadiness(w http.ResponseWriter, r *http.Request, s
 	if r.Method == http.MethodPost && h.deps.Marketplace != nil {
 		var entry struct {
 			Tracking, Key, Kind string
+			Statement           *string
+			Confirmed           bool
 			FreightCents        int64
 		}
 		if !decodeJSON(w, r, &entry) {
+			return
+		}
+		if entry.Statement != nil {
+			if !entry.Confirmed || entry.Key != "" || entry.Tracking != "" || entry.Kind != "" || entry.FreightCents != 0 {
+				writeError(w, 422, "INVALID_STATEMENT", "Confirm a single statement import.")
+				return
+			}
+			count, row, err := h.deps.Marketplace.ImportFreightStatement(r.Context(), s.UserID, *entry.Statement)
+			if err != nil {
+				if row > 0 {
+					writeError(w, 422, "INVALID_STATEMENT", fmt.Sprintf("Nothing saved. Check statement row %d.", row))
+					return
+				}
+				mapServiceError(w, err, "Statement import unavailable.")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"data": map[string]any{"status": "saved", "lines": count}})
 			return
 		}
 		err := h.deps.Marketplace.Act(r.Context(), s.UserID, ports.MarketplaceCommand{Action: "record_freight", Tracking: entry.Tracking, Key: entry.Key, Kind: entry.Kind, FreightCents: entry.FreightCents})

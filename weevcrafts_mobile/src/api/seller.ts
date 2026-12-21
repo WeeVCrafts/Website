@@ -53,6 +53,8 @@ export type ProductOption = {
 };
 
 export type PackagingSetup = {
+  Drafts?: { Variant: number; Product: string; SKU: string; Parcel: { WeightGrams: number; LengthCM: number; WidthCM: number; HeightCM: number } }[] | null;
+  BoxStarters?: { Name: string; L: number; W: number; H: number; Tare: number; Filler: number; MaxGross: number }[] | null;
   Cartons?: { ID: number; Name: string; Pickup: string; Available?: number | null }[] | null;
   PackingPickups?: string[] | null;
   TotalVariants?: number;

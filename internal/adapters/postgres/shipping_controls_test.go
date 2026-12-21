@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/jackc/pgx/v5"
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
 	"github.com/wecratfs/commerce/internal/domain/packaging"
 	"github.com/wecratfs/commerce/internal/ports"
-	"sync/atomic"
-	"testing"
-	"time"
 )
 
 func TestShippingMixedPackingAndRecovery(t *testing.T) {
@@ -85,6 +86,23 @@ func TestShippingPerformanceAndFreight(t *testing.T) {
 	t.Cleanup(func() {
 		x.pool.Exec(context.Background(), `DELETE FROM shipment_freight_entries WHERE package_id=$1`, id)
 	})
+	header := "awb,reference,kind,amount_inr\n"
+	line := awb + "," + awb + "/1,invoice,80.00\n"
+	if _, _, err := x.repo.ImportFreightStatement(ctx, x.f.ownerID, header+line); !errors.Is(err, ports.ErrForbidden) {
+		t.Fatal(err)
+	}
+	if _, bad, err := x.repo.ImportFreightStatement(ctx, x.admin, header+line+"ZZZ-unknown,INV-2,weight,2"); !errors.Is(err, ports.ErrShippingInput) || bad != 3 {
+		t.Fatal(err, bad)
+	}
+	var count int
+	if err := x.pool.QueryRow(ctx, `SELECT count(*) FROM shipment_freight_entries WHERE package_id=$1`, id).Scan(&count); err != nil || count != 0 {
+		t.Fatal(err, count)
+	}
+	for range 2 {
+		if n, bad, err := x.repo.ImportFreightStatement(ctx, x.admin, header+line+awb+","+awb+"/weight,weight,15.00"); err != nil || n != 2 || bad != 0 {
+			t.Fatal(err, n, bad)
+		}
+	}
 	cmd := ports.MarketplaceCommand{Action: "record_freight", Kind: "invoice", Tracking: awb, Key: awb + "/1", FreightCents: 8000}
 	if err := x.repo.Act(ctx, x.f.ownerID, cmd); !errors.Is(err, ports.ErrForbidden) {
 		t.Fatal("seller entry", err)
@@ -448,5 +466,48 @@ func TestShippingSupportPolicy(t *testing.T) {
 	d := deliveryDecision{method: "shiprocket", rate: ports.CourierOption{RateCents: 8500}}
 	if got := shippingSupport(280000, 0, false, []deliveryDecision{d, d, d}); got != 10000 {
 		t.Fatal(got)
+	}
+}
+
+func TestSellerParcelDraftsRequireConfirmation(t *testing.T) {
+	x := newMarketplaceFixture(t)
+	ctx := t.Context()
+	if _, err := x.pool.Exec(ctx, `UPDATE product_variants SET shipping_weight_g=0,shipping_length_cm=0,shipping_width_cm=0,shipping_height_cm=0 WHERE id=$1`, x.f.variantID); err != nil {
+		t.Fatal(err)
+	}
+	data, err := x.repo.SellerParcelSetup(ctx, x.f.ownerID, 0)
+	if err != nil || len(data.Drafts) != 1 || data.MissingVariants != 1 || len(data.BoxStarters) != 3 {
+		t.Fatal(err, data)
+	}
+	d := data.Drafts[0]
+	if err = x.repo.ConfirmMissingParcel(ctx, x.admin, d.Variant, d.Parcel); !errors.Is(err, ports.ErrForbidden) {
+		t.Fatal(err)
+	}
+	if err = x.repo.ConfirmMissingParcel(ctx, x.f.ownerID, d.Variant, ports.Parcel{}); !errors.Is(err, ports.ErrShippingInput) {
+		t.Fatal(err)
+	}
+	d.Parcel = starterParcel("Wooden Ganesha Idol")
+	if err = x.repo.ConfirmMissingParcel(ctx, x.f.ownerID, d.Variant, d.Parcel); err != nil {
+		t.Fatal(err)
+	}
+	if err = x.repo.ConfirmMissingParcel(ctx, x.f.ownerID, d.Variant, starterParcel("Bouquet")); !errors.Is(err, ports.ErrFulfillmentConflict) {
+		t.Fatal(err)
+	}
+	data, err = x.repo.SellerParcelSetup(ctx, x.f.ownerID, 0)
+	if err != nil || len(data.Drafts) != 0 || data.MissingVariants != 0 {
+		t.Fatal(err, data)
+	}
+}
+
+func TestStatementValidation(t *testing.T) {
+	header := "awb,reference,kind,amount_inr\n"
+	for _, raw := range []string{header, header + "AAA,ref,weight,0", header + "AAA,ref,weight,0.009", header + "AAA,ref,invoice,-2", header + "AAA,ref,invalid,2", header + "AAA,ref,invoice,2\nBBB,ref,weight,3", "awb,awb,kind,amount_inr\nAAA,ref,credit,2"} {
+		if _, _, err := parseStatement(raw); !errors.Is(err, ports.ErrShippingInput) {
+			t.Fatal(raw, err)
+		}
+	}
+	lines, _, err := parseStatement("\ufeffreference,AWB,AMOUNT_INR,kind\r\nINV-21/1,000123,34.5,Invoice")
+	if err != nil || len(lines) != 1 || lines[0].entry.FreightCents != 3450 || lines[0].entry.Tracking != "000123" {
+		t.Fatal(lines, err)
 	}
 }

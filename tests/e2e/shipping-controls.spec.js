@@ -70,3 +70,35 @@ test('Customer can expedite only one maker and switch back by keyboard', async (
   await expect(fast).toBeFocused();
   await expect(page.locator('[data-quote-shipping]')).toHaveAttribute('data-cents','10000');
 });
+
+test('Carton examples remain drafts and unmatched statements fail safely',async ({browser})=>{
+  const base=fs.readFileSync(preview,'utf8').trim();
+  expect(new URL(base).hostname).toBe('127.0.0.1');
+  const roles=JSON.parse(fs.readFileSync(fixture,'utf8')).Roles;
+  for (const role of ['seller','super_admin']) {
+    const context=await browser.newContext({viewport:{width:390,height:920}});
+    await context.addCookies([{name:'wecratfs_session',value:roles[role].Token,url:base,httpOnly:true,sameSite:'Lax'}]);
+    const page=await context.newPage();
+    await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+    if (role==='seller') {
+      await page.goto(base+'/seller-admin/setup?kind=parcel');
+      await page.getByRole('link',{name:/Padded · 30/}).click();
+      const box=page.locator('form:has(input[value="save_carton"])');
+      await expect(box.locator('[name="inner_l_cm"]')).toHaveValue('29');
+      await expect(box.locator('[name="outer_l_cm"]')).toHaveValue('30');
+      await expect(box.locator('[name="verified"]')).not.toBeChecked();
+    } else {
+      await page.goto(base+'/super-admin/fulfillment?tab=analytics');
+      await expect(page.getByText('Mobile workspace errors',{exact:true})).toBeVisible();
+      await page.getByText('Import a freight statement',{exact:true}).click();
+      const form=page.locator('form:has(input[value="import_freight"])');
+      await form.locator('input[type=file]').setInputFiles({name:'test.csv',mimeType:'text/csv',buffer:Buffer.from('awb,reference,kind,amount_inr\nUNMATCHED-TEST,TEST/1,invoice,100.00')});
+      await form.locator('input[type=checkbox]').check();
+      await form.getByRole('button',{name:'Match and record charges'}).click();
+      await expect(page.locator('body')).toContainText('No rows saved. Check CSV row 2');
+      await page.goto(base+'/super-admin/fulfillment?tab=analytics');
+      await expect(page.locator('section[aria-labelledby="shipping-costs"]')).toContainText('Statement validation or matching failed');
+    }
+    await context.close();
+  }
+});
