@@ -8643,6 +8643,8 @@ export interface paths {
                 content: {
                     "application/json": {
                         postal_code?: string;
+                        /** @description Include the display rows for the same cart or Buy Now intent. */
+                        include_items?: boolean;
                         intent?: string;
                         coupon_code?: string;
                         use_store_credit?: boolean;
@@ -9757,6 +9759,17 @@ export interface components {
                 cash_due_cents: number;
                 item_count: number;
                 available: boolean;
+                /** @description Optional mobile checkout line items for the quoted cart or Buy Now intent. */
+                items?: {
+                    /** Format: int64 */
+                    variant_id: number;
+                    product_name: string;
+                    variant_name: string;
+                    image_url?: string;
+                    quantity: number;
+                    /** Format: int64 */
+                    line_total_cents: number;
+                }[];
                 shipping_pending?: boolean;
                 /** @description Included in discount_cents. Shipping amounts are before support. */
                 shipping_support_cents?: number;

@@ -262,6 +262,7 @@ type CartItem struct {
 	ProductID          int64  `json:"product_id"`
 	ProductSlug        string `json:"product_slug"`
 	ProductName        string `json:"product_name"`
+	ImageURL           string `json:"image_url,omitempty"`
 	VariantName        string `json:"variant_name"`
 	SKU                string `json:"sku"`
 	Quantity           int    `json:"quantity"`

@@ -21,6 +21,7 @@ export type Cart = {
 };
 
 export type Quote = {
+  items?: CartItem[];
   cart_id?: number;
   subtotal_cents: number;
   shipping_cents: number;
@@ -33,7 +34,8 @@ export type Quote = {
   delivery_plan_key?: string;
   estimated_arrival?: string;
   policy_revision?: number;
-  credit_applied_cents?: number;
+  credit_available_cents?: number;
+  credit_cents?: number;
   cart_items_key?: string;
   delivery_shipments?: {
     variant_id: number;

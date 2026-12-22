@@ -25,7 +25,7 @@ const DEFAULT_HERO_SLIDES: PublicHeroSlide[] = [
     text: 'Discover handmade pieces from independent Indian makers — timeless crafts and richer homes.',
     image: '/assets/images/customer/craft-banner.webp',
     mobile_image: '/assets/images/customer/craft-mobile-banner.webp',
-    alt: 'Indian artisan working in a craft studio',
+    alt: 'Handcrafted pottery in warm natural tones',
     button: { label: 'Shop collections', url: '/products' },
   },
   {

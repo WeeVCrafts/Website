@@ -168,7 +168,7 @@ func seoHandler(pool *pgxpool.Pool, publicURL string) (http.HandlerFunc, http.Ha
 			}
 		}
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-		w.Header().Set("Cache-Control", "public, max-age=3600, s-maxage=86400")
+		w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=900")
 		if r.Method == http.MethodHead {
 			return
 		}

@@ -137,10 +137,18 @@ func pageRobots(p viewmodels.CustomerPage) string {
 	if p.StorefrontPreview {
 		return "noindex,nofollow,noarchive"
 	}
+	if emptyCategoryListing(p) {
+		return "noindex,follow"
+	}
 	if pageIsIndexable(p) {
 		return "index,follow"
 	}
 	return "noindex,nofollow"
+}
+
+func emptyCategoryListing(p viewmodels.CustomerPage) bool {
+	return (p.Route == "/products" && p.Category != "" || strings.HasPrefix(p.Route, "/categories/")) &&
+		p.TotalResults == 0 && len(p.Products) == 0
 }
 
 func pageCanonicalURL(p viewmodels.CustomerPage) string {
@@ -159,6 +167,9 @@ func pageCanonicalURL(p viewmodels.CustomerPage) string {
 		path = "/" + path
 	}
 	canonical := base + path
+	if p.Route == "/products" && emptyCategoryListing(p) {
+		return canonical + "?category=" + url.QueryEscape(p.Category)
+	}
 	if p.Page > 1 && (p.Route == "/products" || strings.HasPrefix(p.Route, "/categories/")) {
 		canonical += "?page=" + strconv.Itoa(p.Page)
 	}

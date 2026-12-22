@@ -144,3 +144,13 @@
  .homepage-introduction h2 {font-size:19px;line-height:1.3;}
  .homepage-introduction p {font-size:13.5px;line-height:1.55;}
 }
+
+/* The new illustration fills the right-hand space used by the old caption. */
+.storefront-body.homepage-reference .reference-hero .hero:has(img[src*="/craft-banner"],img[data-src*="/craft-banner"]) .hero-note {display:none;}
+@media (min-width:600px) and (max-width:800px) {
+  .storefront-body.homepage-reference .reference-hero .hero-copy {width:56%;}
+  .storefront-body.homepage-reference .reference-hero .hero-image::after {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(90deg,var(--brand-paper,#fffdf8),rgba(255,253,248,.9) 45%,transparent 76%);
+  }
+}

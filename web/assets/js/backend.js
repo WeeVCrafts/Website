@@ -279,7 +279,6 @@
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": this.csrf, "HX-Request": "true" },
         body: new URLSearchParams({ delta: String(delta), variant_id: String(variantID || "") }).toString()
       }).then(async function (response) { if (!response.ok) throw new Error(messageFrom(response, await response.json().catch(function () { return {}; }))); });
-      return this.cart();
     }
 
     async removeCart(slug, variantID) {
@@ -288,18 +287,15 @@
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": this.csrf, "HX-Request": "true" },
         body: new URLSearchParams({ remove: "true", variant_id: String(variantID || "") }).toString()
       }).then(async function (response) { if (!response.ok) throw new Error(messageFrom(response, await response.json().catch(function () { return {}; }))); });
-      return this.cart();
     }
 
     async addCart(slug, quantity, selectedVariantId) {
-      const product = await this.product(slug);
-      if (!product || !product.variantId) throw new Error("This product is unavailable for your cart.");
-      const variantId = Number(selectedVariantId) || Number(product.variantId);
+      const variantId = Number(selectedVariantId) || Number((await this.product(slug))?.variantId);
+      if (!variantId) throw new Error("This product is unavailable for your cart.");
       await this.call(ROOT + "/cart/add", {
         method: "POST", authenticated: true,
         body: { variant_id: variantId, quantity: Number(quantity || 1) }
       });
-      return this.cart();
     }
     async moveCartToWishlist(slug, variantID) {
       const response = await fetch(this.base + "/ui/wishlist/" + encodeURIComponent(slug), {
@@ -308,7 +304,6 @@
         body: new URLSearchParams({ source: "cart", variant_id: String(variantID || "") }).toString()
       });
       if (!response.ok) throw new Error("The item could not be moved to the wishlist.");
-      return this.cart();
     }
 
     async wishlistSummary() {
@@ -322,21 +317,20 @@
       return result;
     }
 
-    async addWishlist(slug) {
-      const product = await this.product(slug);
-      if (!product || !Number.isSafeInteger(product.id) || product.id <= 0) throw new Error("This product is unavailable. Refresh the page and try again.");
-      await this.call(ROOT + "/wishlist/add", { method: "POST", authenticated: true, body: { product_id: product.id } });
+    async addWishlist(slug, renderedID) {
+      const id = Number(renderedID) || (await this.product(slug))?.id;
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error("This product is unavailable. Refresh the page and try again.");
+      await this.call(ROOT + "/wishlist/add", { method: "POST", authenticated: true, body: { product_id: id } });
     }
 
-    async removeWishlist(slug) {
-      const product = await this.product(slug);
-      if (!product || !Number.isSafeInteger(product.id) || product.id <= 0) throw new Error("This product is unavailable. Refresh the page and try again.");
-      await this.call(ROOT + "/wishlist/" + product.id, { method: "DELETE", authenticated: true });
+    async removeWishlist(slug, renderedID) {
+      const id = Number(renderedID) || (await this.product(slug))?.id;
+      if (!Number.isSafeInteger(id) || id <= 0) throw new Error("This product is unavailable. Refresh the page and try again.");
+      await this.call(ROOT + "/wishlist/" + id, { method: "DELETE", authenticated: true });
     }
 
     async buyNow(slug, quantity, selectedVariantId, key) {
-      const product=await this.product(slug);
-      const variantId=Number(selectedVariantId)||Number(product?.variantId);
+      const variantId = Number(selectedVariantId) || Number((await this.product(slug))?.variantId);
       if(!variantId)throw new Error('Choose an available product option.');
       return unwrap(await this.call(ROOT+'/checkout/intents',{method:'POST',authenticated:true,headers:{'Idempotency-Key':key},body:{variant_id:variantId,quantity:Number(quantity||1)}}));
     }

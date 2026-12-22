@@ -35,7 +35,7 @@ func HomeHero() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = HeroSlide("Crafted in India. Made to be cherished.", "Discover handmade pieces from independent Indian makers — timeless crafts, richer homes and stronger communities.", "/assets/images/customer/craft-banner.webp", "Indian artisan working in a craft studio", "/products", "Shop collections", true).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = HeroSlide("Crafted in India. Made to be cherished.", "Discover handmade pieces from independent Indian makers — timeless crafts, richer homes and stronger communities.", "/assets/images/customer/craft-banner.webp", "Handcrafted pottery in warm natural tones", "/products", "Shop collections", true).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

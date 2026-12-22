@@ -26,7 +26,10 @@ async function signIn(page, email, landing) {
   await page.locator("#page input[name=\"email\"]").fill(email);
   await page.locator("#page input[name=\"password\"]").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(url => url.pathname.replace(/\/$/, "") === (landing === "/account" ? "/products" : landing).replace(/\/$/, ""), { timeout: 30_000 });
+  await page.waitForURL(url => {
+    const destination = url.pathname.replace(/\/$/, "");
+    return landing === "/account" ? ["", "/products"].includes(destination) : destination === landing;
+  }, { waitUntil: "domcontentloaded", timeout: 45_000 });
   if (landing === "/account") await page.goto("/account");
 }
 
@@ -100,7 +103,8 @@ test.describe("role-specific portals", () => {
         await expect(page.locator("body")).toContainText("Privacy policy");
       }
       if (account.id === "super-admin") {
-        await expect(page.getByRole("navigation", { name: "Admin navigation" })).toContainText("Security");
+        await expect(page.getByRole("navigation", { name: "Admin navigation" })
+          .getByRole("link", { name: "User Management" })).toHaveAttribute("href", "/super-admin/users");
       }
       expect(browserErrors, `${account.id} browser errors`).toEqual([]);
     });

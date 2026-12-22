@@ -34,7 +34,7 @@
   const CHECKOUT_KEY=SHOPPING_CHECKOUT_KEY+(checkoutIntent?':'+checkoutIntent:'');
   let backend = null;
   let backendError = null;
-  let authenticated = Boolean(document.querySelector('form[action="/logout"]'));
+  let authenticated = Boolean(document.querySelector('form[action="/logout"], [data-checkout-signed-in]'));
   let razorpayLoader = null;
   let drawerRestoreFocus = null;
   let checkoutInFlight = false;
@@ -122,19 +122,6 @@
   function markReady(element) {
     if (element) element.dataset.backendReady = "true";
   }
-
-  function priceMarkup(product) {
-    return "<div class=\"price\"><strong>" + money(product.priceCents) + "</strong>" +
-      (product.compareAtCents > product.priceCents ? "<del>" + money(product.compareAtCents) + "</del>" : "") + "</div>";
-  }
-
-
-  function savedMarkup(product) {
-    const slug = esc(product.slug);
-    return "<article class=\"saved-card\" data-product=\"" + slug + "\"><div class=\"saved-media\"><a href=\"/products/" + slug + "\" tabindex=\"-1\" aria-hidden=\"true\"><img src=\"" + esc(product.image) + "\" alt=\"" + esc(product.name) + "\" width=\"320\" height=\"346\"/></a><button class=\"heart is-active\" aria-pressed=\"true\" type=\"button\" data-backend-action=\"wishlist-remove\" data-product-slug=\"" + slug + "\" aria-label=\"Remove from wishlist\"><svg class=\"wishlist-heart-icon\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z\"></path></svg></button></div><div class=\"saved-copy\"><span class=\"badge\">" + (product.available > 0 ? "In stock" : "Sold out") + "</span><h3><a href=\"/products/" + slug + "\">" + esc(product.name) + "</a></h3><p>By " + esc(product.seller) + "</p>" + priceMarkup(product) + "<small class=\"availability\">" + (product.available > 0 ? "In stock" : "Currently unavailable") + "</small><div><a class=\"primary-button\" href=\"/products/" + slug + "\">View product</a><button class=\"text-button\" type=\"button\" data-backend-action=\"wishlist-remove\" data-product-slug=\"" + slug + "\" aria-label=\"Remove from wishlist\">Remove</button></div></div></article>";
-  }
-
-
 
   function orderDate(value) {
     const date = new Date(value);
@@ -235,30 +222,6 @@
     });
   }
 
-  function renderCartDrawer(cart, signedIn) {
-    const drawer = document.querySelector("[data-backend-cart-drawer]");
-    if (!drawer) return;
-    const itemsHost = drawer.querySelector("[data-cart-drawer-items]");
-    const summary = drawer.querySelector("[data-cart-drawer-summary]");
-    const countLabel = drawer.querySelector("[data-cart-drawer-count]");
-    const items = cart.items || [];
-    const count = cartItemCount(items);
-    if (countLabel) countLabel.textContent = count + " item" + (count === 1 ? "" : "s") + " from independent Indian makers";
-    if (itemsHost) {
-      if (!signedIn) {
-        itemsHost.innerHTML = '<div class="empty-state">' + iconHTML('person') + '<h3>Sign in to see your cart</h3><p>Your saved items will follow you across devices.</p><a class="primary-button" href="/login">Sign in</a></div>';
-      } else if (!items.length) {
-        itemsHost.innerHTML = '<div class="empty-state">' + iconHTML('shopping_bag') + '<h3>Your cart is empty</h3><p>Browse handmade treasures and bring a little India home.</p><a class="primary-button" href="/products">Continue shopping</a></div>';
-      } else {
-        itemsHost.innerHTML = items.map(cartItemMarkup).join("");
-        wireCartLineActions(itemsHost, items);
-      }
-    }
-    if (summary) {
-      summary.hidden = !signedIn || !items.length;
-    }
-  }
-
   function openCartDrawer(trigger) {
     const drawer = document.querySelector("[data-backend-cart-drawer]");
     if (!drawer) return;
@@ -279,101 +242,34 @@
     drawerRestoreFocus = null;
   }
 
-  function cartItemMarkup(item) {
-    const slug = esc(item.slug);
-      return "<article class=\"cart-seller\"><div class=\"cart-seller-head\"><div>" + iconHTML('storefront') + "<b>" + esc(item.seller) + "</b></div></div><div class=\"cart-line\"><img src=\"" + esc(item.image) + "\" alt=\"" + esc(item.name) + "\" width=\"160\" height=\"173\"/><div class=\"cart-line-copy\"><span class=\"badge\">" + (item.available > 0 ? "In stock" : "Sold out") + "</span><h2>" + esc(item.name) + "</h2><p class=\"cart-variant\">Option: <b>" + esc(item.optionLabel || "Standard") + "</b></p><div class=\"price\"><strong>" + money(item.priceCents) + "</strong>" + (item.compareAtCents > item.priceCents ? "<del>" + money(item.compareAtCents) + "</del>" : "") + "</div></div><div class=\"cart-line-actions\"><span class=\"quantity-control\"><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-1\" aria-label=\"Decrease quantity\">-</button><output aria-live=\"polite\">" + Number(item.quantity || 0) + "</output><button type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"1\" aria-label=\"Increase quantity\">+</button></span><button class=\"text-button\" type=\"button\" data-backend-action=\"cart-change\" data-product-slug=\"" + slug + "\" data-delta=\"-" + Number(item.quantity || 0) + "\">Remove</button><button class=\"text-button\" type=\"button\" data-backend-action=\"wishlist-move\" data-product-slug=\"" + slug + "\">Move to wishlist</button></div></div></article>";
-  }
-
-  function wireCartLineActions(host, items) {
-    if (!host) return;
-    const lines = host.querySelectorAll(".cart-line");
-    items.forEach(function (item, index) {
-      const line = lines[index];
-      if (!line) return;
-      const variantID = String(item.variantId || "");
-      // Some cart SSR responses omit media/maker metadata. Enhance only these
-      // fields from the existing product response; never replace price/quantity.
-      const photo=line.querySelector('img');
-      if(photo && item.image) {photo.src=item.image;photo.alt=item.name;}
-      const maker=line.closest('.cart-seller')?.querySelector('.cart-seller-head b');
-      if(maker && item.seller)maker.textContent=item.seller;
-      line.querySelectorAll(".quantity-control button").forEach(function (button) { button.dataset.variantId = variantID; });
-      const actions = line.querySelectorAll(".cart-line-actions > .text-button");
-      if (actions[0]) {
-        actions[0].dataset.backendAction = "cart-remove";
-        actions[0].dataset.variantId = variantID;
-        delete actions[0].dataset.delta;
-      }
-      if (actions[1]) actions[1].dataset.variantId = variantID;
-    });
-  }
-
-  async function hydrateCart(options) {
-    options = options || {};
-    const cartRoot = document.querySelector("[data-backend-cart]");
-    const wishlistRoot = document.getElementById("wishlist-grid");
-    const backendInstance = ensureBackend();
-    const user = await backendInstance.currentUser();
-    if (!user) {
-      if (cartRoot) cartRoot.querySelector(".cart-items").innerHTML = "<div class=\"empty-state\"><h2>Sign in to see your cart</h2><a class=\"primary-button\" href=\"/login\">Sign in</a></div>";
-      if (wishlistRoot) wishlistRoot.innerHTML = "<div class=\"empty-state\"><h2>Sign in to see your wishlist</h2><a class=\"primary-button\" href=\"/login\">Sign in</a></div>";
-      updateBadges({ items: [] }, []);
-      if (cartRoot) markReady(cartRoot);
-      if (wishlistRoot) markReady(wishlistRoot);
-      const emptyCartCount = document.querySelector("[data-backend-cart-count]");
-      const emptyWishlistCount = document.querySelector("[data-backend-wishlist-count]");
-      if (emptyCartCount) { emptyCartCount.textContent = "0 items from independent Indian makers"; markReady(emptyCartCount); }
-      if (emptyWishlistCount) { emptyWishlistCount.textContent = "0 items in your wishlist"; markReady(emptyWishlistCount); }
-      renderCartDrawer({ items: [] }, false);
-      if (options.open) openCartDrawer(options.trigger);
-      return;
+  let cartRefresh = 0;
+  async function hydrateCart() {
+    const request = ++cartRefresh;
+    const response = await fetch('/cart', { credentials: 'same-origin', cache: 'no-store' });
+    if (response.redirected && new URL(response.url).pathname === '/login') {
+      throw Object.assign(new Error('Sign in again to see your cart.'), { status: 401 });
     }
-    const cart = normalizeCart(await backendInstance.cart());
-    const wishlist = await backendInstance.wishlist();
-    // Reuse the maintained cart page for authoritative amounts/rows. Do not
-    // reconstruct its payable total or option/availability copy in JavaScript.
-    const cartResponse = await fetch('/cart', {credentials:'same-origin',cache:'no-store'});
-    if (!cartResponse.ok || cartResponse.redirected) throw new Error('Cart updated, but its latest summary could not be loaded. Open your cart to review it.');
-    const cartDocument = new DOMParser().parseFromString(await cartResponse.text(),'text/html');
-    const nextCart = cartDocument.querySelector('[data-backend-cart]');
+    if (!response.ok) throw new Error('Could not load the latest cart. Open your cart to review it.');
+    const latest = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const nextCart = latest.querySelector('[data-backend-cart]');
+    const count = latest.querySelector('#cart-count em')?.textContent;
+    if (request !== cartRefresh) return;
     if (!nextCart) throw new Error('Could not load the latest cart. Open your cart to review it.');
-    updateBadges(cart, wishlist);
-    renderCartDrawer(cart, true);
-    const drawerItems=document.querySelector('[data-cart-drawer-items]');
-    if(drawerItems) {
-      drawerItems.replaceChildren(...Array.from(nextCart.querySelector('.cart-items').childNodes).map(node=>node.cloneNode(true)));
-      wireCartLineActions(drawerItems,cart.items);global.WVUI?.enhance(drawerItems);
+    const label = document.querySelector('[data-backend-cart-count]');
+    const nextLabel = latest.querySelector('[data-backend-cart-count]');
+    if (label && nextLabel) label.textContent = nextLabel.textContent;
+    const badge = document.querySelector('#cart-count em');
+    if (badge && count != null) {
+      badge.textContent = count;
+      badge.closest('a')?.setAttribute('aria-label', 'Cart, ' + count + ' items');
     }
-    const latestSummary = nextCart.querySelector('.cart-summary');
-    if (latestSummary) {
-      const amounts = latestSummary.querySelectorAll('p b');
-      const drawer = document.querySelector('[data-backend-cart-drawer]');
-      if (drawer) {
-        drawer.querySelector('[data-cart-drawer-subtotal]').textContent = amounts[0]?.textContent || 'Review in cart';
-        drawer.querySelector('[data-cart-drawer-shipping]').textContent = amounts[1]?.textContent || 'Review in cart';
-        drawer.querySelector('[data-cart-drawer-total]').textContent = latestSummary.querySelector('h3 strong')?.textContent || 'Review in cart';
-      }
-    }
-    if (options.open) openCartDrawer(options.trigger);
-    const cartCountLabel = document.querySelector("[data-backend-cart-count]");
-    if (cartCountLabel) {
-      const count = cartItemCount(cart.items);
-      cartCountLabel.textContent = (count === 1 ? "1 item" : count + " items") + " from independent Indian makers";
-      markReady(cartCountLabel);
-    }
-    const wishlistCountLabel = document.querySelector("[data-backend-wishlist-count]");
-    if (wishlistCountLabel) { wishlistCountLabel.textContent = (wishlist.length === 1 ? "1 item" : wishlist.length + " items") + " in your wishlist"; markReady(wishlistCountLabel); }
-    if (cartRoot) {
-      cartRoot.className = nextCart.className;
-      cartRoot.replaceChildren(...Array.from(nextCart.childNodes));
-      const host = cartRoot.querySelector('.cart-items');
-      wireCartLineActions(host, cart.items);
-      global.htmx?.process(cartRoot); global.WVUI?.enhance(cartRoot);
-      markReady(cartRoot);
-    }
-    if (wishlistRoot) {
-      wishlistRoot.innerHTML = wishlist.length ? wishlist.map(savedMarkup).join("") : "<div class=\"empty-state\"><h2>Your wishlist is empty</h2><p>Save pieces you love and they will appear here.</p><a class=\"primary-button\" href=\"/products\">Discover handmade finds</a></div>";
-      markReady(wishlistRoot);
+    const cart = document.querySelector('[data-backend-cart]');
+    if (cart) {
+      cart.className = nextCart.className;
+      cart.replaceChildren(...nextCart.childNodes);
+      global.htmx?.process(cart);
+      global.WVUI?.enhance(cart);
+      markReady(cart);
     }
   }
 
@@ -511,16 +407,15 @@
   async function runAction(action, slug, delta, selectedVariantId, triggerElement) {
     const api = ensureBackend();
     if (action === "cart-add") {
-      await requireUser();
       const quantity = Number(delta || document.getElementById("detail-quantity")?.value || 1);
       await api.addCart(slug, quantity, selectedVariantId);
+      try { global.sessionStorage.setItem('weevcrafts.cart.added', '1'); } catch (_) { /* Cart update already succeeded. */ }
       global.sessionStorage.removeItem(SHOPPING_CHECKOUT_KEY);
       global.WVQuickView?.close();
       global.location.assign('/cart');
       return;
     }
     if (action === "cart-buy") {
-      await requireUser();
       // Keep this request key on the trigger for uncertain-response retries.
       const purchaseSelection=JSON.stringify([slug,selectedVariantId,Number(delta || document.getElementById('detail-quantity')?.value || 1)]);
       if(triggerElement.dataset.purchaseSelection!==purchaseSelection){triggerElement.dataset.purchaseKey=global.crypto.randomUUID();triggerElement.dataset.purchaseSelection=purchaseSelection;}
@@ -545,25 +440,22 @@
       await hydrateCart();
       return;
     }
-    if (action === "wishlist-add") {
-      await requireUser();
-      await api.addWishlist(slug);
-      commitWishlist(slug, true);
-      notice("Saved to your wishlist.", false);
-      return;
-    }
-    if (action === "wishlist-remove") {
-      await requireUser();
-      await api.removeWishlist(slug);
-      commitWishlist(slug, false);
-      removeSavedCard(slug, triggerElement);
-      notice("Removed from your wishlist.", false);
+    if (action === "wishlist-add" || action === "wishlist-remove") {
+      const saved = action === "wishlist-add";
+      const id = triggerElement.dataset.productId;
+      if (saved) await api.addWishlist(slug, id);
+      else {
+        await api.removeWishlist(slug, id);
+        removeSavedCard(slug, triggerElement);
+      }
+      notice(saved ? "Saved to your wishlist." : "Removed from your wishlist.", false);
       return;
     }
     if (action === "wishlist-move") {
       await requireUser();
       await api.moveCartToWishlist(slug, selectedVariantId);
       commitWishlist(slug, true);
+      void refreshCounts();
       global.sessionStorage.removeItem(SHOPPING_CHECKOUT_KEY);
       await hydrateCart();
       notice("Moved to your wishlist.", false);
@@ -944,7 +836,41 @@
       return new Option(name + " · " + checkoutMoney(option.shipping_cents) + (days ? " · " + days + (days === 1 ? " day" : " days") : ""), option.speed);
     }));
     if (options.length) select.value = checkoutDeliverySpeed;
+    const cards = document.querySelector("[data-checkout-delivery-cards]");
+    if (!cards) return;
+    const focusedSpeed = cards.contains(document.activeElement) ? document.activeElement.value : "";
+    cards.hidden = select.closest("label").hidden;
+    cards.querySelectorAll("label").forEach(label => label.remove());
+    for (const option of options) {
+      const label = document.createElement("label");
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "checkout-delivery-option";
+      radio.value = option.speed;
+      radio.checked = option.speed === select.value;
+      radio.addEventListener("change", () => {
+        select.value = radio.value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const text = document.createElement("span");
+      const heading = document.createElement("strong");
+      heading.textContent = option.speed === "faster" ? "Faster delivery" : "Standard delivery";
+      text.append(heading);
+      if (option.transit_days > 0) {
+        const estimate = document.createElement("small");
+        estimate.textContent = "Estimated transit · " + option.transit_days + (option.transit_days === 1 ? " day" : " days");
+        text.append(estimate);
+      }
+      const price = document.createElement("strong");
+      price.textContent = checkoutMoney(option.shipping_cents);
+      label.append(radio, text, price);
+      cards.append(label);
+      if (option.speed === focusedSpeed && !cards.hidden) radio.focus({ preventScroll: true });
+    }
+
   }
+
+  const pendingCheckoutQuotes = new Map();
 
   async function previewCheckoutQuote() {
     clearCheckoutErrors();
@@ -960,8 +886,15 @@
     if (makers) query.set("expedited_makers", makers);
     if (deliveryBy) query.set("delivery_by", deliveryBy);
     if (checkoutIntent) query.set("intent", checkoutIntent);
-    const response = await fetch("/api/v1/checkout/quote?" + query, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
-    const body = await response.json().catch(() => null);
+    const key = query.toString();
+    if (!pendingCheckoutQuotes.has(key)) {
+      const request = fetch("/api/v1/checkout/quote?" + key, {
+        credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000)
+      }).then(async response => ({ response, body: await response.json().catch(() => null) }))
+        .finally(() => pendingCheckoutQuotes.delete(key));
+      pendingCheckoutQuotes.set(key, request);
+    }
+    const { response, body } = await pendingCheckoutQuotes.get(key);
     if (makers !== Array.from(expeditedMakers).sort().join(",") || pin !== (pinField?.value.trim() || "") ||
         code !== (document.getElementById("checkout-coupon-code")?.value.trim() || "") ||
         useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked ||
@@ -1006,6 +939,11 @@
       const elements = document.querySelectorAll("[data-quote-" + field + "]");
       elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"] - (field === "discount" ? support : 0)); element.dataset.cents = String(quote[field + "_cents"]); });
     }
+    const discountRow = document.querySelector("[data-checkout-discount-row]");
+    if (discountRow) discountRow.hidden = quote.discount_cents <= support;
+    document.querySelectorAll("[data-checkout-credit-row], [data-checkout-cash-row]").forEach(row => {
+      row.hidden = !(quote.credit_cents > 0);
+    });
     const payLabel = document.querySelector("[data-checkout-pay-label]");
     if (payLabel) payLabel.textContent = quote.cash_due_cents===0 ? "Confirm prepaid order" : "Pay " + checkoutMoney(quote.cash_due_cents);
     if (quote.shipping_pending) resetCheckoutShipping();
@@ -1229,6 +1167,10 @@
       });
     }
     document.querySelector("[data-checkout-delivery-speed]")?.addEventListener("change", async event => {
+      const cards = document.querySelector("[data-checkout-delivery-cards]");
+      if (cards?.disabled) return;
+      const restoreOptionFocus = cards?.contains(document.activeElement);
+      if (cards) cards.disabled = true;
       expeditedMakers.clear();
       checkoutDeliverySpeed = event.target.value;
       checkoutDeliveryPlan = "";
@@ -1238,12 +1180,19 @@
         checkoutDeliverySpeed = "standard";
         try { await previewCheckoutQuote(); } catch (_) { resetCheckoutShipping(); }
         notice(error.message, true);
+      } finally {
+        if (cards) {
+          cards.disabled = false;
+          if (restoreOptionFocus && !cards.hidden && document.activeElement === document.body) {
+            cards.querySelector("input:checked")?.focus({ preventScroll: true });
+          }
+        }
       }
     });
     const checkoutSummary = document.querySelector(".checkout-summary-disclosure");
     if (checkoutSummary) {
       const narrow = global.matchMedia("(max-width: 860px)");
-      checkoutSummary.open = !narrow.matches;
+      checkoutSummary.open = true;
       narrow.addEventListener("change", event => { checkoutSummary.open = !event.matches; });
     }
     const checkPIN = document.querySelector("[data-checkout-check-pin]");
@@ -1270,7 +1219,7 @@
       document.querySelector('.checkout-card[data-step="1"] h2')?.focus();
     });
     const reviewButton=document.querySelector('[data-checkout-review]');
-    reviewButton?.addEventListener('click',async()=>{
+    reviewButton?.addEventListener('click',async(event)=>{
       const form=document.getElementById('checkout-address-form');
       if(reviewButton.disabled || checkPIN?.disabled || !global.WVUI.validate(form))return;
       reviewButton.disabled=true;global.WVUI?.busy(reviewButton,true);
@@ -1282,7 +1231,7 @@
         global.Alpine.$data(document.getElementById('page')).checkoutStep=2;
         if(feedback)feedback.textContent='';
         await global.Alpine.nextTick();
-        requestAnimationFrame(()=>{const heading=document.querySelector('.checkout-card[data-step="2"] h2');if(heading){heading.tabIndex=-1;heading.focus();}});
+        if (event.isTrusted) requestAnimationFrame(()=>{const heading=document.querySelector('.checkout-card[data-step="2"] h2');if(heading){heading.tabIndex=-1;heading.focus();}});
       }catch(error){await showCheckoutError(error, feedback);}
       finally{reviewButton.disabled=false;if(checkPIN)checkPIN.disabled=false;global.WVUI?.busy(reviewButton,false);}
     });
@@ -1545,8 +1494,9 @@
       const cartKey = slug + ':' + (selectedVariantId || 'default');
       if (cartMutation && cartPending.has(cartKey)) return;
       if (cartMutation) cartPending.add(cartKey);
+      const previousSaved = wishlistState.get(slug) ?? action === "wishlist-remove";
       if (wishlistToggle) {
-        ++wishlistRevision;
+        commitWishlist(slug, action === "wishlist-add");
         wishlistPending.add(slug);
         wishlistBusy(slug, true);
       }
@@ -1558,6 +1508,8 @@
       element.dataset.pending = "true";
       element.setAttribute("aria-busy", "true"); global.WVUI?.busy(element,true);
       if ("disabled" in element) element.disabled = true;
+      const measureShoppingAction = wishlistToggle || cartMutation;
+      const startedAt = measureShoppingAction ? performance.now() : 0;
       try {
         await runAction(action, slug, delta, selectedVariantId, element);
         if (row && !element.isConnected) {
@@ -1570,7 +1522,8 @@
         if(action==='cart-remove')notice('Item removed from your cart.',false);
       }
       catch (error) {
-        if (error.status === 401) {
+        if (wishlistToggle) commitWishlist(slug, previousSaved);
+        if (error.status === 401 || (error.status === 403 && !(await backend?.currentUser().catch(() => true)))) {
           authenticated = false;
           promptLogin(global.location.pathname + global.location.search, element);
         } else notice(error.message, true);
@@ -1578,6 +1531,9 @@
         if (quickFeedback) quickFeedback.textContent = error.message;
       }
       finally {
+        if (measureShoppingAction) {
+          performance.measure('weevcrafts:' + action, { start: startedAt, end: performance.now() });
+        }
         if (wishlistToggle) {
           wishlistPending.delete(slug);
           wishlistBusy(slug, false);
@@ -1834,6 +1790,15 @@
         preview.replaceChildren(img);
       });
     }
+    const cartConfirmation = document.querySelector("[data-cart-add-confirmation]");
+    if (cartConfirmation) {
+      try {
+        if (global.sessionStorage.getItem("weevcrafts.cart.added") === "1") {
+          global.sessionStorage.removeItem("weevcrafts.cart.added");
+          cartConfirmation.hidden = false;
+        }
+      } catch (_) { /* The rendered cart is usable without storage. */ }
+    }
     bindActions();
     reconcileWishlistHearts();
     document.addEventListener('htmx:afterSettle', reconcileWishlistHearts);
@@ -1845,6 +1810,13 @@
       backendError = error;
       global.weevcraftsBackendError = error;
       return;
+    }
+    if (authenticated && document.querySelector("[data-checkout-returning]")) {
+      await global.Alpine.nextTick();
+      const address = document.getElementById("checkout-address-form");
+      if (address?.checkValidity() && document.querySelector("[data-checkout-address-select]")?.value) {
+        document.querySelector("[data-checkout-review]")?.click();
+      }
     }
     // The server-rendered session is authoritative for this document. Optional
     // startup reads are isolated from adapter creation and from one another.
@@ -1868,8 +1840,6 @@
       // Fresh cart/wishlist pages are already server-rendered. Hydrate only
       // after a mutation or when opening the drawer; avoid replacing usable
       // rows (and their focus/geometry) during initial navigation.
-      const initialCart=document.querySelector('[data-backend-cart] .cart-items');
-      if(initialCart) void backend.cart().then(mediaCart => wireCartLineActions(initialCart,mediaCart.items)).catch(() => {});
       if (global.location.pathname === "/orders") void hydrateOrders().catch(() => {});
       startOrderStatusRefresh();
       try {

@@ -274,7 +274,13 @@ templ Document(p viewmodels.CustomerPage) {
       }
       <div id="ui-loading" class="htmx-indicator" role="status" aria-live="polite">Updating…</div>
       <div id="ui-toast" role="status" aria-live="polite"></div>
-      @components.Header(shoppingShell(p))
+      if p.Route == "/checkout" {
+        <header class="adaptive-checkout-header" data-checkout-signed-in?={ p.Authenticated }>
+          <div class="container"><a href="/" class="checkout-brand">WeevCrafts</a><span>@components.Icon("lock") Secure checkout</span><a href="/cart">Back to cart</a></div>
+        </header>
+      } else {
+        @components.Header(shoppingShell(p))
+      }
       if !isAuthPage(p.Route) {
         @GuestLoginDialog(p)
       }
@@ -440,9 +446,9 @@ templ CartRows(items []viewmodels.CartItem) {
         }
         </div><div class="cart-line-actions">
         if !item.ListingUnavailable {
-          <span class="quantity-control"><button type="button" aria-label={ "Decrease " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, -1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">-</button><output aria-live="polite">{ item.Quantity }</output><button type="button" aria-label={ "Increase " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, 1) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">+</button></span>
+          <span class="quantity-control"><button type="button" aria-label={ "Decrease " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, -1) } data-backend-action="cart-change" data-product-slug={ item.Product.Slug } data-variant-id={ fmt.Sprint(item.Product.VariantID) } data-delta="-1" hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">-</button><output aria-live="polite">{ item.Quantity }</output><button type="button" aria-label={ "Increase " + item.Product.Name + " quantity" } hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartDeltaValues(item.Product.VariantID, 1) } data-backend-action="cart-change" data-product-slug={ item.Product.Slug } data-variant-id={ fmt.Sprint(item.Product.VariantID) } data-delta="1" hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">+</button></span>
         }
-        <button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">@components.Icon("delete")
+        <button class="text-button" type="button" hx-post={ "/ui/cart/" + item.Product.Slug } hx-vals={ cartRemoveValues(item.Product.VariantID) } data-backend-action="cart-remove" data-product-slug={ item.Product.Slug } data-variant-id={ fmt.Sprint(item.Product.VariantID) } hx-select="#cart-layout" hx-target="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">@components.Icon("delete")
         	 Remove</button>
         if !item.ListingUnavailable {
           <button class="text-button" type="button" hx-post={ "/ui/wishlist/" + item.Product.Slug } hx-vals={ cartWishlistValues(item.Product.VariantID) } hx-target="#cart-layout" hx-select="#cart-layout" hx-indicator="#ui-loading" hx-disabled-elt="this">@components.Icon("favorite")
@@ -524,7 +530,7 @@ templ Categories(p viewmodels.CustomerPage) {
   @Document(p) {
     <section class="container page-intro categories-intro">
         @Breadcrumb("Home", "Categories")<p class="eyebrow">TAKE YOUR TIME</p><h1>{ storefrontNativeHeading(p,"Explore all categories") }</h1><p>From heirloom weaves to objects for everyday living, find something made with intention.</p></section>
-    <section class="container category-layout"><aside class="category-sidebar"><h2>Browse by craft</h2><a class="active" aria-current="page" href="/categories">All categories <span>{ len(p.Categories) }</span></a>@CategorySidebarLinks(p.Categories)<div class="sidebar-note">@components.Icon("volunteer_activism")<b>Every purchase supports an artisan</b><small>Shop with purpose, keep traditions alive.</small></div></aside><div class="category-content"><div class="category-feature"><img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani artisan painting" loading="lazy" width="1254" height="1254"/><div><p class="eyebrow">THE Weevcrafts DIFFERENCE</p><h2>Beautiful by nature.<br/><em>Meaningful by design.</em></h2><p>Small-batch pieces from independent makers across India, with the story always kept close.</p><a class="primary-button" href="/makers">Meet the makers 
+    <section class="container category-layout"><aside class="category-sidebar"><h2>Browse by craft</h2><a class="active" aria-current="page" href="/categories">All categories <span>{ len(p.Categories) }</span></a>@CategorySidebarLinks(p.Categories)<div class="sidebar-note">@components.Icon("volunteer_activism")<b>Every purchase supports an artisan</b><small>Shop with purpose, keep traditions alive.</small></div></aside><div class="category-content"><div class="category-feature"><img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani tree painting" loading="lazy" width="1254" height="1254"/><div><p class="eyebrow">THE Weevcrafts DIFFERENCE</p><h2>Beautiful by nature.<br/><em>Meaningful by design.</em></h2><p>Small-batch pieces from independent makers across India, with the story always kept close.</p><a class="primary-button" href="/makers">Meet the makers
     	@components.Icon("arrow_forward")</a></div></div><div class="category-card-grid">@CategoryCards(p.Categories)</div><section class="subcategories"><div class="subcat-panel"><p class="eyebrow">START HERE</p><h2>Shop by craft</h2><div class="subcat-links"><a href="/products?category=arts"><b>Madhubani painting</b><small>Folk art with a story</small></a><a href="/products?category=crafts"><b>Brass &amp; metalwork</b><small>Objects that last</small></a><a href="/products?category=textiles&amp;q=saree"><b>Handloom sarees</b><small>Woven with patience</small></a><a href="/products?category=home"><b>Pottery &amp; ceramics</b><small>Earthy everyday pieces</small></a></div></div><div class="subcat-panel subcat-panel--dark"><p class="eyebrow">OCCASION EDIT</p><h2>Gifts that feel personal</h2><p>For new homes, new beginnings and every little celebration in between.</p><a class="text-link inverse-link" href="/products?category=crafts">Shop gifting 
     	@components.Icon("arrow_forward")</a></div></section></div></section>
     <section class="container section category-collections">
@@ -1004,7 +1010,7 @@ if seller.Rating != "" {
 
 templ SavedProduct(product viewmodels.Product) {
   <article class="saved-card" data-product={ product.Slug }>
-    <div class="saved-media"><a href={ "/products/" + product.Slug } tabindex="-1" aria-hidden="true"><img src={ product.ImageURL } alt={ product.Name } width="320" height="346" srcset={ components.ResponsiveImageSrcSet(product.ImageURL, product.ImageSrcSet) } sizes="(max-width:720px) calc(100vw - 32px), 320px"/></a><button class="heart is-active" aria-pressed="true" type="button" hx-post={ "/ui/wishlist/" + product.Slug } hx-vals='{"source":"wishlist"}' hx-target="#wishlist-grid" hx-swap="outerHTML" hx-indicator="#ui-loading" hx-disabled-elt="this" data-product-slug={ product.Slug } data-product-name={ product.Name } aria-label={ "Remove " + product.Name + " from wishlist" }>@components.WishlistHeartIcon()</button></div>
+    <div class="saved-media"><a href={ "/products/" + product.Slug } tabindex="-1" aria-hidden="true"><img src={ product.ImageURL } alt={ product.Name } width="320" height="346" srcset={ components.ResponsiveImageSrcSet(product.ImageURL, product.ImageSrcSet) } sizes="(max-width:720px) calc(100vw - 32px), 320px"/></a><button class="heart is-active" aria-pressed="true" type="button" hx-post={ "/ui/wishlist/" + product.Slug } hx-vals='{"source":"wishlist"}' hx-target="#wishlist-grid" hx-swap="outerHTML" hx-indicator="#ui-loading" hx-disabled-elt="this" data-product-slug={ product.Slug } data-product-id={ fmt.Sprint(product.ID) } data-product-name={ product.Name } aria-label={ "Remove " + product.Name + " from wishlist" }>@components.WishlistHeartIcon()</button></div>
     <div class="saved-copy"><span class="badge">{ product.Badge }</span><h3><a href={ "/products/" + product.Slug }>{ product.Name }</a></h3><p>By { product.Seller }</p>
       if product.Reviews > 0 {
         <div class="rating" aria-label={ product.Rating + " out of 5 stars" }>@components.RatingStars(product.Rating)<span>{ product.Rating } ({ product.Reviews })</span></div>
@@ -1019,7 +1025,7 @@ templ SavedProduct(product viewmodels.Product) {
       } else {
         <small class="availability">Currently unavailable</small>
       }
-      <div><a class="primary-button" href={ "/products/" + product.Slug }>View product</a><button class="text-button" type="button" hx-post={ "/ui/wishlist/" + product.Slug } hx-vals='{"source":"wishlist"}' hx-target="#wishlist-grid" hx-swap="outerHTML" hx-indicator="#ui-loading" hx-disabled-elt="this">Remove</button></div>
+      <div><a class="primary-button" href={ "/products/" + product.Slug }>View product</a><button class="text-button" type="button" data-product-id={ fmt.Sprint(product.ID) } hx-post={ "/ui/wishlist/" + product.Slug } hx-vals='{"source":"wishlist"}' hx-target="#wishlist-grid" hx-swap="outerHTML" hx-indicator="#ui-loading" hx-disabled-elt="this">Remove</button></div>
     </div>
   </article>
 }
@@ -1244,7 +1250,7 @@ templ ReturnCompact(item viewmodels.Return) {
 templ Account(p viewmodels.CustomerPage) {
   @Document(p) {
     @components.TaskGuidance("ACCOUNT SETUP", "Keep your account ready for the next order", "Review your profile and saved address first. Your checkout will be faster and delivery details stay clear.", "/account/profile", "Review profile")
-    <section class="account-welcome"><div class="container"><p class="eyebrow">YOUR Weevcrafts HOME</p><h1>Welcome back,<br/><em>Ananya!</em></h1><p>Glad to have you here. Together, we support artisans and keep traditions alive.</p></div><img src="/assets/images/customer/maker-mithila.webp" alt="Artisan at work" width="1254" height="1254"/></section><section class="container account-layout">
+    <section class="account-welcome"><div class="container"><p class="eyebrow">YOUR Weevcrafts HOME</p><h1>Welcome back,<br/><em>Ananya!</em></h1><p>Glad to have you here. Together, we support artisans and keep traditions alive.</p></div><img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani tree painting" width="1254" height="1254"/></section><section class="container account-layout">
         @AccountSidebar("account")<div class="account-content"><div class="account-stats"><span>@components.Icon("inventory_2")<b>12</b><small>Orders placed</small></span><span>@components.Icon("favorite")<b>8</b><small>Items in wishlist</small></span><span>@components.Icon("reviews")<b>4</b><small>Reviews written</small></span><span>@components.Icon("volunteer_activism")<b>Proud supporter</b><small>Indian artisans</small></span></div><div class="account-cards"><section id="profile"><h2>Profile information</h2><a href="/account/profile">Edit 
         	@components.Icon("edit")</a><p><b>Ananya Sharma</b><br/>ananya.sharma@gmail.com<br/>+91 98765 43210<br/><small>Member since 12 Mar 2023</small></p></section><section id="addresses"><h2>Saved addresses</h2><a href="/account/addresses">Manage 
         	@components.Icon("arrow_forward")</a><p><b>Home <mark>Default</mark></b><br/>A-203, Green View Apartments<br/>Koramangala, Bengaluru<br/>Karnataka 560034</p></section><section><h2>Recent orders</h2><a href="/orders">View all 
@@ -1355,14 +1361,17 @@ templ CartContent(p viewmodels.CustomerPage) {
     <input type="hidden" name="quantity" value={ cartQuantityValue(p.CartCount) }/>
   }
   <section class="container page-intro compact-intro">
-    @Breadcrumb("Home", "Your Cart")<p class="eyebrow">ALMOST YOURS</p><h1>{ storefrontNativeHeading(p,"Your cart") }</h1>
+    @Breadcrumb("Home", "Your Cart")<h1>{ storefrontNativeHeading(p,"Your cart") }</h1>
     if p.CartCount == 1 {
       <p data-backend-cart-count>1 item from independent Indian makers</p>
     } else {
       <p data-backend-cart-count>{ fmt.Sprint(p.CartCount) } items from independent Indian makers</p>
     }
   </section>
-  <section id="cart-layout" class={ templ.KV("container cart-layout",len(p.Cart)>0), templ.KV("container cart-layout cart-layout--empty",len(p.Cart)==0) } data-backend-cart><div class="cart-items">
+  <p class="container cart-added-confirmation" data-cart-add-confirmation role="status" hidden>
+    @components.Icon("check_circle") Item added to your cart.
+  </p>
+  <section id="cart-layout" class={ templ.KV("container cart-layout purchase-cart",len(p.Cart)>0), templ.KV("container cart-layout cart-layout--empty",len(p.Cart)==0) } data-backend-cart><div class="cart-items">
     @CartRows(p.Cart)</div>
     if len(p.Cart)>0 {
       <aside class="summary cart-summary">
@@ -1391,8 +1400,10 @@ templ CartContent(p viewmodels.CustomerPage) {
         } else {
           <h3>Total amount <strong>{ p.Total }</strong></h3>
         }
-        <p>Coupons can be entered and checked at checkout.</p><a class="primary-button full" href="/checkout">Proceed to checkout 
-        	@components.Icon("arrow_forward")</a><small class="secure-note">@components.Icon("lock")
+        <a class="primary-button full" href="/checkout">Proceed to checkout
+         @components.Icon("arrow_forward")</a>
+        <a class="outline-button full cart-continue" href="/products">Continue shopping</a>
+        <small class="secure-note">@components.Icon("lock")
         	 Safe and secure checkout</small>
               }
       </aside>
@@ -1416,7 +1427,7 @@ templ Checkout(p viewmodels.CustomerPage) {
       <section class="container page-intro compact-intro">@Breadcrumb("Home", "Checkout")<h1>{ storefrontNativeHeading(p,"Your cart is empty") }</h1><p>Choose a handmade piece before checking out.</p><a class="primary-button" href="/products">Continue shopping</a></section>
     } else {
     <section class="container checkout-intro checkout-reference">
-      <h1 class="sr-only">{ storefrontNativeHeading(p,"Checkout") }</h1>
+      <h1>{ storefrontNativeHeading(p,"Checkout") }</h1>
       <ol class="steps" aria-label="Checkout progress">
         <li class="active" :aria-current="checkoutStep === 1 ? 'step' : null"><i aria-hidden="true">1</i><b>Delivery address</b></li>
         <li :class="checkoutStep === 2 ? 'active' : ''" :aria-current="checkoutStep === 2 ? 'step' : null"><i aria-hidden="true">2</i><b>Review and pay</b></li>
@@ -1425,7 +1436,7 @@ templ Checkout(p viewmodels.CustomerPage) {
     if p.CheckoutIntentID!="" {
 <div class="container utility-callout checkout-intent-notice" data-checkout-intent={p.CheckoutIntentID}>@components.Icon("shopping_bag")<p><strong>Buying this item only</strong>Your other cart items are saved. <a href="/cart">View your shopping cart</a></p></div>
 }
-<section class="container checkout-layout checkout-guided" data-checkout-item-count={fmt.Sprint(p.CartCount)} data-checkout-items-key={checkoutCartItemsKey(p.Cart)} data-checkout-live-rates?={p.LiveDeliveryRates}>
+<section class="container checkout-layout checkout-guided" data-checkout-item-count={fmt.Sprint(p.CartCount)} data-checkout-items-key={checkoutCartItemsKey(p.Cart)} data-checkout-live-rates?={p.LiveDeliveryRates} data-checkout-returning?={p.Address.ID != "" && !p.StorefrontPreview && !p.Mock}>
       <div class="checkout-main">
         <section class="checkout-card checkout-step-card" data-step="1" x-show="checkoutStep === 1">
           <header><h2 tabindex="-1">Delivery address</h2></header>
@@ -1462,11 +1473,19 @@ templ Checkout(p viewmodels.CustomerPage) {
         <section class="checkout-card checkout-step-card" data-step="2" x-show="checkoutStep === 2" x-cloak>
           <header><h2 tabindex="-1">Review and pay</h2><span class="muted">{ checkoutItemsLabel(p.CartCount) } from { checkoutMakersLabel(p.Cart) }</span></header>
           <div class="checkout-review">
-            <p><strong>Delivery address</strong><span data-checkout-address-summary>Enter your address in the first step</span><button class="text-button checkout-back" type="button" data-checkout-step="1">Edit address</button></p>
+            <div class="adaptive-checkout-address">
+              <div><h3>Delivery address</h3><p data-checkout-address-summary>Enter your delivery address</p></div>
+              <button class="text-button checkout-back" type="button" data-checkout-step="1">Edit address</button>
+            </div>
+            <h3 class="adaptive-checkout-heading">Delivery options</h3>
+            if !p.LiveDeliveryRates {
+              <p><strong>Standard delivery</strong><span>Delivery costs are included in your order summary.</span></p>
+            }
             <p data-checkout-readiness hidden><strong>Ready to ship</strong><span></span></p>
             <p data-checkout-delivery-detail hidden><strong>Delivery estimate</strong><span data-checkout-delivery-summary></span></p>
             <p data-checkout-box-saving role="status" hidden></p>
-            <label data-checkout-delivery-options hidden>Delivery option<select data-checkout-delivery-speed></select></label>
+            <label class="sr-only" data-checkout-delivery-options hidden>Delivery option<select data-checkout-delivery-speed tabindex="-1" aria-hidden="true"></select></label>
+            <fieldset class="purchase-delivery-options" data-checkout-delivery-cards hidden><legend class="sr-only">Delivery option</legend></fieldset>
             if p.LiveDeliveryRates {
               <details class="checkout-date">
                 <summary>Need it by a date?</summary>
@@ -1480,6 +1499,21 @@ templ Checkout(p viewmodels.CustomerPage) {
             }
             <p><strong>Payment method</strong><span>Prepaid online payment</span></p>
           </div>
+          <section class="adaptive-checkout-savings" aria-labelledby="checkout-savings-title">
+            <h3 id="checkout-savings-title">Savings and payment</h3>
+            <details class="adaptive-coupon" open?={ p.CouponCode != "" }><summary>Apply a coupon</summary><div class="checkout-coupon"><label for="checkout-coupon-code">Coupon code</label><input id="checkout-coupon-code" name="coupon_code" value={ p.CouponCode } autocomplete="off" maxlength="40" placeholder="Enter code" aria-describedby="checkout-coupon-error"/><span id="checkout-coupon-error" class="ui-field-error" data-checkout-coupon-error hidden></span><button type="button" class="outline-button" data-preview-quote>Apply coupon</button><button type="button" class="outline-button" data-remove-checkout-coupon hidden?={ p.CouponCode == "" }>Remove coupon</button><small>Review the updated total before placing your order.</small></div></details>
+            <label class="adaptive-credit"><input type="checkbox" name="use_store_credit" data-use-store-credit/>Use available store credit (<span data-quote-credit-available>check quote</span>)</label>
+          </section>
+          <p data-backend-message role="status"></p>
+          @CheckoutErrorRecovery(p)
+        </section>
+      </div>
+      <aside class="checkout-summary" aria-label="Order summary"><details class="checkout-summary-disclosure" open><summary><strong class="checkout-summary-title">Your order</strong><span data-quote-total>{ checkoutMoney(p.Total) }</span></summary><div class="summary"><div class="summary-items">@CheckoutSummaryItems(p.Cart)
+        if checkoutSellerCount(p.Cart) > 1 {
+          <small>Items from different makers ship separately and may arrive on different days.</small>
+        }
+      </div><p><span data-quote-subtotal-label>Subtotal</span> <b data-quote-subtotal>{ checkoutMoney(p.ItemsTotal) }</b></p><p><span data-quote-shipping-label>Delivery</span> <b data-quote-shipping>{ checkoutMoney(p.ShippingTotal) }</b></p><p class="checkout-delivery-charge-note" x-show="checkoutStep === 2" x-cloak>Eligible standard delivery gets up to ₹100 off per order, limited to 6% of the discounted item total. Faster delivery costs extra.</p><p class="discount" data-shipping-support hidden>WeevCrafts shipping support <b></b></p><p class="discount" data-checkout-discount-row hidden>Coupon discount <b data-quote-discount>{ checkoutMoney(p.DiscountTotal) }</b></p><p data-checkout-credit-row hidden>Store credit applied <b data-quote-credit>INR 0.00</b></p><p data-checkout-cash-row hidden>Due through Razorpay <b data-quote-cash>{ checkoutMoney(p.Total) }</b></p><hr/><h3>Total payable <strong data-quote-total>{ checkoutMoney(p.Total) }</strong></h3><p class="checkout-summary-policy">Prepaid orders only. Review our <a href="/returns-replacements-authenticity">returns &amp; refunds policy</a> before ordering. Handmade crafts are protected with video verification; report damage or incorrect items within 48 hours.</p><small>Items are held for up to 30 minutes while payment is completed.</small></div></details>
+          <div class="adaptive-checkout-payment" x-show="checkoutStep === 2" x-cloak>
           <div id="checkout-payment-config" data-payment-mode={ p.PaymentMode } data-payment-public-key={ p.PaymentPublicKey } data-contact-email={p.UserEmail} hidden></div>
           if p.NoPaymentDemo {
             <div class="utility-callout">@components.Icon("science")<p>Demo checkout. Your order is saved pending payment. No money is collected.</p></div>
@@ -1502,15 +1536,8 @@ templ Checkout(p viewmodels.CustomerPage) {
           } else {
             <p class="utility-notice is-error" role="alert">Payments are temporarily unavailable. Your cart is saved.</p><button class="primary-button full" type="button" data-backend-action="checkout" disabled>Payment unavailable</button>
           }
-          <p data-backend-message role="status"></p>
-          @CheckoutErrorRecovery(p)
-        </section>
-      </div>
-      <aside class="checkout-summary" aria-label="Order summary"><details class="checkout-summary-disclosure" open><summary><strong class="checkout-summary-title">Order summary</strong><span data-quote-total>{ checkoutMoney(p.Total) }</span></summary><div class="summary"><div class="summary-items">@CheckoutSummaryItems(p.Cart)
-        if checkoutSellerCount(p.Cart) > 1 {
-          <small>Items from different makers ship separately and may arrive on different days.</small>
-        }
-      </div><p><span data-quote-subtotal-label>Subtotal</span> <b data-quote-subtotal>{ checkoutMoney(p.ItemsTotal) }</b></p><p><span data-quote-shipping-label>Delivery</span> <b data-quote-shipping>{ checkoutMoney(p.ShippingTotal) }</b></p><p class="checkout-delivery-charge-note" x-show="checkoutStep === 2" x-cloak>Eligible standard delivery gets up to ₹100 off per order, limited to 6% of the discounted item total. Faster delivery costs extra.</p><p class="discount" data-shipping-support hidden>WeevCrafts shipping support <b></b></p><p class="discount">Coupon discount <b data-quote-discount>{ checkoutMoney(p.DiscountTotal) }</b></p><div class="checkout-coupon"><label for="checkout-coupon-code">Coupon code</label><input id="checkout-coupon-code" name="coupon_code" value={ p.CouponCode } autocomplete="off" maxlength="40" placeholder="Enter code" aria-describedby="checkout-coupon-error"/><span id="checkout-coupon-error" class="ui-field-error" data-checkout-coupon-error hidden></span><button type="button" class="outline-button" data-preview-quote>Apply coupon</button><button type="button" class="outline-button" data-remove-checkout-coupon hidden?={ p.CouponCode == "" }>Remove coupon</button><small>Review the updated total before placing your order.</small></div><label><input type="checkbox" name="use_store_credit" data-use-store-credit/>Use available store credit (<span data-quote-credit-available>check quote</span>)</label><p>Store credit applied <b data-quote-credit>INR 0.00</b></p><p>Due through Razorpay <b data-quote-cash>{ checkoutMoney(p.Total) }</b></p><hr/><h3>Total payable <strong data-quote-total>{ checkoutMoney(p.Total) }</strong></h3><p class="checkout-summary-policy">Prepaid orders only. Review our <a href="/returns-replacements-authenticity">returns &amp; refunds policy</a> before ordering. Handmade crafts are protected with video verification; report damage or incorrect items within 48 hours.</p><small>Items are held for up to 30 minutes while payment is completed.</small></div></details></aside>
+          </div>
+</aside>
     </section>
     }
   }

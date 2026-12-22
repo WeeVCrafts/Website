@@ -947,7 +947,7 @@ func (r *CommerceRepository) GetCart(ctx context.Context, cartID int64) (domainc
 		}
 		return domaincommerce.Cart{}, err
 	}
-	rows, err := r.pool.Query(ctx, `SELECT ci.variant_id,p.id,p.slug,p.name,pv.name,pv.sku,ci.quantity,pv.price_cents,COALESCE(i.available_quantity,0),
+	rows, err := r.pool.Query(ctx, `SELECT ci.variant_id,p.id,p.slug,p.name,CASE WHEN p.status = 'approved' AND s.status = 'active' THEN COALESCE(p.image_url, '') ELSE '' END,pv.name,pv.sku,ci.quantity,pv.price_cents,COALESCE(i.available_quantity,0),
 		$2 AND NOT marketplace_option_can_checkout(pv.id,c.user_id,ci.quantity),
 		NOT COALESCE(pv.status='active' AND p.status='approved' AND s.status='active' AND i.variant_id IS NOT NULL,false)
 		FROM cart_items ci JOIN carts c ON c.id=ci.cart_id
@@ -963,7 +963,7 @@ func (r *CommerceRepository) GetCart(ctx context.Context, cartID int64) (domainc
 	cart.Items = make([]domaincommerce.CartItem, 0)
 	for rows.Next() {
 		var item domaincommerce.CartItem
-		if err := rows.Scan(&item.VariantID, &item.ProductID, &item.ProductSlug, &item.ProductName, &item.VariantName, &item.SKU, &item.Quantity, &item.UnitPriceCents, &item.Available, &item.CheckoutBlocked, &item.ListingUnavailable); err != nil {
+		if err := rows.Scan(&item.VariantID, &item.ProductID, &item.ProductSlug, &item.ProductName, &item.ImageURL, &item.VariantName, &item.SKU, &item.Quantity, &item.UnitPriceCents, &item.Available, &item.CheckoutBlocked, &item.ListingUnavailable); err != nil {
 			return domaincommerce.Cart{}, err
 		}
 		if item.ListingUnavailable {

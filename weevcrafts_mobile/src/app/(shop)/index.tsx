@@ -39,7 +39,9 @@ export default function BrowseScreen() {
       if (!['https://weevcrafts.com', 'https://www.weevcrafts.com'].includes(parsed.origin)) return;
       const cat = parsed.searchParams.get('category');
       if (cat) {
-        setSelectedCategory(cat);
+        // A campaign may remain published after its category empties.
+        const category = bootstrapQuery.data?.categories.find(item => item.slug === cat);
+        setSelectedCategory(bootstrapQuery.data && (!category || category.product_count === 0) && cat !== 'offers' ? '' : cat);
         return;
       }
       if (parsed.pathname === '/makers' || parsed.pathname === '/makers/') {

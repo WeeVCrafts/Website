@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adaptive checkout preview · WeevCrafts</title>
+<style>
+@font-face{font-family:DM;src:url(../../../web/assets/fonts/dm-sans-400.woff2)}@font-face{font-family:Playfair;src:url(../../../web/assets/fonts/playfair-display-600.woff2)}
+:root{--ink:#164537;--clay:#963f31;--paper:#fffcf5;--line:#ded6c8;--muted:#55594c}*{box-sizing:border-box}body{margin:0;background:#efebe1;color:var(--ink);font:16px/1.5 DM,system-ui,sans-serif}h1,h2{font-family:Playfair,Georgia,serif;line-height:1.2;margin:0 0 .6rem}h1{font-size:clamp(2.1rem,5vw,3.6rem)}h2{font-size:1.35rem}p{margin:.2rem 0 .8rem}small{color:var(--muted)}button,input{font:inherit}button{cursor:pointer;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:.64rem 1rem;border-radius:8px;min-height:44px}button[aria-pressed=true],.primary{background:var(--ink);border-color:var(--ink);color:white}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--clay);outline-offset:3px}.toolbar{background:#e5decf;padding:1rem;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:center}.toolbar strong{margin-right:.7rem}.preview{max-width:1160px;margin:1.4rem auto;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:clip}.brand{display:flex;align-items:center;justify-content:space-between;gap:.6rem;background:var(--ink);color:white;padding:1rem clamp(1rem,4vw,3rem)}.brand strong{font-family:Playfair,Georgia,serif;font-size:1.3rem}.brand span{font-size:.87rem}.content{padding:clamp(1rem,4vw,3rem)}.kicker{color:var(--clay);font-size:.85rem;font-weight:bold;margin-bottom:.5rem}.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(255px,1fr);gap:1rem;align-items:start}.card{border:1px solid var(--line);background:#fffefa;border-radius:12px;padding:1rem;margin-bottom:1rem}.row{display:flex;justify-content:space-between;align-items:center;gap:.6rem}.text{color:var(--clay);background:transparent;border:0;padding:.4rem}.option{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.6rem;padding:.8rem 0;border-bottom:1px solid var(--line)}input[type=radio],input[type=checkbox]{accent-color:var(--ink);width:20px;height:20px}label{display:block}input:not([type=radio],[type=checkbox]){width:100%;min-height:44px;border:1px solid var(--line);border-radius:7px;padding:.6rem;background:var(--paper);color:var(--ink);margin:.25rem 0 .65rem}summary{cursor:pointer;padding:.65rem 0;min-height:44px}.product{display:flex;align-items:center;gap:.7rem;border-bottom:1px solid var(--line);padding:.7rem 0}.product img{width:54px;height:54px;object-fit:cover;border-radius:7px}.product div{flex:1}.totals{padding-top:.7rem}.total{border-top:1px solid var(--line);font-weight:bold;padding-top:.6rem}.pay{width:100%;margin-top:.6rem}.preview[data-device=app]{max-width:440px;border:6px solid var(--ink);border-radius:27px}.preview[data-device=app] .grid{grid-template-columns:1fr}.preview[data-device=app] .content{padding:1rem}.preview[data-device=app] h1{font-size:2rem}.status{margin:.5rem 0;color:var(--clay)}[hidden]{display:none!important}@media(max-width:700px){.preview{margin:.5rem}.grid{grid-template-columns:1fr}}.dock{position:sticky;bottom:0;background:#fffefa;border-top:1px solid var(--line);padding:.6rem max(1rem,env(safe-area-inset-left)) max(.6rem,env(safe-area-inset-bottom));display:none;gap:1rem;align-items:center;justify-content:space-between}.preview[data-device=app] .dock{display:flex}.preview[data-device=app] aside .pay{display:none}@media(max-width:700px){.dock{display:flex}aside .pay{display:none}}
+</style>
+<header class="toolbar" aria-label="Prototype controls">
+<strong>Design preview · sample order</strong>
+<button type="button" data-device="web" aria-pressed="true">Website</button>
+<button type="button" data-device="app" aria-pressed="false">Mobile app</button>
+<button type="button" data-person="returning" aria-pressed="true">Saved address</button>
+<button type="button" data-person="new" aria-pressed="false">First order</button>
+</header>
+<main class="preview" id="preview" data-device="web">
+<header class="brand"><strong>WeevCrafts</strong><span>Secure checkout</span></header>
+<div class="content">
+<p class="kicker" id="step">Delivery and payment</p>
+<h1>Checkout</h1>
+<form id="checkout">
+<div class="grid">
+<div>
+<section class="card" aria-labelledby="address-title">
+<div class="row"><h2 id="address-title">Delivery address</h2><button type="button" id="edit" class="text">Change</button></div>
+<div id="saved"><strong>Sample customer</strong><p>12 Lake Road, Bengaluru, Karnataka 560034</p></div>
+<div id="address-form" hidden>
+<label>Recipient name<input name="name" autocomplete="name"></label>
+<label>Phone<input name="phone" autocomplete="tel-national" type="tel"></label>
+<label>Address<input name="address" autocomplete="street-address"></label>
+<label>City and state<input name="city" autocomplete="address-level2"></label>
+<label>PIN code<input name="pin" autocomplete="postal-code" inputmode="numeric" pattern="[1-9][0-9]{5}"></label>
+<button type="button" class="primary" id="review">Check delivery and review</button>
+</div>
+</section>
+<section id="delivery" class="card" aria-labelledby="delivery-title">
+<h2 id="delivery-title">Delivery options</h2><p><small>Two makers ship separately. Arrival dates are estimates.</small></p>
+<label class="option"><input type="radio" name="speed" value="0" checked><span><strong>Standard delivery</strong><br><small>Clay Studio · 24–26 Dec<br>Textile House · 26–28 Dec</small></span><span>₹60</span></label>
+<label class="option"><input type="radio" name="speed" value="60"><span><strong>Faster delivery</strong><br><small>Clay Studio · 22–24 Dec<br>Textile House · 24–26 Dec</small></span><span>₹120</span></label>
+</section>
+<section id="discounts" class="card">
+<h2>Savings and payment</h2>
+<details><summary>Apply a coupon</summary><label>Coupon code <small>Try CRAFT100</small><input id="coupon"></label><button type="button" id="apply">Apply coupon</button><p id="coupon-note" role="status"></p></details>
+<label class="row"><span>Use ₹150 store credit</span><input type="checkbox" id="credit"></label>
+<p><small>Pay online through Razorpay.</small></p>
+</section>
+</div>
+<aside class="card" aria-label="Order summary">
+<h2>Your order</h2>
+<div class="product"><img src="../../../web/assets/images/customer/ceramic-mugs-480.webp" alt=""><div><strong>Hand-painted mugs</strong><br><small>Clay Studio · Qty 1</small></div><strong>₹800</strong></div>
+<div class="product"><img src="../../../web/assets/images/customer/blue-tote-480.webp" alt=""><div><strong>Indigo cotton tote</strong><br><small>Textile House · Qty 1</small></div><strong>₹1,200</strong></div>
+<div class="totals">
+<p class="row"><span>Items</span><span>₹2,000</span></p>
+<p class="row"><span>Delivery</span><span id="fee">₹60</span></p>
+<p class="row"><span>Delivery support</span><span id="support">−₹60</span></p>
+<p class="row" id="discount-row" hidden><span>Coupon</span><span>−₹100</span></p>
+<p class="row" id="credit-row" hidden><span>Store credit</span><span>−₹150</span></p>
+<p class="row total"><span>Payable</span><strong class="amount">₹2,000</strong></p>
+</div>
+<button class="primary pay" type="submit">Pay securely</button>
+<p class="status" role="status"></p>
+</aside>
+</div>
+</form>
+</div>
+<div class="dock"><strong class="amount">₹2,000</strong><button form="checkout" type="submit" class="primary">Pay securely</button></div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let reviewed = true, coupon = false, payment = '';
+const currency = amount => '₹' + amount.toLocaleString('en-IN');
+function render() {
+  byId('step').textContent = reviewed ? 'Review and payment' : 'Step 1 of 2 · Delivery address';
+  for (const id of ['saved','edit','delivery','discounts']) byId(id).hidden = !reviewed;
+  byId('address-form').hidden = reviewed;
+  document.querySelectorAll('button[type=submit]').forEach(button => button.hidden = !reviewed);
+  const speed = Number(document.querySelector('[name=speed]:checked').value);
+  const credit = byId('credit').checked ? 150 : 0;
+  byId('fee').textContent = reviewed ? currency(60 + speed) : 'Enter PIN code';
+  byId('support').textContent = reviewed ? '−₹60' : 'Calculated at review';
+  byId('discount-row').hidden = !reviewed || !coupon;
+  byId('credit-row').hidden = !reviewed || !credit;
+  document.querySelectorAll('.amount').forEach(node => node.textContent = reviewed ? currency(2000 + speed - (coupon ? 100 : 0) - credit) : 'Pending delivery quote');
+  document.querySelector('.status').textContent = payment;
+}
+function selectButtons(attribute, chosen) {
+  document.querySelectorAll('.toolbar [data-' + attribute + ']').forEach(button => button.setAttribute('aria-pressed', String(button === chosen)));
+}
+document.querySelectorAll('.toolbar [data-device]').forEach(button => button.onclick = () => { selectButtons('device', button); byId('preview').dataset.device = button.dataset.device; });
+document.querySelectorAll('.toolbar [data-person]').forEach(button => button.onclick = () => {
+  selectButtons('person', button);
+  reviewed = button.dataset.person === 'returning';
+  byId('saved').innerHTML = '<strong>Sample customer</strong><p>12 Lake Road, Bengaluru, Karnataka 560034</p>';
+  byId('checkout').reset();
+  byId('coupon-note').textContent = '';
+  coupon = false;
+  payment = '';
+  render();
+});
+byId('edit').onclick = () => { reviewed = false; payment = ''; render(); document.querySelector('[name=name]').focus(); };
+byId('review').onclick = () => {
+  const inputs = [...byId('address-form').querySelectorAll('input')];
+  for (const input of inputs) { input.required = true; if (!input.reportValidity()) return; }
+  byId('saved').textContent = inputs.map(input => input.value).join(' · ');
+  for (const input of inputs) input.required = false;
+  reviewed = true;
+  render();
+  byId('delivery-title').tabIndex = -1;
+  byId('delivery-title').focus();
+};
+byId('apply').onclick = () => {
+  coupon = byId('coupon').value.trim().toUpperCase() === 'CRAFT100';
+  byId('coupon-note').textContent = coupon ? '₹100 coupon applied.' : 'Coupon unavailable. Try CRAFT100.';
+  render();
+};
+byId('checkout').onchange = render;
+byId('checkout').onsubmit = event => { event.preventDefault(); payment = 'Preview only. A live checkout would now open Razorpay.'; render(); document.querySelector('.status').scrollIntoView({block:'nearest'}); };
+render();
+</script>
+</html>

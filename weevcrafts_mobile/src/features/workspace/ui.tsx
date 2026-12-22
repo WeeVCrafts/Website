@@ -25,8 +25,10 @@ export function WorkspacePage({
   children,
   onRefresh,
   refreshing = false,
+  footer,
 }: {
   children: ReactNode;
+  footer?: ReactNode;
   onRefresh?: () => void;
   refreshing?: boolean;
 }) {
@@ -61,6 +63,11 @@ export function WorkspacePage({
       >
         {children}
       </ScrollView>
+      {footer ? (
+        <View style={{ backgroundColor: colors.paper, paddingHorizontal: horizontalPadding, paddingTop: 10, paddingBottom: Math.max(10, insets.bottom), borderTopWidth: 1, borderTopColor: colors.border }}>
+          {footer}
+        </View>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }

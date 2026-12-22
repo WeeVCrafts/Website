@@ -2,6 +2,7 @@ package mobileapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -243,6 +245,7 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		ExpeditedMakers string `json:"expedited_makers"`
 		DeliverySpeed   string `json:"delivery_speed"`
 		DeliveryBy      string `json:"delivery_by"`
+		IncludeItems    bool   `json:"include_items"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -289,7 +292,31 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		mapServiceError(w, err, "Checkout quote could not be calculated.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": quote})
+	if !in.IncludeItems {
+		writeJSON(w, http.StatusOK, map[string]any{"data": quote})
+		return
+	}
+	// Match the display rows to the variant, quantity and price snapshot
+	// used to compute the quote.
+	variantItems := slices.Clone(cart.Items)
+	slices.SortFunc(variantItems, func(a, b domaincommerce.CartItem) int {
+		return cmp.Compare(a.VariantID, b.VariantID)
+	})
+	var itemsKey strings.Builder
+	for i, item := range variantItems {
+		if i > 0 {
+			itemsKey.WriteByte(',')
+		}
+		fmt.Fprintf(&itemsKey, "%d:%d:%d", item.VariantID, item.Quantity, item.UnitPriceCents)
+	}
+	if quote.CartItemsKey != "" && quote.CartItemsKey != itemsKey.String() {
+		mapServiceError(w, ports.ErrQuoteChanged, "Your bag changed. Review the updated items before paying.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": struct {
+		domaincommerce.CheckoutQuote
+		Items []domaincommerce.CartItem `json:"items"`
+	}{CheckoutQuote: quote, Items: cart.Items}})
 }
 
 func (h *Handler) checkoutCreateIntent(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {

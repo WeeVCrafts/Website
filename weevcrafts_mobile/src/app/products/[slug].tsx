@@ -97,20 +97,18 @@ export default function ProductDetailScreen() {
       return;
     }
     setWishBusy(true);
+    setSavedOverride(!currentSaved);
+    setActionErr('');
     try {
-      if (currentSaved) {
-        await request(`/customer/wishlist/${productId}`, { method: 'DELETE' });
-        setSavedOverride(false);
-      } else {
-        await request('/customer/wishlist', { method: 'POST', body: { product_id: productId } });
-        setSavedOverride(true);
-      }
+      if (currentSaved) await request(`/customer/wishlist/${productId}`, { method: 'DELETE' });
+      else await request('/customer/wishlist', { method: 'POST', body: { product_id: productId } });
       hapticSuccess();
-      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
     } catch (e) {
+      setSavedOverride(currentSaved);
       hapticError();
       setActionErr((e as Error).message);
     } finally {
+      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
       setWishBusy(false);
     }
   };
@@ -253,10 +251,15 @@ export default function ProductDetailScreen() {
 
           {actionErr ? <Text style={styles.errText}>{actionErr}</Text> : null}
           {actionMsg ? (
-            <Pressable onPress={() => router.push('/bag')} style={styles.addedBanner}>
-              <Text style={styles.addedText}>{actionMsg}</Text>
-              <Text style={styles.addedLink}>View Bag →</Text>
-            </Pressable>
+            <View style={{ gap: 8 }}>
+              <View style={styles.addedBanner}><Text accessibilityLiveRegion="polite" style={styles.addedText}>✓ {actionMsg}</Text></View>
+              <Pressable accessibilityRole="button" onPress={() => setActionMsg('')} style={styles.keepShopping}>
+                <Text style={styles.addedText}>Add another</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={() => router.navigate('/')} style={styles.keepShopping}>
+                <Text style={styles.addedText}>Continue shopping</Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
 
@@ -348,7 +351,13 @@ export default function ProductDetailScreen() {
         ) : null}
       </ScrollView>
 
-      {!isStaff ? (
+      {!isStaff && actionMsg ? (
+        <View style={[styles.stickyBar, { paddingBottom: Math.max(14, insets.bottom + 8) }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push('/bag')} style={[styles.bagLink, { flex: 1 }]}>
+            <Text style={styles.addedLink}>View shopping bag</Text>
+          </Pressable>
+        </View>
+      ) : !isStaff ? (
         <View style={[styles.stickyBar, { paddingBottom: Math.max(14, insets.bottom + 8) }]}>
           <Pressable
             accessibilityRole="button"
@@ -429,7 +438,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   addedText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 13.5 },
-  addedLink: { color: colors.forest, fontFamily: fonts.strong, fontSize: 13.5 },
+  bagLink: { minHeight: 48, padding: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: colors.forest },
+  keepShopping: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  addedLink: { color: colors.surface, fontFamily: fonts.strong, fontSize: 15 },
   section: { backgroundColor: colors.surface, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },
   sectionHeading: { fontFamily: fonts.strong, fontSize: 16, color: colors.ink },
   description: { color: colors.muted, fontFamily: fonts.body, fontSize: 14.5, lineHeight: 22 },

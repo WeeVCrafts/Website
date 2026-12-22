@@ -471,7 +471,31 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		h.fallback.ServeHTTP(w, r)
 		return
 	}
+	// Keep the normal filter controls and recovery links on retired categories.
+	// HTMX needs a successful response to swap a zero-result filter selection.
+	if missingCategory(page) && !strings.EqualFold(r.Header.Get("HX-Request"), "true") {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+	}
 	h.render(w, r, component)
+}
+
+func missingCategory(p viewmodels.CustomerPage) bool {
+	if p.Route != "/products" || p.StorefrontPreview || p.TotalResults != 0 || len(p.Products) != 0 ||
+		len(p.Filters["category"]) != 1 || len(p.Categories) == 0 {
+		return false
+	}
+	slug := categoryForSearch(p.Category)
+	if slug == "" {
+		return false
+	}
+	for _, category := range p.Categories {
+		if category.Slug == slug {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *LiveStorefrontHandler) orderStatusRefresh(w http.ResponseWriter, r *http.Request) {

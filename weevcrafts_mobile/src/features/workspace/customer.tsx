@@ -1,16 +1,18 @@
 import { readResume, recoveryDelay } from '@/api/resume';
 import Feather from '@expo/vector-icons/Feather';
+import { Image } from 'expo-image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { catalogOrigin, getPublicBootstrap, type Product } from '@/api/catalog';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, Switch, Text, View } from 'react-native';
+import { catalogOrigin, getPublicBootstrap, productImageURL, type Product } from '@/api/catalog';
 import type {
   Address,
   Cart,
+  CartItem,
   CheckoutPlaceResponse,
   CustomerOrder,
   OrderDetailResponse,
@@ -41,6 +43,7 @@ import {
   StepHeader,
   Subheading,
   statusLabel,
+  WorkspacePage,
   workspaceStyles,
 } from './ui';
 
@@ -48,6 +51,8 @@ export function AddToBag({ product, wishlisted: initialSaved = false }: { produc
   const { account, guestRequest, request } = useAccount();
   const client = useQueryClient();
   const [saved, setSaved] = useState(initialSaved);
+  const [wishlistBusy, setWishlistBusy] = useState(false);
+  const [wishlistError, setWishlistError] = useState('');
   const [intentBusy, setIntentBusy] = useState(false);
   const [intentErr, setIntentErr] = useState('');
 
@@ -74,18 +79,21 @@ export function AddToBag({ product, wishlisted: initialSaved = false }: { produc
       router.navigate('/account');
       return;
     }
+    if (wishlistBusy) return;
+    setWishlistBusy(true);
+    setWishlistError('');
+    setSaved(!saved);
     try {
-      if (saved) {
-        await request(`/customer/wishlist/${product.id}`, { method: 'DELETE' });
-        setSaved(false);
-      } else {
-        await request('/customer/wishlist', { method: 'POST', body: { product_id: product.id } });
-        setSaved(true);
-      }
+      if (saved) await request(`/customer/wishlist/${product.id}`, { method: 'DELETE' });
+      else await request('/customer/wishlist', { method: 'POST', body: { product_id: product.id } });
       hapticLight();
-      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
     } catch {
+      setSaved(saved);
+      setWishlistError('Could not update your wishlist. Please try again.');
       hapticError();
+    } finally {
+      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
+      setWishlistBusy(false);
     }
   };
 
@@ -138,6 +146,8 @@ export function AddToBag({ product, wishlisted: initialSaved = false }: { produc
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'}
+          disabled={wishlistBusy}
+          accessibilityState={{ selected: saved, busy: wishlistBusy, disabled: wishlistBusy }}
           onPress={() => void toggleWishlist()}
           style={{
             minWidth: 44,
@@ -160,22 +170,33 @@ export function AddToBag({ product, wishlisted: initialSaved = false }: { produc
           onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'cart' } })}
         />
       ) : null}
-      <Alert>{add.error?.message || intentErr}</Alert>
+      <Alert>{add.error?.message || wishlistError || intentErr}</Alert>
     </View>
   );
 }
 
-export function ShoppingBag() {
+function BagThumbnail({ item }: { item: CartItem }) {
+  const uri = productImageURL(item.image_url ?? '');
+  return (
+    <View style={{ width: 68, height: 76, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceSoft }}>
+      {uri ? <Image source={uri} contentFit="cover" accessible={false} style={{ width: '100%', height: '100%' }} /> : null}
+    </View>
+  );
+}
+
+export function ShoppingBag({ onRefresh, refreshing }: { onRefresh?: () => void; refreshing?: boolean } = {}) {
   const { account, guestRequest } = useAccount();
   const query = useQuery({
     queryKey: ['cart', account?.generation ?? 'guest'],
     queryFn: ({ signal }) => guestRequest<Cart>('/cart', { signal }),
     gcTime: 0,
   });
-  return <ReadResult query={query}>{(cart) => <BagContents cart={cart} />}</ReadResult>;
+  const pageProps = { onRefresh, refreshing };
+  if (!query.data) return <WorkspacePage {...pageProps}><ReadResult query={query}>{() => null}</ReadResult></WorkspacePage>;
+  return <BagContents cart={query.data} {...pageProps} />;
 }
 
-function BagContents({ cart }: { cart: Cart }) {
+function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: () => void; refreshing?: boolean }) {
   const { account, guestRequest, request } = useAccount();
   const client = useQueryClient();
   const [pin, setPin] = useState('');
@@ -230,30 +251,43 @@ function BagContents({ cart }: { cart: Cart }) {
 
   if (cart.items.length === 0) {
     return (
-      <Card>
+      <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}><Card>
         <Copy>Your shopping bag is empty.</Copy>
         <Action label="Browse products" onPress={() => router.navigate('/')} />
         <Alert>{update.error?.message}</Alert>
-      </Card>
+      </Card></WorkspacePage>
     );
   }
 
   return (
-    <>
-      <Card>
-        {cart.items.map((item, index) => (
-          <View
-            key={item.variant_id}
-            style={index > 0 ? { paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, gap: 6 } : { gap: 6 }}
-          >
-            <View style={workspaceStyles.between}>
+    <WorkspacePage onRefresh={onRefresh} refreshing={refreshing} footer={<View style={{ gap: 10 }}>
+        <View style={workspaceStyles.between}>
+          <Text style={workspaceStyles.emphasis}>
+            Subtotal ({cart.item_count} {cart.item_count === 1 ? 'item' : 'items'})
+          </Text>
+          <Text style={workspaceStyles.emphasis}>{money(cart.subtotal_cents)}</Text>
+        </View>
+        {account ? (
+          <Action
+            label="Proceed to checkout"
+            disabled={blocked || busy}
+            onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'checkout' } })}
+          />
+        ) : (
+          <Action label="Sign in to checkout" onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'checkout' } })} />
+        )}
+      </View>}>
+        {cart.items.map((item) => (
+          <Card key={item.variant_id}>
+            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <BagThumbnail item={item} />
               <View style={{ flex: 1 }}>
                 <Text style={workspaceStyles.emphasis} numberOfLines={2}>
                   {item.product_name}
                 </Text>
                 {item.variant_name ? <Copy>{item.variant_name}</Copy> : null}
+                <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
               </View>
-              <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
             </View>
             {item.checkout_blocked ? <Alert>Remove this unavailable item to continue.</Alert> : null}
             <View style={workspaceStyles.between}>
@@ -300,9 +334,8 @@ function BagContents({ cart }: { cart: Cart }) {
                 </Pressable>
               </View>
             </View>
-          </View>
+          </Card>
         ))}
-      </Card>
       <Alert>{update.error?.message || moveWishlist.error?.message}</Alert>
 
       {account ? (
@@ -365,24 +398,7 @@ function BagContents({ cart }: { cart: Cart }) {
         </Card>
       ) : null}
 
-      <Card accent>
-        <View style={workspaceStyles.between}>
-          <Text style={workspaceStyles.emphasis}>
-            Subtotal ({cart.item_count} {cart.item_count === 1 ? 'item' : 'items'})
-          </Text>
-          <Text style={workspaceStyles.emphasis}>{money(cart.subtotal_cents)}</Text>
-        </View>
-        {account ? (
-          <Action
-            label="Proceed to checkout"
-            disabled={blocked || busy}
-            onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'checkout' } })}
-          />
-        ) : (
-          <Action label="Sign in to checkout" onPress={() => router.navigate('/account')} />
-        )}
-      </Card>
-    </>
+    </WorkspacePage>
   );
 }
 
@@ -459,6 +475,12 @@ export function CheckoutScreen() {
   const [coupon, setCoupon] = useState('');
   const [useStoreCredit, setUseStoreCredit] = useState(false);
   const [quoteData, setQuoteData] = useState<Quote | null>(null);
+  const cartQuery = useWorkspaceQuery<Cart>('/cart', !intent && quoteData != null && !quoteData.items);
+  const [reviewedOptions, setReviewedOptions] = useState<{ coupon: string; date: string }>();
+  const [showSavings, setShowSavings] = useState(false);
+  const autoChecked = useRef(false);
+  const quoting = useRef(false);
+  const placing = useRef(false);
 
   // Step 3 placed order & payment
   const [placed, setPlaced] = useState<CheckoutPlaceResponse | null>(null);
@@ -497,7 +519,7 @@ export function CheckoutScreen() {
       };
       setSelectedAddress(nextAddr);
       setCreatingAddress(false);
-      await addressesQuery.refetch();
+      void addressesQuery.refetch();
       await fetchQuote(nextAddr.postal_code,speed,useStoreCredit,deliveryBy,[]);
     } catch (e) {
       hapticError();
@@ -507,8 +529,12 @@ export function CheckoutScreen() {
     }
   };
 
-  const fetchQuote = async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy, makers = expedited) => {
+  const fetchQuote = useCallback(async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy, makers = expedited) => {
+    if (quoting.current || placing.current) return;
+    quoting.current = true;
     const selected = nextSpeed === 'standard' && !nextDeliveryBy.trim() ? makers : [];
+    const enteredCoupon = coupon.trim();
+    const date = nextSpeed === 'standard' ? nextDeliveryBy.trim() : '';
     setBusy(true);
     setError('');
     try {
@@ -516,15 +542,20 @@ export function CheckoutScreen() {
         method: 'POST',
         body: {
           postal_code: pin,
+          include_items: true,
           delivery_speed: nextSpeed,
           ...(selected.length ? { expedited_makers: selected.join(',') } : {}),
           use_store_credit: nextCredit,
-          ...(nextSpeed === 'standard' && nextDeliveryBy.trim() ? { delivery_by: nextDeliveryBy.trim() } : {}),
-          ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
+          ...(date ? { delivery_by: date } : {}),
+          ...(enteredCoupon ? { coupon_code: enteredCoupon } : {}),
           ...(intent ? { intent } : {}),
         },
       });
+      setSpeed(nextSpeed);
+      setUseStoreCredit(nextCredit);
+      setDeliveryBy(date);
       setExpedited(selected);
+      setReviewedOptions({ coupon: enteredCoupon, date });
       setQuoteData(q);
       setStep(2);
       hapticLight();
@@ -532,12 +563,30 @@ export function CheckoutScreen() {
       hapticError();
       setError((e as Error).message);
     } finally {
+      quoting.current = false;
       setBusy(false);
     }
-  };
+  }, [coupon, deliveryBy, expedited, intent, request, speed, useStoreCredit]);
+
+  useEffect(() => {
+    if (!addressesQuery.data || autoChecked.current) return;
+    const timer = setTimeout(() => {
+      autoChecked.current = true;
+      const latest = addressesQuery.data[0];
+      if (latest?.country_code === 'IN' && (latest.phone?.replace(/\D/g, '').length ?? 0) >= 7 && /^[1-9][0-9]{5}$/.test(latest.postal_code)) {
+        setSelectedAddress(latest);
+        void fetchQuote(latest.postal_code);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [addressesQuery.data, fetchQuote]);
+
+  const quoteNeedsReview = !reviewedOptions ||
+    reviewedOptions.coupon !== coupon.trim() || reviewedOptions.date !== deliveryBy.trim();
 
   const placeOrder = async () => {
-    if (!selectedAddress || !quoteData) return;
+    if (!selectedAddress || !quoteData || quoteNeedsReview || quoting.current || placing.current) return;
+    placing.current = true;
     setBusy(true);
     setError('');
     setNotice('');
@@ -550,7 +599,7 @@ export function CheckoutScreen() {
           ...(intent ? { checkout_intent_id: intent } : {}),
           ...(coupon.trim() ? { coupon_code: coupon.trim() } : {}),
           use_store_credit: useStoreCredit,
-          ...(useStoreCredit ? { expected_credit_cents: quoteData.credit_applied_cents ?? 0 } : {}),
+          ...(useStoreCredit ? { expected_credit_cents: quoteData.credit_cents ?? 0 } : {}),
           ...(quoteData.cart_items_key ? { expected_cart_items_key: quoteData.cart_items_key } : {}),
           ...(quoteData.policy_revision !== undefined ? { expected_policy_revision: quoteData.policy_revision } : {}),
           expected_total_cents: quoteData.total_cents,
@@ -589,11 +638,13 @@ export function CheckoutScreen() {
       if (err.code === 'QUOTE_CHANGED') {
         setIdempotencyKey(makeIdempotencyKey('order'));
         setError('Shipping or stock changed. Review the updated delivery quote before placing your order.');
+        setReviewedOptions(undefined);
         setStep(2);
       } else {
         setError(err.message);
       }
     } finally {
+      placing.current = false;
       setBusy(false);
     }
   };
@@ -668,14 +719,32 @@ export function CheckoutScreen() {
     }
   };
 
+  const payable = quoteData?.cash_due_cents ?? quoteData?.total_cents ?? 0;
+  const missingPhone = selectedAddress != null &&
+    (selectedAddress.phone?.replace(/\D/g, '').length ?? 0) < 7 &&
+    contactPhone.replace(/\D/g, '').length < 7;
+
   return (
-    <>
+    <WorkspacePage footer={step === 2 && quoteData ? (
+      <View style={{ gap: 6 }}>
+        <Text accessibilityLiveRegion="polite" style={workspaceStyles.emphasis}>Payable {money(payable)}</Text>
+        <Action
+          label={busy ? 'Updating checkout…' : quoteNeedsReview ? 'Refresh total' : noPayment ? 'Place demo order' : payable === 0 ? 'Confirm prepaid order' : 'Pay securely'}
+          disabled={busy || (!quoteNeedsReview && (!quoteData.available || quoteData.shipping_pending || missingPhone))}
+          onPress={() => {
+            if (!selectedAddress) return;
+            if (quoteNeedsReview) void fetchQuote(selectedAddress.postal_code);
+            else void placeOrder();
+          }}
+        />
+      </View>
+    ) : undefined}>
       <Alert>{error}</Alert>
       <Alert tone="info">{notice}</Alert>
 
       {step === 1 ? (
         <Card>
-          <StepHeader step={1} total={3} title="Delivery address" subtitle="Where should artisans ship your order?" />
+          <StepHeader step={1} total={3} title="Delivery address" subtitle="Choose where your order should be delivered." />
           <ReadResult query={addressesQuery}>
             {(addresses) => (
               <>
@@ -705,6 +774,7 @@ export function CheckoutScreen() {
                   <Action
                     label={addresses.length ? 'Add a new address' : 'Enter delivery address'}
                     secondary={addresses.length > 0}
+                    disabled={busy}
                     onPress={() => setCreatingAddress(true)}
                   />
                 ) : null}
@@ -712,21 +782,10 @@ export function CheckoutScreen() {
             )}
           </ReadResult>
 
-          <Modal
-            visible={creatingAddress}
-            animationType="slide"
-            presentationStyle="pageSheet"
-            onRequestClose={() => setCreatingAddress(false)}
-          >
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-              <ScrollView
-                style={{ flex: 1, backgroundColor: colors.paper }}
-                contentContainerStyle={{ padding: 20, gap: 12 }}
-                keyboardShouldPersistTaps="handled"
-              >
+          {creatingAddress ? <Card>
                 <View style={workspaceStyles.between}>
                   <Subheading>New delivery address</Subheading>
-                  <Action label="Close" secondary compact onPress={() => setCreatingAddress(false)} />
+                  <Action label="Cancel" secondary compact disabled={busy} onPress={() => setCreatingAddress(false)} />
                 </View>
                 <Alert>{error}</Alert>
                 <Field label="Recipient name" value={recipientName} onChangeText={setRecipientName} />
@@ -741,21 +800,27 @@ export function CheckoutScreen() {
                   disabled={busy || !recipientName.trim() || !line1.trim() || !/^[1-9][0-9]{5}$/.test(postalCode)}
                   onPress={() => void saveAddressAndContinue()}
                 />
-              </ScrollView>
-            </KeyboardAvoidingView>
-          </Modal>
+          </Card> : null}
         </Card>
       ) : null}
 
       {step === 2 && selectedAddress && quoteData ? (
         <Card>
           <StepHeader step={2} total={3} title="Review shipping & total" subtitle={`Shipping to ${selectedAddress.city} (${selectedAddress.postal_code})`} />
+          <Card>
+            <View style={workspaceStyles.between}>
+              <Subheading>Delivery address</Subheading>
+              <Action label="Edit address" secondary compact disabled={busy} onPress={() => { setQuoteData(null); setStep(1); }} />
+            </View>
+            <Text style={workspaceStyles.emphasis}>{selectedAddress.recipient_name}</Text>
+            <Copy>{[selectedAddress.line1, selectedAddress.line2, selectedAddress.city, selectedAddress.state, selectedAddress.postal_code].filter(Boolean).join(', ')}</Copy>
+          </Card>
+          <Subheading>Delivery options</Subheading>
           <ChipBar
             value={speed}
             onChange={(next) => {
-              setSpeed(next);
+              if (busy) return;
               const nextDate = next === 'faster' ? '' : deliveryBy;
-              if (next === 'faster') setDeliveryBy('');
               void fetchQuote(selectedAddress.postal_code, next, useStoreCredit, nextDate, []);
             }}
             options={[
@@ -766,6 +831,7 @@ export function CheckoutScreen() {
           {speed === 'standard' ? (
             <Field
               label="Requested delivery date (optional YYYY-MM-DD)"
+              editable={!busy}
               value={deliveryBy}
               onChangeText={setDeliveryBy}
               placeholder="YYYY-MM-DD"
@@ -777,9 +843,11 @@ export function CheckoutScreen() {
               <Switch value={noPayment} onValueChange={setNoPayment} trackColor={{ true: colors.forest }} />
             </View>
           ) : null}
-          <View style={workspaceStyles.row}>
+          <Subheading>Savings and payment</Subheading>
+          <Action label={showSavings ? 'Hide coupon' : 'Apply a coupon'} secondary onPress={() => setShowSavings(!showSavings)} />
+          {showSavings ? <View style={workspaceStyles.row}>
             <View style={{ flex: 1 }}>
-              <Field label="Coupon code" value={coupon} onChangeText={(v) => setCoupon(v.toUpperCase())} autoCapitalize="characters" />
+              <Field label="Coupon code" editable={!busy} value={coupon} onChangeText={(v) => setCoupon(v.toUpperCase())} autoCapitalize="characters" />
             </View>
             <Action
               label="Apply"
@@ -788,15 +856,14 @@ export function CheckoutScreen() {
               disabled={busy}
               onPress={() => void fetchQuote(selectedAddress.postal_code)}
             />
-          </View>
+          </View> : null}
           <Action
-            label={useStoreCredit ? 'Store credit applied (Tap to remove)' : 'Apply store credit if available'}
+            label={useStoreCredit ? 'Remove store credit' : `Use store credit · ${money(quoteData.credit_available_cents ?? 0)} available`}
             secondary={!useStoreCredit}
             compact
-            disabled={busy}
+            disabled={busy || (!useStoreCredit && !quoteData.credit_available_cents)}
             onPress={() => {
               const next = !useStoreCredit;
-              setUseStoreCredit(next);
               void fetchQuote(selectedAddress.postal_code, speed, next);
             }}
           />
@@ -820,14 +887,26 @@ export function CheckoutScreen() {
               placeholder="10-digit mobile number"
             />
           ) : null}
-          <View style={workspaceStyles.row}>
-            <Action label="Change address" secondary disabled={busy} onPress={() => setStep(1)} />
-            <Action
-              label={busy ? 'Placing order…' : `Place order · ${money(quoteData.cash_due_cents ?? quoteData.total_cents)}`}
-              disabled={busy || !quoteData.available || quoteData.shipping_pending}
-              onPress={() => void placeOrder()}
-            />
-          </View>
+          <Card>
+            <Subheading>Your order</Subheading>
+            {!!intent && <Copy>Buying this item only. Your shopping bag is saved.</Copy>}
+            {(quoteData.items ?? (intent ? [] : cartQuery.data?.items ?? [])).map(item => (
+              <View key={item.variant_id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <BagThumbnail item={item} />
+                <View style={{ flex: 1 }}>
+                  <Text style={workspaceStyles.emphasis}>{item.product_name}</Text>
+                  <Copy>{item.variant_name} · Qty {item.quantity}</Copy>
+                  <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
+                </View>
+              </View>
+            ))}
+            <DetailRow label="Items" value={money(quoteData.subtotal_cents)} />
+            <DetailRow label="Delivery" value={money(quoteData.shipping_cents)} />
+            {!!quoteData.discount_cents && <DetailRow label="Discounts" value={`−${money(quoteData.discount_cents)}`} />}
+            {!!quoteData.credit_cents && <DetailRow label="Store credit" value={`−${money(quoteData.credit_cents)}`} />}
+            <DetailRow label="Payable" value={money(payable)} />
+          </Card>
+          <Copy>Secure online payment through Razorpay.</Copy>
         </Card>
       ) : null}
 
@@ -836,7 +915,7 @@ export function CheckoutScreen() {
           <StepHeader step={3} total={3} title={`Order ${placed.order.order_number}`} subtitle="Complete payment to confirm with the artisan." />
           <View style={workspaceStyles.between}>
             <Text style={workspaceStyles.emphasis}>Amount due</Text>
-            <Text style={workspaceStyles.emphasis}>{money(placed.order.total_cents)}</Text>
+            <Text style={workspaceStyles.emphasis}>{money(placed.payment_intent?.amount_cents ?? payable)}</Text>
           </View>
           {placed.local_dev_helper ? (
             <Card accent>
@@ -864,7 +943,7 @@ export function CheckoutScreen() {
           />
         </Card>
       ) : null}
-    </>
+    </WorkspacePage>
   );
 }
 

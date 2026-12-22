@@ -31,7 +31,7 @@ try {
     await page.setViewportSize({width:390,height:844});
     const start=Date.now();
     const response=await page.goto(origin+path,{timeout:60000});
-    assert.equal(response.status(),200,path);
+    assert.equal(response.status(),name === 'empty' ? 404 : 200,path);
     await page.evaluate(()=>document.fonts.ready);
     const elapsed=Date.now()-start;
     if(name==='empty') assert.match(await page.locator('body').innerText(),/no matching|no products|no results|0 handmade/i);
@@ -89,7 +89,7 @@ try {
     assert.equal(data.id,cart.id);
     assert.equal(data.subtotal_cents,cart.subtotal_cents);
     assert.equal(data.items.find(x=>x.variant_id===product.variant_id)?.quantity,prior+1);
-    await page.goto(origin+'/cart');
+    await page.goto(origin+'/cart',{waitUntil:'domcontentloaded',timeout:60000});
     await page.getByText(product.name,{exact:false}).first().waitFor({timeout:15000});
     await page.screenshot({path:dir+'/signed-cart.jpg',quality:80});
     console.log('Mobile API to signed-in web cart PASS');

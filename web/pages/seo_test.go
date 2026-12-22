@@ -219,3 +219,18 @@ func TestDocumentRendersEscapedSEOMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyCategorySEO(t *testing.T) {
+	p := viewmodels.CustomerPage{PublicURL: "https://weevcrafts.com", Route: "/products", Category: "home-living"}
+	if pageRobots(p) != "noindex,follow" || pageCanonicalURL(p) != "https://weevcrafts.com/products?category=home-living" {
+		t.Fatal("empty filter should not be indexed or canonicalized to the full catalogue")
+	}
+	p.Route = "/categories/crafts"
+	if pageRobots(p) != "noindex,follow" {
+		t.Fatal("empty category is indexable")
+	}
+	p.TotalResults = 1
+	if pageRobots(p) != "index,follow" {
+		t.Fatal("populated category hidden")
+	}
+}

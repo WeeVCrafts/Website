@@ -145,7 +145,7 @@ export function ErrorBoundary({error,retry}: ErrorBoundaryProps) {
 }
 
 export default function WorkspaceSectionScreen() {
-  const params = useLocalSearchParams<{ section?: string | string[] }>();
+  const params = useLocalSearchParams<{ section?: string | string[]; intent?: string }>();
   const section = Array.isArray(params.section) ? params.section[0] ?? '' : params.section ?? '';
   const { account, booting } = useAccount();
   const client = useQueryClient();
@@ -177,13 +177,10 @@ export default function WorkspaceSectionScreen() {
 
   // Guests can view and edit their local/guest Shopping Bag directly.
   if (!account && section === 'cart') {
-    const Bag = screens.cart;
     return (
       <>
         <Stack.Screen options={{ title: sectionTitle('cart') }} />
-        <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
-          <Bag />
-        </WorkspacePage>
+        <ShoppingBag onRefresh={onRefresh} refreshing={refreshing} />
       </>
     );
   }
@@ -215,6 +212,20 @@ export default function WorkspaceSectionScreen() {
       </>
     );
   }
+
+  if (section === 'cart') return (
+    <>
+      <Stack.Screen options={{ title }} />
+      <ShoppingBag onRefresh={onRefresh} refreshing={refreshing} />
+    </>
+  );
+
+  if (section === 'checkout') return (
+    <>
+      <Stack.Screen options={{ title: 'Secure checkout' }} />
+      <CheckoutScreen key={`${account.generation}:${params.intent ?? ''}`} />
+    </>
+  );
 
   const Screen = screens[section as Section];
   if (account.role === 'seller') return (

@@ -239,6 +239,17 @@ test('responsive customer routes, keyboard drawers, filters and reduced motion',
       const response = await page.goto(route);
       expect(response.status(), route).toBeLessThan(400); await ready(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${route} overflow at ${width}`).toBeTruthy();
+      if (route === '/account') {
+        await expect(page.locator('#preferences > a')).toBeVisible();
+        const collisions = await page.locator('.account-cards section > h2 + a').evaluateAll(links =>
+          links.filter(link => {
+            const title = link.previousElementSibling.getBoundingClientRect();
+            const action = link.getBoundingClientRect();
+            return title.right > action.left && title.left < action.right &&
+              title.bottom > action.top && title.top < action.bottom;
+          }).map(link => link.previousElementSibling.textContent));
+        expect(collisions, `Overlapping account actions at ${width}px`).toEqual([]);
+      }
       if (['/account', '/orders', '/account/support'].includes(route) && [390, 1440].includes(width)) await screenshot(page, `${browserName}-${route.replaceAll('/', '-')}-${width}`);
     }
   }

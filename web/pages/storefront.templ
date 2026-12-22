@@ -51,7 +51,9 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 						@HomeSectionHeader("heading-"+s.ID, s.Title, s.Text, s.Button.URL, s.Button.Label)
 						<div class="home-collection-grid sf-collection-grid">
 							for _,item:=range s.Items {
-								@CollectionTile(item.URL, item.Image, item.Title, item.Text)
+								if collectionAvailable(p, item.URL) {
+                                    @CollectionTile(item.URL, item.Image, item.Title, item.Text)
+                                }
 							}
 						</div>
 					</section>
@@ -144,7 +146,11 @@ templ StorefrontHero(p viewmodels.CustomerPage, slides []storefront.Slide) {
 							<p>{ identity.DisplayName(s.Text) }</p>
 							<div class="hero-actions">
 								if s.Button.URL!="" {
-									<a class="primary-button" href={ s.Button.URL }>{ identity.DisplayName(s.Button.Label) } <span aria-hidden="true">→</span></a>
+                                    if collectionAvailable(p, s.Button.URL) {
+                                        <a class="primary-button" href={ s.Button.URL }>{ identity.DisplayName(s.Button.Label) } <span aria-hidden="true">→</span></a>
+                                    } else {
+                                        <a class="primary-button" href="/products">Browse available products <span aria-hidden="true">→</span></a>
+                                    }
 								}
 								if s.Secondary.URL!="" {
 									<a class="outline-button" href={ s.Secondary.URL }>{ identity.DisplayName(s.Secondary.Label) }</a>

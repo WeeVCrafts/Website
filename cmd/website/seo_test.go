@@ -156,7 +156,7 @@ func TestLegacyStorefrontRedirectsHaveRelevantReplacements(t *testing.T) {
 			t.Fatalf("redirect %s: %d %s", tc.source, w.Code, w.Header().Get("Location"))
 		}
 	}
-	for _, path := range []string{"/collections/handmade-bangles", "/collections/home-made-pickles", "/collections/warli-painting", "/products/saree", "/not-a-real-page"} {
+	for _, path := range []string{"/collections/handmade-bangles", "/collections/home-made-pickles", "/collections/warli-painting", "/products/saree", "/products/product-4994", "/not-a-real-page"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound {

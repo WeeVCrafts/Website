@@ -2108,6 +2108,7 @@ paths:
               type: object
               properties:
                 postal_code: {type: string, pattern: "^[1-9][0-9]{5}$"}
+                include_items: {type: boolean, description: Include the display rows for the same cart or Buy Now intent.}
                 intent: {type: string}
                 coupon_code: {type: string}
                 use_store_credit: {type: boolean}
@@ -2507,6 +2508,19 @@ components:
             cash_due_cents: {type: integer, format: int64}
             item_count: {type: integer}
             available: {type: boolean}
+            items:
+              type: array
+              description: Optional mobile checkout line items for the quoted cart or Buy Now intent.
+              items:
+                type: object
+                required: [variant_id, product_name, variant_name, quantity, line_total_cents]
+                properties:
+                  variant_id: {type: integer, format: int64}
+                  product_name: {type: string}
+                  variant_name: {type: string}
+                  image_url: {type: string}
+                  quantity: {type: integer}
+                  line_total_cents: {type: integer, format: int64}
             shipping_pending: {type: boolean}
             shipping_support_cents: {type: integer, minimum: 0, maximum: 10000, description: Included in discount_cents. Shipping amounts are before support.}
             delivery_plan_key: {type: string}

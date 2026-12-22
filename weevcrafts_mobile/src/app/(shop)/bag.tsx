@@ -1,7 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ShoppingBag } from '@/features/workspace/customer';
-import { WorkspacePage } from '@/features/workspace/ui';
 
 export default function BagTabScreen() {
   const client = useQueryClient();
@@ -15,8 +14,6 @@ export default function BagTabScreen() {
   };
 
   return (
-    <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
-      <ShoppingBag />
-    </WorkspacePage>
+    <ShoppingBag onRefresh={onRefresh} refreshing={refreshing} />
   );
 }
