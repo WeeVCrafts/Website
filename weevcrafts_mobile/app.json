@@ -21,7 +21,8 @@
     },
     "android": {
       "package": "com.weevcrafts.mobile",
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "versionCode": 2
     },
     "ios": {
       "bundleIdentifier": "com.weevcrafts.mobile",
