@@ -1,3 +1,4 @@
+import Feather from '@expo/vector-icons/Feather';
 import { caseAge } from '@/api/queue';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -5,14 +6,14 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { catalogOrigin } from '@/api/catalog';
 import type { SupportAttachment, SupportMessage } from '@/api/customer';
 import type { OpsConfirmation, OpsOrderRow, OpsSupportTicket } from '@/api/ops';
 import { makeIdempotencyKey } from '@/api/workspace';
 import { money } from '@/features/catalog/catalog-grid';
 import { hapticError, hapticSuccess } from '@/platform/haptics';
-import { colors } from '@/ui/theme';
+import { colors, fonts } from '@/ui/theme';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
   Action,
@@ -25,6 +26,7 @@ import {
   Field,
   ReadResult,
   SearchField,
+  SectionHeader,
   StatGrid,
   StatusBadge,
   Subheading,
@@ -72,6 +74,8 @@ export function OperationsOverview() {
         const n = (key: string) => Number(data[key] ?? 0);
         const go = (section: string) =>
           router.push({ pathname: '/workspace/[section]', params: { section } });
+
+        if (isSuper) return <SuperAdminOverview data={data} go={go} />;
 
         return (
           <>
@@ -177,6 +181,80 @@ export function OperationsOverview() {
   );
 }
 
+function SuperAdminOverview({ data, go }: { data: Record<string, number | boolean>; go: (section: string) => void }) {
+  const pendingSettlements = Number(data.pending_settlements ?? 0);
+  const openPaymentReviews = Number(data.open_payment_reviews ?? 0);
+  const checkoutReady = Boolean(data.checkout_ready);
+  const healthStatus = checkoutReady ? 'Ready' : 'Needs setup';
+
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel="Settlement queue" onPress={() => go('settlements')} style={({ pressed }) => [opsStyles.settlement, pressed && opsStyles.pressed]}>
+        <View style={opsStyles.settlementTop}>
+          <Text style={opsStyles.settlementLabel}>Settlement queue</Text>
+          <Feather name="credit-card" size={20} color={colors.surface} />
+        </View>
+        <Text style={opsStyles.settlementValue}>{pendingSettlements}</Text>
+        <View style={opsStyles.settlementBottom}>
+          <Text style={opsStyles.settlementNote}>{pendingSettlements === 1 ? 'seller settlement needs review' : 'seller settlements need review'}</Text>
+          <Text style={opsStyles.settlementAction}>Review →</Text>
+        </View>
+      </Pressable>
+
+      <View style={opsStyles.sectionHeader}>
+        <Subheading>Payment reviews</Subheading>
+        <Action compact secondary label="View queue" onPress={() => go('paymentReviews')} />
+      </View>
+      <Card>
+        <View style={opsStyles.between}>
+          <Text style={opsStyles.metric}>{openPaymentReviews} open</Text>
+          <StatusBadge status={openPaymentReviews ? 'Needs review' : 'Resolved'} />
+        </View>
+        <Copy>{openPaymentReviews ? 'Refunds and captured payments need a decision.' : 'No payment reviews need a decision.'}</Copy>
+      </Card>
+
+      <View style={opsStyles.sectionHeader}>
+        <Subheading>System health</Subheading>
+        <Action compact secondary label="Details" onPress={() => go('systemHealth')} />
+      </View>
+      <Card>
+        <HealthRow icon="server" label="Marketplace API" note="Dashboard data reachable" status="Healthy" />
+        <HealthRow icon="shopping-bag" label="Checkout" note="Payment and order readiness" status={healthStatus} />
+      </Card>
+    </>
+  );
+}
+
+function HealthRow({ icon, label, note, status }: { icon: keyof typeof Feather.glyphMap; label: string; note: string; status: string }) {
+  return (
+    <View style={opsStyles.healthRow}>
+      <View style={opsStyles.healthIcon}><Feather name={icon} size={19} color={colors.forest} /></View>
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text style={opsStyles.healthLabel}>{label}</Text>
+        <Text style={workspaceStyles.muted}>{note}</Text>
+      </View>
+      <StatusBadge status={status} />
+    </View>
+  );
+}
+
+const opsStyles = StyleSheet.create({
+  settlement: { backgroundColor: colors.forest, borderRadius: 28, padding: 22, gap: 12 },
+  settlementTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  settlementLabel: { color: colors.surface, fontFamily: fonts.body, fontSize: 16 },
+  settlementValue: { color: colors.surface, fontFamily: fonts.strong, fontSize: 46, lineHeight: 52 },
+  settlementBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  settlementNote: { color: '#DDEBE4', fontFamily: fonts.body, fontSize: 14, flex: 1 },
+  settlementAction: { color: colors.surface, fontFamily: fonts.strong, fontSize: 15 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 8 },
+  between: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  metric: { color: colors.ink, fontFamily: fonts.strong, fontSize: 21 },
+  healthRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  healthIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surfaceSoft, alignItems: 'center', justifyContent: 'center' },
+  healthLabel: { color: colors.ink, fontFamily: fonts.strong, fontSize: 15 },
+  pressed: { opacity: 0.72 },
+});
+
 export function SupportQueue() {
   const { ticketId } = useLocalSearchParams<{ ticketId?: string }>();
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'in_progress' | 'waiting_customer' | 'resolved' | 'closed'>('all');
@@ -186,10 +264,11 @@ export function SupportQueue() {
   if (ticketId) return <OpsTicketDetail ticketId={ticketId} />;
 
   const q = search.trim().toLowerCase();
-  const tickets = query.data ?? [];
+  const tickets = Array.isArray(query.data) ? query.data.filter(Boolean) : [];
 
   return (
     <>
+      <SectionHeader title="Work the oldest case first" subtitle="Keep customer replies and private seller follow-up in separate threads." />
       <ChipBar
         value={statusFilter}
         onChange={setStatusFilter}
@@ -205,12 +284,13 @@ export function SupportQueue() {
       <SearchField value={search} onChangeText={setSearch} placeholder="Search ticket #, subject, order #, or email" accessibilityLabel="Search support cases" />
       <ReadResult query={query} empty="No support cases in the queue.">
         {(rows) => {
-          const filtered = rows.filter((t) => {
+          const safeRows = Array.isArray(rows) ? rows.filter(Boolean) : [];
+          const filtered = safeRows.filter((t) => {
             if (statusFilter !== 'all' && t.Status !== statusFilter) return false;
             if (!q) return true;
             return (
-              t.TicketNumber.toLowerCase().includes(q) ||
-              t.Subject.toLowerCase().includes(q) ||
+              (t.TicketNumber ?? '').toLowerCase().includes(q) ||
+              (t.Subject ?? '').toLowerCase().includes(q) ||
               (t.OrderNumber ?? '').toLowerCase().includes(q) ||
               (t.CustomerEmail ?? '').toLowerCase().includes(q)
             );
@@ -225,17 +305,16 @@ export function SupportQueue() {
           return filtered.map((ticket) => (
             <Card key={ticket.ID}>
               <View style={workspaceStyles.between}>
-                <Text style={[workspaceStyles.emphasis, { flex: 1 }]}>{ticket.Subject}</Text>
-                <StatusBadge status={ticket.Status} />
+                <StatusBadge status={ticket.Status === 'waiting_customer' ? 'Reply due' : ticket.Status || 'Open'} />
+                <Text style={workspaceStyles.muted}>#{ticket.TicketNumber || ticket.ID}</Text>
               </View>
-              <DetailRow label="Ticket" value={`${ticket.TicketNumber} · ${statusLabel(ticket.Priority)}`} />
+              <Text style={workspaceStyles.emphasis}>{ticket.Subject || 'Support case'}</Text>
+              <Text style={workspaceStyles.muted}>{ticket.OrderNumber ? `Order ${ticket.OrderNumber}` : ticket.CustomerEmail ? `Customer · ${ticket.CustomerEmail}` : 'Marketplace support'}</Text>
               {['open', 'in_progress', 'waiting_customer'].includes(ticket.Status) && caseAge(ticket.CreatedAt) ? (
-                <DetailRow label="Time since opening" value={caseAge(ticket.CreatedAt) ?? ''} />
+                <Text style={workspaceStyles.muted}>Waiting {caseAge(ticket.CreatedAt) ?? ''}</Text>
               ) : null}
-              {ticket.OrderNumber ? <DetailRow label="Order" value={ticket.OrderNumber} /> : null}
-              {ticket.CustomerEmail ? <DetailRow label="Customer" value={ticket.CustomerEmail} /> : null}
               <Action
-                label="Work case"
+                label="Open ticket →"
                 secondary
                 compact
                 onPress={() =>

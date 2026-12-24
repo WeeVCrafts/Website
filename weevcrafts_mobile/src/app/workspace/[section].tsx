@@ -1,10 +1,9 @@
 import { StudioPage } from '@/features/workspace/studio';
 import { reportScreenError } from '@/platform/monitoring';
 import type { ErrorBoundaryProps } from 'expo-router';
-import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { type ComponentType, useState } from 'react';
+import { type ComponentType, useEffect, useRef, useState } from 'react';
 import { SignInView, NotificationsScreen, PrivacyCenterScreen, ProfileAndSecurityScreen, SessionsScreen } from '@/features/workspace/auth';
 import { CheckoutScreen, CustomerOrders, ShoppingBag } from '@/features/workspace/customer';
 import {
@@ -47,6 +46,7 @@ import {
   UserDirectory,
 } from '@/features/workspace/operations-super';
 import { canOpenSection, sectionTitle, type Section } from '@/features/workspace/roles';
+import { isOperationsRole, OperationsShellPage } from '@/features/workspace/operations-shell';
 import {
   PackagingAssistant,
   SellerAnalyticsScreen,
@@ -150,9 +150,21 @@ export default function WorkspaceSectionScreen() {
   const { account, booting } = useAccount();
   const client = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
+  const [redirecting, setRedirecting] = useState(false);
+  const enteredAsGuest = useRef(!account);
 
   const isKnownSection = Object.hasOwn(screens, section);
   const title = isKnownSection ? sectionTitle(section as Section) : 'Account';
+  const operationsRole = account && isOperationsRole(account.role) ? account.role : null;
+  const isOperationsMore = section === 'more' && operationsRole !== null;
+  const restricted = !!account && ((!isKnownSection && !isOperationsMore) || (!isOperationsMore && !canOpenSection(account.role, section)));
+
+  useEffect(() => {
+    if (!booting && restricted && enteredAsGuest.current) {
+      setRedirecting(true);
+      router.replace('/account');
+    }
+  }, [booting, restricted]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -196,7 +208,18 @@ export default function WorkspaceSectionScreen() {
     );
   }
 
-  if (!isKnownSection || !canOpenSection(account.role, section)) {
+  if (redirecting) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Account' }} />
+        <WorkspacePage>
+          <Loading label="Opening account workspace" />
+        </WorkspacePage>
+      </>
+    );
+  }
+
+  if (restricted) {
     return (
       <>
         <Stack.Screen options={{ title: 'Access restricted' }} />
@@ -227,13 +250,29 @@ export default function WorkspaceSectionScreen() {
     </>
   );
 
+  if (isOperationsMore) return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <OperationsShellPage role={operationsRole!} section="more" onRefresh={onRefresh} refreshing={refreshing}>{null}</OperationsShellPage>
+    </>
+  );
+
   const Screen = screens[section as Section];
   if (account.role === 'seller') return (
     <>
       <Stack.Screen options={{headerShown:false}} />
-      <StudioPage section={section} onRefresh={onRefresh} refreshing={refreshing}>
+      <StudioPage section={section as Section} onRefresh={onRefresh} refreshing={refreshing}>
         <Screen />
       </StudioPage>
+    </>
+  );
+
+  if (isOperationsRole(account.role)) return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <OperationsShellPage role={account.role} section={section as Section} onRefresh={onRefresh} refreshing={refreshing}>
+        <Screen />
+      </OperationsShellPage>
     </>
   );
 

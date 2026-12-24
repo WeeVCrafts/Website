@@ -1,5 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,6 +13,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { type Product } from '@/api/catalog';
+import type { WishlistItem } from '@/api/customer';
+import { useAccount } from '@/features/workspace/session';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 import { useCatalog } from './catalog-data';
@@ -76,6 +79,14 @@ export function CatalogGrid({
 }) {
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const { account, request } = useAccount();
+  const wishlistQuery = useQuery<WishlistItem[]>({
+    queryKey: ['customer-wishlist-preview', account?.generation ?? 'guest'],
+    queryFn: () => request<WishlistItem[]>('/customer/wishlist'),
+    enabled: account?.role === 'customer',
+    staleTime: 60_000,
+  });
+  const wishlisted = new Set((wishlistQuery.data ?? []).map((item) => item.product_id));
   const [pulling, setPulling] = useState(false);
   const columns = fontScale >= 1.5 || width < 320 ? 1 : width >= 768 ? 3 : 2;
   const horizontalPadding = Math.max(12, insets.left + 8, insets.right + 8);
@@ -107,7 +118,15 @@ export function CatalogGrid({
       columnWrapperStyle={columns > 1 ? [styles.row, { gap }] : undefined}
       numColumns={columns}
       keyExtractor={(product) => String(product.id)}
-      renderItem={({ item }) => <ProductTile product={item} columns={columns} tileWidth={tileWidth} />}
+      renderItem={({ item }) => (
+        <ProductTile
+          product={item}
+          columns={columns}
+          tileWidth={tileWidth}
+          showSave={!account || account.role === 'customer'}
+          initialSaved={wishlisted.has(item.id)}
+        />
+      )}
       ListHeaderComponent={header}
       ListEmptyComponent={
         result.isPending ? (
@@ -138,6 +157,10 @@ export function CatalogGrid({
         }
       }}
       onEndReachedThreshold={0.6}
+      initialNumToRender={columns * 2}
+      maxToRenderPerBatch={8}
+      updateCellsBatchingPeriod={40}
+      windowSize={7}
       onRefresh={refresh}
       refreshing={pulling}
       keyboardShouldPersistTaps="handled"
@@ -150,10 +173,14 @@ export function ProductTile({
   product,
   columns = 2,
   tileWidth,
+  showSave = false,
+  initialSaved = false,
 }: {
   product: Product;
   columns?: number;
   tileWidth?: number;
+  showSave?: boolean;
+  initialSaved?: boolean;
 }) {
   const hasDiscount = product.has_compare_at && product.compare_at_cents > product.price_cents;
   const pct = hasDiscount
@@ -201,7 +228,50 @@ export function ProductTile({
           </View>
         </Pressable>
       </Link>
+      {showSave ? <SaveProductButton key={`${product.id}-${initialSaved ? 'saved' : 'unsaved'}`} product={product} initialSaved={initialSaved} /> : null}
     </View>
+  );
+}
+
+function SaveProductButton({ product, initialSaved }: { product: Product; initialSaved: boolean }) {
+  const { account, request } = useAccount();
+  const client = useQueryClient();
+  const [saved, setSaved] = useState(initialSaved);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async () => {
+    if (busy) return;
+    if (!account) {
+      router.push('/account');
+      return;
+    }
+    if (account.role !== 'customer') return;
+    const next = !saved;
+    setSaved(next);
+    setBusy(true);
+    try {
+      if (next) await request('/customer/wishlist', { method: 'POST', body: { product_id: product.id } });
+      else await request(`/customer/wishlist/${product.id}`, { method: 'DELETE' });
+    } catch {
+      setSaved(!next);
+    } finally {
+      void client.invalidateQueries({ queryKey: ['customer-wishlist-preview'] });
+      void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={saved ? `Remove ${product.name} from saved items` : `Save ${product.name}`}
+      accessibilityState={{ selected: saved, busy }}
+      disabled={busy}
+      onPress={() => void toggle()}
+      style={({ pressed }) => [styles.saveButton, saved && styles.saveButtonSelected, pressed && { opacity: 0.78 }]}
+    >
+      <Feather name="heart" size={17} color={saved ? colors.clay : colors.forest} />
+    </Pressable>
   );
 }
 
@@ -224,6 +294,23 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
   },
+  saveButton: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  saveButtonSelected: { backgroundColor: '#FBECE8' },
   info: { padding: 10, gap: 3 },
   brand: { color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 },
   name: { color: colors.ink, fontFamily: fonts.strong, fontSize: 13.5, lineHeight: 18 },

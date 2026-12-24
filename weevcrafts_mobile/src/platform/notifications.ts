@@ -7,17 +7,29 @@ import {
   registerDeviceForRemoteMessages,
 } from '@react-native-firebase/messaging';
 import * as Device from 'expo-device';
-import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+type NotificationsModule = typeof import('expo-notifications');
+
+let notificationsModulePromise: Promise<NotificationsModule> | null = null;
+
+function loadNotificationsModule(): Promise<NotificationsModule> {
+  notificationsModulePromise ??= import('expo-notifications');
+  return notificationsModulePromise;
+}
+
+if (Platform.OS !== 'web' && Device.isDevice) {
+  void loadNotificationsModule().then((Notifications) => {
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
+      }),
+    });
+  });
+}
 
 export type PushPermissionResult =
   | { ok: true; token: string; platform: 'ios' | 'android' }
@@ -27,6 +39,10 @@ export async function registerNativePushToken(): Promise<PushPermissionResult> {
   if (Platform.OS === 'web') {
     return { ok: false, reason: 'Push notifications require a mobile device.' };
   }
+  if (!Device.isDevice) {
+    return { ok: false, reason: 'Push notifications require a physical phone.' };
+  }
+  const Notifications = await loadNotificationsModule();
   const existing = await Notifications.getPermissionsAsync();
   let finalStatus = existing.status;
   if (finalStatus !== 'granted') {
@@ -35,10 +51,6 @@ export async function registerNativePushToken(): Promise<PushPermissionResult> {
   }
   if (finalStatus !== 'granted') {
     return { ok: false, reason: 'Enable notifications in your device settings to receive alerts.' };
-  }
-  if (!Device.isDevice) {
-    // Simulator cannot receive real APNs/FCM device tokens; return a clear non-fatal notice.
-    return { ok: false, reason: 'Push notifications require a physical phone.' };
   }
   try {
     const messaging = getMessaging();
@@ -73,10 +85,15 @@ function extractLinkUrl(data: Record<string, unknown> | undefined): string {
 }
 
 export function subscribeNotificationTaps(onRoute: (linkUrl: string) => void) {
-  if (Platform.OS === 'web') return () => {};
-  const expoSub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const link = extractLinkUrl(response.notification.request.content.data as Record<string, unknown> | undefined);
-    if (link) onRoute(link);
+  if (Platform.OS === 'web' || !Device.isDevice) return () => {};
+  let disposed = false;
+  let expoSub: { remove: () => void } | null = null;
+  void loadNotificationsModule().then((Notifications) => {
+    if (disposed) return;
+    expoSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const link = extractLinkUrl(response.notification.request.content.data as Record<string, unknown> | undefined);
+      if (link) onRoute(link);
+    });
   });
 
   let fcmUnsub = () => {};
@@ -97,7 +114,8 @@ export function subscribeNotificationTaps(onRoute: (linkUrl: string) => void) {
   }
 
   return () => {
-    expoSub.remove();
+    disposed = true;
+    expoSub?.remove();
     fcmUnsub();
   };
 }

@@ -37,6 +37,8 @@ export default function ProductDetailScreen() {
       }
     },
     enabled: slug.length > 0,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
   });
 
   const isStaff = !!account && account.role !== 'customer';
@@ -353,7 +355,7 @@ export default function ProductDetailScreen() {
 
       {!isStaff && actionMsg ? (
         <View style={[styles.stickyBar, { paddingBottom: Math.max(14, insets.bottom + 8) }]}>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/bag')} style={[styles.bagLink, { flex: 1 }]}>
+          <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/workspace/[section]', params: { section: 'cart' } })} style={[styles.bagLink, { flex: 1 }]}>
             <Text style={styles.addedLink}>View shopping bag</Text>
           </Pressable>
         </View>

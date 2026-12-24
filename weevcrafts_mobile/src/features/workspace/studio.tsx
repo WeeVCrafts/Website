@@ -74,8 +74,11 @@ export function StudioPage({section,children,...refresh}:ComponentProps<typeof W
   const active = section==='sellerInventory' ? 'sellerCatalog' : section==='sellerAnalytics' ? 'sellerEarnings'
     : tabs.some(([id])=>id===section) ? section : 'more';
   const switchTab = (id:Destination)=>{
-    if(id==='more') router.canDismiss()?router.dismissTo('/account'):router.navigate('/account');
-    else if(id==='sellerOverview') router.canDismiss()?router.dismissTo('/workspace-home'):router.navigate('/workspace-home');
+    if(id==='more') {
+      if(router.canDismiss()) router.dismissTo('/account'); else router.navigate('/account');
+    } else if(id==='sellerOverview') {
+      if(router.canDismiss()) router.dismissTo('/workspace-home'); else router.navigate('/workspace-home');
+    }
     else if(section==='more' || section==='sellerOverview') openStudio(id);
     else router.replace({pathname:'/workspace/[section]',params:{section:id}});
   };

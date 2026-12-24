@@ -251,11 +251,17 @@ function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: 
 
   if (cart.items.length === 0) {
     return (
-      <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}><Card>
-        <Copy>Your shopping bag is empty.</Copy>
-        <Action label="Browse products" onPress={() => router.navigate('/')} />
-        <Alert>{update.error?.message}</Alert>
-      </Card></WorkspacePage>
+      <WorkspacePage onRefresh={onRefresh} refreshing={refreshing}>
+        <Card>
+          <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceSoft, alignItems: 'center', justifyContent: 'center' }}>
+            <Feather name="shopping-bag" size={23} color={colors.forest} aria-hidden />
+          </View>
+          <Subheading>Your bag is waiting</Subheading>
+          <Copy>Save a handmade piece here when you are ready to make it yours.</Copy>
+          <Action label="Browse products" onPress={() => router.navigate('/')} />
+          <Alert>{update.error?.message}</Alert>
+        </Card>
+      </WorkspacePage>
     );
   }
 
@@ -286,6 +292,7 @@ function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: 
                   {item.product_name}
                 </Text>
                 {item.variant_name ? <Copy>{item.variant_name}</Copy> : null}
+                <Copy>Quantity {item.quantity} · {money(item.line_total_cents)}</Copy>
                 <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
               </View>
             </View>
@@ -316,11 +323,12 @@ function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: 
                 {account && item.product_id ? (
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel={`Save ${item.product_name} for later`}
                     disabled={busy}
                     onPress={() => moveWishlist.mutate({ variant_id: item.variant_id, product_id: item.product_id! })}
-                    style={{ padding: 6 }}
+                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
                   >
-                    <Text style={{ color: colors.forest, fontSize: 13 }}>Save</Text>
+                    <Text style={{ color: colors.forest, fontFamily: 'DMSans_600SemiBold', fontSize: 13 }}>Save for later</Text>
                   </Pressable>
                 ) : null}
                 <Pressable
@@ -328,9 +336,9 @@ function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: 
                   accessibilityLabel={'Remove ' + item.product_name}
                   disabled={busy}
                   onPress={() => change(item.variant_id, 0)}
-                  style={{ padding: 6 }}
+                  style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
                 >
-                  <Text style={{ color: colors.clay, fontSize: 13 }}>Remove</Text>
+                  <Text style={{ color: colors.clay, fontFamily: 'DMSans_600SemiBold', fontSize: 13 }}>Remove</Text>
                 </Pressable>
               </View>
             </View>
@@ -342,8 +350,10 @@ function BagContents({ cart, onRefresh, refreshing }: { cart: Cart; onRefresh?: 
         <Card>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ expanded: showEstimator }}
+            accessibilityLabel="Delivery estimate and coupon"
             onPress={() => setShowEstimator((v) => !v)}
-            style={workspaceStyles.between}
+            style={[workspaceStyles.between, { minHeight: 44 }]}
           >
             <Text style={{ color: colors.ink, fontSize: 14.5, fontFamily: 'DMSans_600SemiBold' }}>
               Estimate delivery or apply coupon
@@ -958,6 +968,10 @@ export function CustomerOrders() {
 
   return (
     <>
+      <View style={{ gap: 3 }}>
+        <Subheading>My orders</Subheading>
+        <Copy>Keep every delivery, payment and aftercare step in one place.</Copy>
+      </View>
       <ChipBar
         value={filter}
         onChange={setFilter}
@@ -973,15 +987,24 @@ export function CustomerOrders() {
           orders.map((order) => (
             <Card key={order.id}>
               <View style={workspaceStyles.between}>
-                <Text style={workspaceStyles.emphasis}>{order.order_number}</Text>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={workspaceStyles.emphasis}>{order.order_number}</Text>
+                  {order.created_at ? <Copy>{new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Copy> : null}
+                </View>
                 <StatusBadge status={order.status} />
               </View>
-              <Copy>
-                Total {money(order.total_cents)}
-                {order.payment_status ? ` · Payment ${statusLabel(order.payment_status)}` : ''}
-              </Copy>
+              <View style={{ backgroundColor: colors.surfaceSoft, borderRadius: 10, padding: 11, gap: 4 }}>
+                <View style={workspaceStyles.between}>
+                  <Text style={workspaceStyles.muted}>Total</Text>
+                  <Text style={workspaceStyles.emphasis}>{money(order.total_cents)}</Text>
+                </View>
+                {order.payment_status ? <Text style={workspaceStyles.muted}>Payment {statusLabel(order.payment_status)}</Text> : null}
+                <Text style={{ color: colors.forest, fontFamily: 'DMSans_600SemiBold', fontSize: 13.5 }}>
+                  {order.status === 'delivered' ? 'Delivered · Need anything else?' : order.status === 'cancelled' ? 'Order cancelled' : 'Next: view delivery status'}
+                </Text>
+              </View>
               <Action
-                label="View order"
+                label={order.status === 'delivered' ? 'View order & review' : 'Track order'}
                 accessibilityLabel={'View order ' + order.order_number}
                 secondary
                 onPress={() =>
@@ -1149,8 +1172,31 @@ function CustomerOrderDetail({ number }: { number: string }) {
           const newPolicy = Boolean(workspace?.view?.NewReturnPolicy);
           const payable = detail.status === 'pending' || detail.status === 'pending_payment';
           const paidOrShipped = detail.status === 'paid' || detail.status === 'delivered';
+          const progress = ['pending', 'paid', 'shipped', 'delivered'];
+          const progressLabels = ['Placed', 'Paid', 'Shipped', 'Delivered'];
+          const currentProgress = detail.status === 'pending_payment' ? 0 : progress.indexOf(detail.status);
           return (
             <>
+              {detail.status !== 'cancelled' ? (
+                <Card accent>
+                  <Subheading>Order progress</Subheading>
+                  <View style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel={`Order progress: ${statusLabel(detail.status)}`}>
+                    {progressLabels.map((label, index) => {
+                      const complete = currentProgress >= index;
+                      return (
+                        <View key={label} style={{ flex: 1, alignItems: 'center', gap: 5 }}>
+                          <View style={{ width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: complete ? colors.forest : colors.border }}>
+                            {complete ? <Feather name="check" size={14} color={colors.surface} aria-hidden /> : null}
+                          </View>
+                          <Text numberOfLines={1} style={{ color: complete ? colors.forest : colors.muted, fontFamily: 'DMSans_600SemiBold', fontSize: 11.5 }}>
+                            {label}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Card>
+              ) : null}
               <Card>
                 <View style={workspaceStyles.between}>
                   <Subheading>{detail.order_number}</Subheading>

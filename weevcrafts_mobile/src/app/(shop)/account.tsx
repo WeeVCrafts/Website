@@ -214,6 +214,17 @@ export default function AccountScreen() {
         </Pressable>
       </View>
 
+      {role === 'customer' ? (
+        <Action
+          secondary
+          label="Browse products"
+          onPress={() => {
+            hapticLight();
+            router.replace('/');
+          }}
+        />
+      ) : null}
+
       {/* 2x2 Quick Grid (Amazon / Flipkart clarity) */}
       <View style={styles.quickGrid}>
         {shortcuts.map((item) => {

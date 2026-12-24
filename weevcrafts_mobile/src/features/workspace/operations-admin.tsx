@@ -966,6 +966,7 @@ export function OpsInventoryScreen() {
 export function DeliveryExceptionsScreen() {
   const { request } = useAccount();
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | 'unassigned' | 'assigned'>('all');
   const [modal, setModal] = useState<{ row: OpsDeliveryException; action: 'assign' | 'resolve' | 'cancel'; title: string } | null>(
     null,
   );
@@ -1006,67 +1007,102 @@ export function DeliveryExceptionsScreen() {
 
   return (
     <>
+      <SectionHeader title="Queue status" subtitle="Record the next handoff without losing the carrier context." />
       <SearchField value={search} onChangeText={setSearch} placeholder="Search order or exception" accessibilityLabel="Search delivery exceptions" />
+      <ChipBar
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { label: 'All open', value: 'all' },
+          { label: 'Needs an owner', value: 'unassigned' },
+          { label: 'Assigned', value: 'assigned' },
+        ]}
+      />
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
       <ReadResult query={query} empty="No open delivery exceptions.">
         {(rows) => {
-          const filtered = !q
-            ? rows
-            : rows.filter(
-                (r) =>
-                  (r.OrderNumber ?? '').toLowerCase().includes(q) ||
-                  (r.Kind ?? '').toLowerCase().includes(q) ||
-                  (r.AWB ?? '').toLowerCase().includes(q) ||
-                  (r.Courier ?? '').toLowerCase().includes(q) ||
-                  (r.SellerName ?? '').toLowerCase().includes(q),
-              );
-          if (!filtered.length) {
+          // Older API responses and an empty SQL result can arrive as null or an
+          // unexpected object. Keep the screen recoverable instead of calling
+          // array methods on malformed data (the original native crash path).
+          const safeRows = Array.isArray(rows) ? rows.filter(Boolean) : [];
+          const filtered = safeRows.filter((r) => {
+            if (filter === 'unassigned' && r.AssigneeID) return false;
+            if (filter === 'assigned' && !r.AssigneeID) return false;
+            if (!q) return true;
             return (
-              <Card>
-                <Copy>No exceptions match your search.</Copy>
-              </Card>
+              (r.OrderNumber ?? '').toLowerCase().includes(q) ||
+              (r.Kind ?? '').toLowerCase().includes(q) ||
+              (r.AWB ?? '').toLowerCase().includes(q) ||
+              (r.Courier ?? '').toLowerCase().includes(q) ||
+              (r.SellerName ?? '').toLowerCase().includes(q)
             );
-          }
-          return filtered.map((row) => (
-            <Card key={`${row.OrderID}-${row.SellerID}-${row.Kind}`}>
-              <View style={workspaceStyles.between}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={workspaceStyles.emphasis}>{row.OrderNumber}</Text>
-                  <Text style={workspaceStyles.muted}>{row.SellerName || `Seller #${row.SellerID}`}</Text>
+          });
+
+          const unassigned = safeRows.filter((r) => !r.AssigneeID).length;
+          const stale = safeRows.filter((r) => {
+            const age = caseAge(r.UpdatedAt || r.OpenedAt);
+            return age?.endsWith(' d') || (age?.endsWith(' h') && Number.parseInt(age, 10) >= 24);
+          }).length;
+
+          return (
+            <>
+              <Card accent>
+                <View style={workspaceStyles.between}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Subheading>Keep the handoff moving</Subheading>
+                    <Copy>{safeRows.length ? `${safeRows.length} open case${safeRows.length === 1 ? '' : 's'} · ${unassigned} without an owner` : 'The queue is clear. New carrier exceptions will appear here.'}</Copy>
+                  </View>
+                  <StatusBadge status={safeRows.length ? 'Needs review' : 'Clear'} tone={safeRows.length ? 'clay' : 'forest'} />
                 </View>
-                <StatusBadge status={row.Status ?? row.Kind} />
-              </View>
-              <DetailRow label="Exception" value={statusLabel(row.Kind)} />
-              {caseAge(row.UpdatedAt || row.OpenedAt) ? <DetailRow label="Last update" value={caseAge(row.UpdatedAt || row.OpenedAt) + ' ago'} /> : null}
-              {row.ShipmentStatus ? <DetailRow label="Shipment" value={statusLabel(row.ShipmentStatus)} /> : null}
-              {row.Courier || row.AWB ? <DetailRow label="Carrier" value={`${row.Courier || 'Courier'} ${row.AWB || ''}`.trim()} /> : null}
-              {row.Detail ? <Copy>{row.Detail}</Copy> : null}
-              <View style={workspaceStyles.row}>
-                <Action
-                  compact
-                  secondary
-                  label="Assign to me"
-                  onPress={() => setModal({ row, action: 'assign', title: `Assign ${row.OrderNumber}` })}
-                />
-                {row.CanResolve !== false ? (
-                  <Action
-                    compact
-                    label="Resolve"
-                    onPress={() => setModal({ row, action: 'resolve', title: `Resolve ${row.OrderNumber}` })}
-                  />
-                ) : null}
-                {row.CanCancel ? (
-                  <Action
-                    compact
-                    danger
-                    label="Cancel shipment"
-                    onPress={() => setModal({ row, action: 'cancel', title: `Cancel shipment for ${row.OrderNumber}` })}
-                  />
-                ) : null}
-              </View>
-            </Card>
-          ));
+                {stale ? <Copy>{stale} case{stale === 1 ? '' : 's'} have been open for more than a day.</Copy> : null}
+              </Card>
+              {!filtered.length ? (
+                <Card>
+                  <Copy>{safeRows.length ? 'No exceptions match this filter.' : 'No open delivery exceptions.'}</Copy>
+                </Card>
+              ) : filtered.map((row, index) => (
+                <Card key={`${row.OrderID ?? 'order'}-${row.SellerID ?? 'seller'}-${row.Kind ?? index}`}>
+                  <View style={workspaceStyles.between}>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={workspaceStyles.emphasis}>{row.OrderNumber || 'Order unavailable'}</Text>
+                      <Text style={workspaceStyles.muted}>{row.SellerName || `Seller #${row.SellerID || '—'}`}</Text>
+                    </View>
+                    <StatusBadge status={row.Status || 'Open'} />
+                  </View>
+                  <DetailRow label="Exception" value={statusLabel(row.Kind || 'delivery exception')} />
+                  {caseAge(row.UpdatedAt || row.OpenedAt) ? <DetailRow label="Last update" value={caseAge(row.UpdatedAt || row.OpenedAt) + ' ago'} /> : null}
+                  {row.AssigneeID ? <DetailRow label="Owner" value={`Operator #${row.AssigneeID}`} /> : <DetailRow label="Owner" value="Needs assignment" />}
+                  {row.ShipmentStatus ? <DetailRow label="Shipment" value={statusLabel(row.ShipmentStatus)} /> : null}
+                  {row.Courier || row.AWB ? <DetailRow label="Carrier" value={`${row.Courier || 'Courier'} ${row.AWB || ''}`.trim()} /> : null}
+                  {row.Detail ? <Copy>{row.Detail}</Copy> : null}
+                  <View style={workspaceStyles.row}>
+                    {!row.AssigneeID ? <Action
+                      compact
+                      secondary
+                      label="Assign to me"
+                      onPress={() => setModal({ row, action: 'assign', title: `Assign ${row.OrderNumber || 'exception'}` })}
+                    /> : null}
+                    {row.CanResolve !== false ? (
+                      <Action
+                        compact
+                        label="Resolve"
+                        onPress={() => setModal({ row, action: 'resolve', title: `Resolve ${row.OrderNumber || 'exception'}` })}
+                      />
+                    ) : null}
+                    {row.CanCancel ? (
+                      <Action
+                        compact
+                        danger
+                        label="Cancel shipment"
+                        onPress={() => setModal({ row, action: 'cancel', title: `Cancel shipment for ${row.OrderNumber || 'exception'}` })}
+                      />
+                    ) : null}
+                  </View>
+                </Card>
+              ))}
+            </>
+          );
         }}
       </ReadResult>
 

@@ -7,6 +7,7 @@ import { getPublicCategories, type Sort } from '@/api/catalog';
 import { CatalogGrid, useCatalog } from '@/features/catalog';
 import { hapticSelection } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
+import { Action, ChipBar, SheetModal } from '@/features/workspace/ui';
 
 type SortOption = 'relevance' | NonNullable<Sort>;
 
@@ -25,6 +26,7 @@ export default function SearchScreen() {
   const [price, setPrice] = useState('');
   const [stocked, setStocked] = useState(false);
   const [category, setCategory] = useState<string>('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const categoriesQuery = useQuery({
     queryKey: ['public-categories'],
@@ -39,9 +41,18 @@ export default function SearchScreen() {
 
   const result = useCatalog(query, sort === 'relevance' ? undefined : sort, category || undefined, price || undefined, stocked);
   const categories = categoriesQuery.data ?? [];
+  const activeFilterCount = Number(Boolean(category)) + Number(Boolean(price)) + Number(stocked);
+  const clearFilters = () => {
+    setDraft('');
+    setQuery('');
+    setCategory('');
+    setPrice('');
+    setStocked(false);
+    setFiltersOpen(false);
+  };
 
   return (
-    <View style={styles.screen}>
+    <View accessibilityRole="summary" accessibilityLabel="Explore WeevCrafts crafts" style={styles.screen}>
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]}>
         <View style={styles.searchWrap}>
           <Feather name="search" size={17} color={colors.muted} aria-hidden />
@@ -70,8 +81,9 @@ export default function SearchScreen() {
           ) : null}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-          {sorts.map((option) => {
+        <View style={styles.controlRow}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={styles.chips}>
+          {sorts.slice(0, 2).map((option) => {
             const active = sort === option.value;
             return (
               <Pressable
@@ -88,42 +100,24 @@ export default function SearchScreen() {
               </Pressable>
             );
           })}
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: stocked }}
-            onPress={() => setStocked(!stocked)} style={[styles.chip, stocked && styles.selected]}>
-            <Text style={[styles.chipLabel, stocked && styles.selectedLabel]}>In stock</Text>
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Open filters'}
+            onPress={() => setFiltersOpen(true)}
+            style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}
+          >
+            <Feather name="sliders" size={16} color={activeFilterCount > 0 ? colors.surface : colors.forest} />
+            <Text style={[styles.filterLabel, activeFilterCount > 0 && styles.filterLabelActive]}>
+              Filter{activeFilterCount ? ` · ${activeFilterCount}` : ''}
+            </Text>
           </Pressable>
-          {[
-            ['under-1000', 'Under ₹1,000'], ['under-1500', 'Under ₹1,500'],
-            ['1000-2500', '₹1,000 – ₹2,500'], ['2500-5000', '₹2,500 – ₹5,000'], ['over-5000', '₹5,000+'],
-          ].map(([id, label]) => (
-            <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: price === id }}
-              onPress={() => setPrice(price === id ? '' : id)} style={[styles.chip, price === id && styles.selected]}>
-              <Text style={[styles.chipLabel, price === id && styles.selectedLabel]}>{label}</Text>
-            </Pressable>
-          ))}
-          {categories.map((c) => {
-            const active = category === c.slug;
-            return (
-              <Pressable
-                key={c.slug}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  hapticSelection();
-                  setCategory(active ? '' : c.slug);
-                }}
-                style={[styles.chip, active && styles.selected]}
-              >
-                <Text style={[styles.chipLabel, active && styles.selectedLabel]}>{c.name}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        </View>
       </View>
 
       <CatalogGrid
         result={result}
-        onClearFilters={query || category || price || stocked ? () => { setDraft(''); setQuery(''); setCategory(''); setPrice(''); setStocked(false); } : undefined}
+        onClearFilters={query || category || price || stocked ? clearFilters : undefined}
         emptyMessage={
           query || category || price || stocked
             ? 'No crafts matched. Try a different search or clear filters.'
@@ -131,6 +125,52 @@ export default function SearchScreen() {
         }
         header={<View style={styles.listGap} />}
       />
+
+      <SheetModal
+        visible={filtersOpen}
+        title="Filter crafts"
+        subtitle="Narrow the collection without losing your search."
+        onClose={() => setFiltersOpen(false)}
+      >
+        <Text style={styles.filterHeading}>Sort by</Text>
+        <ChipBar
+          value={sort}
+          onChange={setSort}
+          options={sorts}
+        />
+        <Text style={styles.filterHeading}>Category</Text>
+        <ChipBar
+          value={category || 'all'}
+          onChange={(value) => setCategory(value === 'all' ? '' : value)}
+          options={[{ label: 'All', value: 'all' }, ...categories.map((item) => ({ label: item.name, value: item.slug }))]}
+        />
+        <Text style={styles.filterHeading}>Price</Text>
+        <ChipBar
+          value={price || 'all'}
+          onChange={(value) => setPrice(value === 'all' ? '' : value)}
+          options={[
+            { label: 'Any price', value: 'all' },
+            { label: 'Under ₹1,000', value: 'under-1000' },
+            { label: 'Under ₹1,500', value: 'under-1500' },
+            { label: '₹1,000 – ₹2,500', value: '1000-2500' },
+            { label: '₹2,500 – ₹5,000', value: '2500-5000' },
+            { label: '₹5,000+', value: 'over-5000' },
+          ]}
+        />
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: stocked }}
+          onPress={() => setStocked((current) => !current)}
+          style={[styles.stockToggle, stocked && styles.stockToggleActive]}
+        >
+          <Feather name={stocked ? 'check-square' : 'square'} size={18} color={stocked ? colors.forest : colors.muted} />
+          <Text style={styles.stockToggleText}>Show only pieces in stock</Text>
+        </Pressable>
+        <View style={styles.filterActions}>
+          <Action label="Clear all" secondary onPress={clearFilters} />
+          <Action label="Show results" onPress={() => setFiltersOpen(false)} />
+        </View>
+      </SheetModal>
     </View>
   );
 }
@@ -141,7 +181,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     paddingHorizontal: 14,
     paddingBottom: 10,
-    gap: 10,
+    gap: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
@@ -164,6 +204,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   chips: { gap: 8, paddingVertical: 2 },
+  controlRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: {
     minHeight: 44,
     justifyContent: 'center',
@@ -177,5 +218,24 @@ const styles = StyleSheet.create({
   selected: { backgroundColor: colors.forest, borderColor: colors.forest },
   chipLabel: { color: colors.ink, fontFamily: fonts.strong, fontSize: 12.5 },
   selectedLabel: { color: colors.surface },
+  filterButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.forest,
+    backgroundColor: colors.surface,
+    paddingHorizontal: 13,
+  },
+  filterButtonActive: { backgroundColor: colors.forest, borderColor: colors.forest },
+  filterLabel: { color: colors.forest, fontFamily: fonts.strong, fontSize: 12.5 },
+  filterLabelActive: { color: colors.surface },
+  filterHeading: { color: colors.forest, fontFamily: fonts.strong, fontSize: 15, marginTop: 4 },
+  stockToggle: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },
+  stockToggleActive: { backgroundColor: colors.surfaceSoft, borderRadius: 10, paddingHorizontal: 10 },
+  stockToggleText: { color: colors.ink, fontFamily: fonts.strong, fontSize: 14 },
+  filterActions: { flexDirection: 'row', gap: 8, paddingTop: 4 },
   listGap: { height: 4 },
 });

@@ -51,47 +51,67 @@ export function InsightsScreen() {
           { label: 'Last 90 days', value: '90' },
         ]}
       />
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="Insight data is not available for this period.">
         {(d) => {
-          const maxTrend = Math.max(1, ...(d.revenue_trend ?? []).map((p) => p.value));
+          const numberOrNull = (value: unknown) =>
+            typeof value === 'number' && Number.isFinite(value) ? value : null;
+          const days = numberOrNull(d.days) ?? Number(range);
+          const captured = numberOrNull(d.captured_cents);
+          const orders = numberOrNull(d.orders_count);
+          const activeSellers = numberOrNull(d.sellers_active);
+          const pendingSellers = numberOrNull(d.sellers_pending);
+          const totalUsers = numberOrNull(d.users_total);
+          const refunded = numberOrNull(d.refunded_cents);
+          const suspended = numberOrNull(d.suspended_users);
+          const failedPayments = numberOrNull(d.failed_payments);
+          const trend = Array.isArray(d.revenue_trend)
+            ? d.revenue_trend.filter((point) => point && typeof point.label === 'string' && numberOrNull(point.value) !== null)
+            : [];
+          const roles = Array.isArray(d.role_distribution)
+            ? d.role_distribution.filter((slice) => slice && typeof slice.label === 'string' && numberOrNull(slice.value) !== null)
+            : [];
+          const maxTrend = Math.max(1, ...trend.map((point) => numberOrNull(point.value) ?? 0));
           return (
             <>
               <StatGrid
                 items={[
-                  { label: `Captured (${d.days}d)`, value: money(d.captured_cents) },
-                  { label: `Orders (${d.days}d)`, value: d.orders_count },
-                  { label: 'Active sellers', value: d.sellers_active },
-                  { label: 'Pending sellers', value: d.sellers_pending },
-                  { label: 'Total users', value: d.users_total },
-                  { label: `Refunded (${d.days}d)`, value: money(d.refunded_cents) },
+                  { label: `Captured (${days}d)`, value: captured === null ? '—' : money(captured) },
+                  { label: `Orders (${days}d)`, value: orders ?? '—' },
+                  { label: 'Active sellers', value: activeSellers ?? '—' },
+                  { label: 'Pending sellers', value: pendingSellers ?? '—' },
+                  { label: 'Total users', value: totalUsers ?? '—' },
+                  { label: `Refunded (${days}d)`, value: refunded === null ? '—' : money(refunded) },
                 ]}
               />
 
               <Card>
-                <Subheading>Revenue trend (last {d.days} days)</Subheading>
-                {(d.revenue_trend ?? []).slice(-10).map((pt) => (
-                  <View key={pt.label} style={superStyles.barRow}>
-                    <Text style={superStyles.barLabel}>{pt.label}</Text>
-                    <View style={superStyles.barTrack}>
-                      <View
-                        style={[
-                          superStyles.barFill,
-                          { width: `${Math.max(pt.value > 0 ? 4 : 0, Math.round((pt.value / maxTrend) * 100))}%` },
-                        ]}
-                      />
+                <Subheading>Revenue trend (last {days} days)</Subheading>
+                {trend.length ? trend.slice(-10).map((pt) => {
+                  const value = numberOrNull(pt.value) ?? 0;
+                  return (
+                    <View key={pt.label} style={superStyles.barRow}>
+                      <Text style={superStyles.barLabel}>{pt.label}</Text>
+                      <View style={superStyles.barTrack}>
+                        <View
+                          style={[
+                            superStyles.barFill,
+                            { width: `${Math.max(value > 0 ? 4 : 0, Math.round((value / maxTrend) * 100))}%` },
+                          ]}
+                        />
+                      </View>
+                      <Text style={superStyles.barValue}>{money(value)}</Text>
                     </View>
-                    <Text style={superStyles.barValue}>{money(pt.value)}</Text>
-                  </View>
-                ))}
+                  );
+                }) : <Copy>No revenue trend data for this period.</Copy>}
               </Card>
 
               <Card>
                 <Subheading>Accounts by role</Subheading>
-                {(d.role_distribution ?? []).map((slice) => (
-                  <DetailRow key={slice.label} label={statusLabel(slice.label)} value={slice.value} />
-                ))}
-                <DetailRow label="Suspended accounts" value={d.suspended_users} />
-                <DetailRow label={`Failed payment attempts (${d.days}d)`} value={d.failed_payments} />
+                {roles.length ? roles.map((slice) => (
+                  <DetailRow key={slice.label} label={statusLabel(slice.label)} value={numberOrNull(slice.value) ?? '—'} />
+                )) : <Copy>No role distribution data yet.</Copy>}
+                <DetailRow label="Suspended accounts" value={suspended ?? '—'} />
+                <DetailRow label={`Failed payment attempts (${days}d)`} value={failedPayments ?? '—'} />
               </Card>
             </>
           );
@@ -643,7 +663,7 @@ export function CategoriesScreen() {
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
 
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="No categories match.">
         {(data) => {
           const list = (data.categories ?? []).filter(
             (c) => !q || c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q),
@@ -828,7 +848,7 @@ export function CommissionsScreen() {
       <Action compact label="+ New commission rule" onPress={openCreate} />
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="No commission rules match.">
         {(data) => {
           const list = (data.Items ?? data.items ?? []).filter((r: Record<string, unknown>) => {
             if (!q) return true;
@@ -1054,7 +1074,7 @@ export function FulfillmentSetupScreen() {
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
 
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="No fulfillment setup submissions in this view.">
         {(data) => {
           const items = data.items ?? [];
           if (!items.length) return <Card><Copy>No fulfillment setup submissions in this view.</Copy></Card>;
@@ -1282,7 +1302,7 @@ export function ShippingReadinessMatrixScreen() {
         placeholder="Search product or SKU…"
       />
       {query.data?.freight ? <FreightReview data={query.data.freight} refresh={() => void query.refetch()} /> : null}
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="No SKU readiness rows match.">
         {({ items, next_before }) => {
           const list = items ?? [];
           if (!list.length) return <Card><Copy>No SKU readiness rows match.</Copy></Card>;
@@ -1377,7 +1397,7 @@ export function ReadinessScreen() {
     <>
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
-      <ReadResult query={query}>
+      <ReadResult query={query} empty="Checkout readiness data is unavailable.">
         {(r) => (
           <>
             <Card accent>
@@ -1530,7 +1550,7 @@ export function PlatformSettingsScreen() {
   };
 
   return (
-    <ReadResult query={query}>
+    <ReadResult query={query} empty="Platform settings are unavailable.">
       {() => (
         <Card accent>
           <Subheading>Storefront & social settings</Subheading>
@@ -1686,7 +1706,7 @@ export function SystemHealthScreen() {
   };
 
   return (
-    <ReadResult query={query}>
+    <ReadResult query={query} empty="System health data is unavailable.">
       {(h) => (
         <>
           <Alert>{err}</Alert>

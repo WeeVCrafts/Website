@@ -7,5 +7,7 @@ export function useCatalog(query: string, sort?: Sort, category?: string, price?
     queryFn: ({ pageParam, signal }) => getCatalogPage(query, sort, pageParam, signal, category, price, stocked),
     initialPageParam: 0,
     getNextPageParam: (page) => page.nextOffset,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
   });
 }

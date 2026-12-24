@@ -69,12 +69,12 @@ export default function BrowseScreen() {
   };
 
   return (
-    <View style={styles.root}>
+    <View accessibilityRole="summary" accessibilityLabel="WeevCrafts craft marketplace" style={styles.root}>
       {/* Sticky Amazon/Flipkart-inspired quick search header */}
       <View style={styles.stickySearch}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Search WeevCrafts crafts"
+          accessibilityLabel="Find a craft or maker"
           onPress={() => {
             hapticLight();
             router.push('/search');
@@ -82,7 +82,7 @@ export default function BrowseScreen() {
           style={({ pressed }) => [styles.searchPill, pressed && { opacity: 0.85 }]}
         >
           <Feather name="search" size={17} color={colors.muted} aria-hidden />
-          <Text style={styles.searchPlaceholder}>Search handmade crafts, studios, gifts…</Text>
+          <Text style={styles.searchPlaceholder}>Find a craft or maker</Text>
         </Pressable>
       </View>
 
@@ -97,6 +97,11 @@ export default function BrowseScreen() {
                 <Text style={styles.chipText}>Collections unavailable. Tap to retry.</Text>
               </Pressable>
             ) : null}
+
+            {!selectedCategory && heroSlides?.length ? (
+              <HeroBannerCarousel slides={heroSlides} motion={heroMotion} onNavigateUrl={handleHeroAction} />
+            ) : null}
+
             {categories.length > 0 || selectedCategory ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
                 <Pressable
@@ -130,43 +135,54 @@ export default function BrowseScreen() {
               </ScrollView>
             ) : null}
 
-            {!selectedCategory && heroSlides?.length ? (
-              <HeroBannerCarousel slides={heroSlides} motion={heroMotion} onNavigateUrl={handleHeroAction} />
-            ) : null}
-
             {!selectedCategory && makers.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.makersRow}>
-                {makers.slice(0, 8).map((m) => {
-                  const avatar = m.portrait_url ? productImageURL(m.portrait_url) : undefined;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        hapticLight();
-                        router.push({ pathname: '/makers/[id]', params: { id: String(m.id) } });
-                      }}
-                      style={styles.makerPill}
-                    >
-                      {avatar ? (
-                        <Image source={{ uri: avatar }} style={styles.makerAvatar} accessibilityLabel={m.name} />
-                      ) : (
-                        <View style={[styles.makerAvatar, styles.makerFallback]}>
-                          <Text style={styles.makerInitial}>{(m.name || 'A')[0].toUpperCase()}</Text>
+              <View style={styles.makersSection}>
+                <View style={styles.sectionHeading}>
+                  <Text style={styles.sectionTitle}>From our makers</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="View all makers"
+                    onPress={() => router.push('/makers')}
+                    style={styles.viewAll}
+                  >
+                    <Text style={styles.viewAllText}>View all</Text>
+                    <Feather name="arrow-right" size={14} color={colors.clay} aria-hidden />
+                  </Pressable>
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.makersRow}>
+                  {makers.slice(0, 8).map((m) => {
+                    const avatar = m.portrait_url ? productImageURL(m.portrait_url) : undefined;
+                    return (
+                      <Pressable
+                        key={m.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${m.name}, ${m.product_count} crafts`}
+                        onPress={() => {
+                          hapticLight();
+                          router.push({ pathname: '/makers/[id]', params: { id: String(m.id) } });
+                        }}
+                        style={styles.makerPill}
+                      >
+                        {avatar ? (
+                          <Image source={{ uri: avatar }} style={styles.makerAvatar} accessibilityLabel={m.name} />
+                        ) : (
+                          <View style={[styles.makerAvatar, styles.makerFallback]}>
+                            <Text style={styles.makerInitial}>{(m.name || 'A')[0].toUpperCase()}</Text>
+                          </View>
+                        )}
+                        <View>
+                          <Text numberOfLines={1} style={styles.makerName}>
+                            {m.name}
+                          </Text>
+                          <Text numberOfLines={1} style={styles.makerCount}>
+                            {m.product_count} crafts
+                          </Text>
                         </View>
-                      )}
-                      <View>
-                        <Text numberOfLines={1} style={styles.makerName}>
-                          {m.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.makerCount}>
-                          {m.product_count} crafts
-                        </Text>
-                      </View>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
             ) : null}
           </View>
         }
@@ -202,7 +218,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 14.5,
   },
-  header: { gap: 10, paddingTop: 4, paddingBottom: 8 },
+  header: { gap: 12, paddingTop: 4, paddingBottom: 8 },
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: {
     borderRadius: 999,
@@ -233,4 +249,9 @@ const styles = StyleSheet.create({
   makerInitial: { fontFamily: fonts.strong, fontSize: 14, color: colors.forest },
   makerName: { fontFamily: fonts.strong, fontSize: 12.5, color: colors.ink, maxWidth: 110 },
   makerCount: { fontFamily: fonts.body, fontSize: 11, color: colors.muted },
+  makersSection: { gap: 8, paddingTop: 2 },
+  sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  sectionTitle: { color: colors.forest, fontFamily: fonts.title, fontSize: 21, lineHeight: 27 },
+  viewAll: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 4 },
+  viewAllText: { color: colors.clay, fontFamily: fonts.strong, fontSize: 13 },
 });

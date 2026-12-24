@@ -32,7 +32,8 @@ for(const width of [390,320]){
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':app,'access-control-allow-methods':'GET,POST,OPTIONS,DELETE','access-control-allow-headers':'*'}});
     if(req.method()!=='GET'&&!['/api/v1/mobile/auth/login','/api/v1/mobile/auth/logout','/api/v1/mobile/push'].includes(url.pathname))return route.abort();
     const response=await route.fetch({maxRedirects:0,headers:{...req.headers(),origin:origin,referer:origin+'/'}});
-    if(response.status()>=400 && ![401,403].includes(response.status()))errors.push(url.pathname+' '+response.status());
+    const optionalLocalPush = url.pathname === '/api/v1/mobile/push' && response.status() === 404;
+    if(response.status()>=400 && ![401,403].includes(response.status()) && !optionalLocalPush)errors.push(url.pathname+' '+response.status());
     if(url.pathname.startsWith('/api/') && response.headers()['content-type']?.includes('json')){
       const json=await response.json();
       return route.fulfill({status:response.status(),json,headers:{'access-control-allow-origin':app}});

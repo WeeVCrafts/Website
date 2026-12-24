@@ -174,16 +174,18 @@ export function HeroBannerCarousel({
               }}
               style={[styles.card, { width: cardWidth }]}
             >
-              {imageUri ? (
-                <Image
-                  source={{ uri: imageUri }}
-                  style={styles.bgImage}
-                  contentFit="cover"
-                  transition={250}
-                  accessibilityLabel={slide.alt || slide.title}
-                />
-              ) : null}
-              <View style={styles.scrim} />
+              <View style={styles.imagePanel}>
+                {imageUri ? (
+                  <Image
+                    source={{ uri: imageUri }}
+                    style={styles.bgImage}
+                    contentFit="cover"
+                    transition={250}
+                    accessibilityLabel={slide.alt || slide.title}
+                  />
+                ) : null}
+              </View>
+              <View style={styles.copyPanel} />
               <View style={styles.cardInner}>
                 <View style={styles.topRow}>
                   <View style={styles.kickerPill}>
@@ -265,27 +267,38 @@ const styles = StyleSheet.create({
     height: 196,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: colors.forest,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  imagePanel: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: '52%',
+    backgroundColor: colors.imagePlaceholder,
   },
   bgImage: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    width: '100%',
+    height: '100%',
   },
-  scrim: {
+  copyPanel: {
     position: 'absolute',
     top: 0,
-    right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(13, 39, 30, 0.56)',
+    width: '70%',
+    backgroundColor: colors.surface,
+    borderTopRightRadius: 58,
+    borderBottomRightRadius: 58,
   },
   cardInner: {
     flex: 1,
     justifyContent: 'space-between',
     padding: 16,
+    width: '70%',
+    zIndex: 1,
   },
   topRow: {
     flexDirection: 'row',
@@ -294,28 +307,23 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   kickerPill: {
-    backgroundColor: 'rgba(255, 253, 248, 0.18)',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 253, 248, 0.3)',
     maxWidth: '78%',
+    paddingVertical: 2,
   },
   kickerText: {
-    color: colors.surface,
+    color: colors.clay,
     fontFamily: fonts.strong,
     fontSize: 9.5,
     letterSpacing: 0.7,
   },
   counterPill: {
-    backgroundColor: 'rgba(13, 39, 30, 0.58)',
+    backgroundColor: colors.surfaceSoft,
     borderRadius: 999,
     paddingHorizontal: 9,
     paddingVertical: 4,
   },
   counterText: {
-    color: colors.surface,
+    color: colors.forest,
     fontFamily: fonts.strong,
     fontSize: 10.5,
   },
@@ -323,13 +331,13 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   title: {
-    color: colors.surface,
+    color: colors.forest,
     fontFamily: fonts.title,
     fontSize: 20,
     lineHeight: 24,
   },
   subtitle: {
-    color: 'rgba(255, 253, 248, 0.9)',
+    color: colors.muted,
     fontFamily: fonts.body,
     fontSize: 12.5,
     lineHeight: 17,
@@ -342,13 +350,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.forest,
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 7,
   },
   ctaLabel: {
-    color: colors.forest,
+    color: colors.surface,
     fontFamily: fonts.strong,
     fontSize: 12.5,
   },
