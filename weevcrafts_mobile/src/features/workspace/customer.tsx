@@ -176,7 +176,7 @@ export function AddToBag({ product, wishlisted: initialSaved = false }: { produc
 }
 
 function BagThumbnail({ item }: { item: CartItem }) {
-  const uri = productImageURL(item.image_url ?? '');
+  const uri = productImageURL(item.image_url ?? '', 320);
   return (
     <View style={{ width: 68, height: 76, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.surfaceSoft }}>
       {uri ? <Image source={uri} contentFit="cover" accessible={false} style={{ width: '100%', height: '100%' }} /> : null}

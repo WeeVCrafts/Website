@@ -152,7 +152,7 @@ export default function ProductDetailScreen() {
   const showVariantChips =
     variants.length > 1 || (variants.length === 1 && variants[0].name.toLowerCase() !== 'default variant');
   const saved = savedOverride ?? wishlisted;
-  const sellerPortrait = seller?.portrait_url ? productImageURL(seller.portrait_url) : undefined;
+  const sellerPortrait = seller?.portrait_url ? productImageURL(seller.portrait_url, 320) : undefined;
   const hasDiscount = activeHasCompareAt && activeCompareAtCents > activePriceCents;
   const pct = hasDiscount
     ? Math.round(((activeCompareAtCents - activePriceCents) / activeCompareAtCents) * 100)
@@ -362,7 +362,7 @@ export default function ProductDetailScreen() {
                 {rev.photos?.length ? (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginTop: 6 }}>
                     {rev.photos.map((photo, idx) => {
-                      const uri = productImageURL(photo);
+                      const uri = productImageURL(photo, 320);
                       return uri ? (
                         <Image key={`${rev.id}-${idx}`} source={{ uri }} style={styles.reviewPhoto} />
                       ) : null;

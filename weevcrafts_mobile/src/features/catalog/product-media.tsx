@@ -16,7 +16,7 @@ export function ProductMedia({
   aspectRatio?: number;
   rounded?: boolean;
 }) {
-  const uri = productImageURL(path);
+  const uri = productImageURL(path, detail ? 960 : 480);
   const [failedURI, setFailedURI] = useState<string>();
   const [zoomed, setZoomed] = useState(false);
 

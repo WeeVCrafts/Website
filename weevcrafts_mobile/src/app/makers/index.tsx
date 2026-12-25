@@ -36,7 +36,7 @@ export default function MakerDirectory() {
             onPress={() => router.push({ pathname: '/makers/[id]', params: { id: String(item.id) } })}
             style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}
           >
-            {image ? <Image source={{ uri: productImageURL(image) }} style={styles.photo} /> : null}
+            {image ? <Image source={{ uri: productImageURL(image, 320) }} style={styles.photo} /> : null}
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>{item.name}</Text>
               <Text style={styles.body}>{[item.technique, item.location].filter(Boolean).join(' · ')}</Text>

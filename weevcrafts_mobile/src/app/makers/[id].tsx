@@ -62,7 +62,7 @@ export default function MakerStudioScreen() {
   }
 
   const { maker, products } = query.data;
-  const portrait = maker.portrait_url ? productImageURL(maker.portrait_url) : undefined;
+  const portrait = maker.portrait_url ? productImageURL(maker.portrait_url, 320) : undefined;
   const canFollow = !account || account.role === 'customer';
   const tileWidth = Math.max(140, Math.floor((width - 44) / (width >= 700 ? 3 : 2)));
 

@@ -59,6 +59,13 @@ test('origin and media URLs enforce production HTTPS and resolve backend-relativ
   assert.throws(() => catalogOrigin('http://stage.example'), /secure site origin/);
   assert.throws(() => catalogOrigin('https://stage.example/api'), /secure site origin/);
   assert.equal(productImageURL(product.image_url), 'https://stage.example/media/products/1');
+  assert.equal(productImageURL(product.image_url, 480), 'https://stage.example/media/products/1?v=3&w=480');
+  assert.equal(productImageURL('/media/products/1?v=2', 960), 'https://stage.example/media/products/1?v=2&w=960');
+  assert.equal(productImageURL('/media/products/1?w=320', 960), 'https://stage.example/media/products/1?w=320');
+  assert.equal(productImageURL('/media/storefront/hero-123', 960), 'https://stage.example/media/storefront/hero-123?v=3&w=960');
+  assert.equal(productImageURL('/media/storefront/hero-123', 640), 'https://stage.example/media/storefront/hero-123');
+  assert.equal(productImageURL('/assets/images/customer/craft.webp', 480), 'https://stage.example/assets/images/customer/craft.webp');
+  assert.equal(productImageURL('https://cdn.example/photo.jpg', 480), 'https://cdn.example/photo.jpg');
   assert.equal(productImageURL(''), undefined);
   assert.equal(productImageURL('javascript:alert(1)'), undefined);
   assert.equal(productImageURL('https://secret:secret@stage.example/photos/1'), undefined);

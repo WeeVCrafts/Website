@@ -161,13 +161,30 @@ export function catalogOrigin(value = process.env.EXPO_PUBLIC_API_URL): string {
   return url.origin;
 }
 
-export function productImageURL(image: string): string | undefined {
+export type MediaImageWidth = 320 | 480 | 640 | 960;
+
+const PRODUCT_MEDIA_PATH = /^\/media\/products\/\d+$/;
+
+export function productImageURL(image: string, width?: MediaImageWidth): string | undefined {
   if (!image.trim()) return undefined;
   try {
     const origin = catalogOrigin();
     const url = new URL(image, origin);
     if (url.username || url.password) return undefined;
-    if (url.protocol === 'https:' || (__DEV__ && url.origin === origin)) return url.href;
+    if (url.protocol !== 'https:' && !(__DEV__ && url.origin === origin)) {
+      return undefined;
+    }
+    if (width && url.origin === origin) {
+      const isProductPhoto = PRODUCT_MEDIA_PATH.test(url.pathname);
+      const isStorefrontPhoto = url.pathname.startsWith('/media/storefront/') && width !== 640;
+      if ((isProductPhoto || isStorefrontPhoto) && !url.searchParams.has('w')) {
+        if (!url.searchParams.has('v')) {
+          url.searchParams.set('v', '3');
+        }
+        url.searchParams.set('w', String(width));
+      }
+    }
+    return url.href;
   } catch {
     return undefined;
   }

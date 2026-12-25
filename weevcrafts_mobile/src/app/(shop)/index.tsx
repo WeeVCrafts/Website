@@ -151,7 +151,7 @@ export default function BrowseScreen() {
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.makersRow}>
                   {makers.slice(0, 8).map((m) => {
-                    const avatar = m.portrait_url ? productImageURL(m.portrait_url) : undefined;
+                    const avatar = m.portrait_url ? productImageURL(m.portrait_url, 320) : undefined;
                     return (
                       <Pressable
                         key={m.id}

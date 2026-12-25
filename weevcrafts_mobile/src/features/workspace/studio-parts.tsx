@@ -6,7 +6,7 @@ import { colors, fonts } from '@/ui/theme';
 import { Action, Card, Copy, Subheading, workspaceStyles } from './ui';
 
 export function ProductThumb({path}:{path?:string}) {
-  const uri=path && productImageURL(path);
+  const uri=path && productImageURL(path, 320);
   const [failed,setFailed]=useState('');
   return uri && uri!==failed ? <Image source={{uri}} style={{width:50,height:50,borderRadius:12}} onError={()=>setFailed(uri)}/> :
     <View style={{backgroundColor:colors.surfaceSoft,width:48,height:48,borderRadius:12,alignItems:'center',justifyContent:'center'}}>

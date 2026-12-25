@@ -162,7 +162,7 @@ export function HeroBannerCarousel({
         accessibilityLabel="Featured craft collections carousel"
       >
         {items.map((slide, index) => {
-          const imageUri = productImageURL(slide.mobile_image || slide.image);
+          const imageUri = productImageURL(slide.mobile_image || slide.image, 960);
           return (
             <Pressable
               key={slide.id || String(index)}
