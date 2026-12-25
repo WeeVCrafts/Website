@@ -341,7 +341,7 @@ func mapServiceError(w http.ResponseWriter, err error, fallbackMessage string) {
 		writeError(w, http.StatusForbidden, "FORBIDDEN", "You do not have permission for this action.")
 	case errors.Is(err, ports.ErrNotFound), errors.Is(err, ports.ErrOrderNotFound), errors.Is(err, ports.ErrCartNotFound), errors.Is(err, ports.ErrSellerNotFound), errors.Is(err, ports.ErrReturnNotFound), errors.Is(err, ports.ErrSupportNotFound), errors.Is(err, ports.ErrCredentialsNotFound):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Requested record could not be found.")
-	case errors.Is(err, ports.ErrFulfillmentConflict), errors.Is(err, ports.ErrQuoteChanged), errors.Is(err, ports.ErrIdempotencyConflict), errors.Is(err, ports.ErrCatalogConflict), errors.Is(err, ports.ErrManagementConflict), errors.Is(err, ports.ErrFinalActiveVariant), errors.Is(err, ports.ErrVariantReservedStock), errors.Is(err, ports.ErrSellerPendingWork):
+	case errors.Is(err, ports.ErrFulfillmentConflict), errors.Is(err, ports.ErrQuoteChanged), errors.Is(err, ports.ErrIdempotencyConflict), errors.Is(err, ports.ErrCatalogConflict), errors.Is(err, ports.ErrDuplicateSKU), errors.Is(err, ports.ErrManagementConflict), errors.Is(err, ports.ErrFinalActiveVariant), errors.Is(err, ports.ErrVariantReservedStock), errors.Is(err, ports.ErrSellerPendingWork):
 		writeError(w, http.StatusConflict, "CONFLICT", err.Error())
 	case errors.Is(err, ports.ErrDraftStockConflict):
 		writeError(w, http.StatusConflict, "STOCK_CHANGED", "Available stock changed. Refresh inventory before saving.")

@@ -194,19 +194,73 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes), input.PreparationDays, input.Returnable, input.ReturnWindowDays).Scan(&productID); err != nil {
 			return mapCommerceError(err)
 		}
-		if err := tx.QueryRow(transactionContext, `
-			INSERT INTO product_variants (product_id, sku, price_cents, compare_at_cents, cost_price_cents,use_seller_parcel_default)
-			VALUES ($1, $2, $3, $4, $5, $6)
-			RETURNING id`, productID, input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, input.UseSellerParcelDefault).Scan(&product.VariantID); err != nil {
-			return mapCommerceError(err)
-		}
-		if input.ShippingParcel != nil {
-			if err := saveVariantParcel(transactionContext, tx, &domaincommerce.ProductVariant{ID: product.VariantID}, input.ShippingParcel); err != nil {
+		if len(input.Variants) > 0 {
+			var totalStock int
+			var minPrice, maxPrice int64
+			for idx, v := range input.Variants {
+				var variantID int64
+				sortOrder := idx
+				if v.SortOrder != nil {
+					sortOrder = *v.SortOrder
+				}
+				if err := tx.QueryRow(transactionContext, `
+					INSERT INTO product_variants (product_id, name, sku, price_cents, compare_at_cents, cost_price_cents, attributes, sort_order, use_seller_parcel_default)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+					RETURNING id`, productID, v.Name, v.SKU, v.PriceCents, v.CompareAtCents, v.CostPriceCents, marshalVariantAttributes(v.Attributes), sortOrder, input.UseSellerParcelDefault).Scan(&variantID); err != nil {
+					return mapCommerceError(err)
+				}
+				if idx == 0 {
+					product.VariantID = variantID
+				}
+				parcel := v.Parcel
+				if parcel == nil {
+					parcel = input.ShippingParcel
+				}
+				if parcel != nil {
+					if err := saveVariantParcel(transactionContext, tx, &domaincommerce.ProductVariant{ID: variantID}, parcel); err != nil {
+						return err
+					}
+				}
+				if err := saveReturnClassRequest(transactionContext, tx, variantID, v.ReturnClassRequest); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(transactionContext, `INSERT INTO inventory_stock (variant_id, available_quantity) VALUES ($1, $2)`, variantID, v.InitialStock); err != nil {
+					return err
+				}
+				totalStock += v.InitialStock
+				if minPrice == 0 || v.PriceCents < minPrice {
+					minPrice = v.PriceCents
+				}
+				if v.PriceCents > maxPrice {
+					maxPrice = v.PriceCents
+				}
+			}
+			input.InitialStock = totalStock
+			product.VariantCount = len(input.Variants)
+			product.PriceMinCents = minPrice
+			product.PriceMaxCents = maxPrice
+		} else {
+			variantName := strings.TrimSpace(input.InitialVariantName)
+			if variantName == "" {
+				variantName = "Default variant"
+			}
+			if err := tx.QueryRow(transactionContext, `
+				INSERT INTO product_variants (product_id, name, sku, price_cents, compare_at_cents, cost_price_cents, attributes, sort_order, use_seller_parcel_default)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8)
+				RETURNING id`, productID, variantName, input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, marshalVariantAttributes(input.InitialVariantAttributes), input.UseSellerParcelDefault).Scan(&product.VariantID); err != nil {
+				return mapCommerceError(err)
+			}
+			if input.ShippingParcel != nil {
+				if err := saveVariantParcel(transactionContext, tx, &domaincommerce.ProductVariant{ID: product.VariantID}, input.ShippingParcel); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(transactionContext, `INSERT INTO inventory_stock (variant_id, available_quantity) VALUES ($1, $2)`, product.VariantID, input.InitialStock); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.Exec(transactionContext, `INSERT INTO inventory_stock (variant_id, available_quantity) VALUES ($1, $2)`, product.VariantID, input.InitialStock); err != nil {
-			return err
+			product.VariantCount = 1
+			product.PriceMinCents = input.PriceCents
+			product.PriceMaxCents = input.PriceCents
 		}
 		if err := saveProductTags(transactionContext, tx, productID, input.SearchTags); err != nil {
 			return err
@@ -260,7 +314,7 @@ func (r *CommerceRepository) GetSellerProduct(ctx context.Context, ownerUserID, 
 func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, productID int64, input domaincommerce.ProductDraftInput) (domaincommerce.ManagedProduct, error) {
 	var product domaincommerce.ManagedProduct
 	err := WithinTransaction(ctx, r.pool, func(transactionContext context.Context, tx pgx.Tx) error {
-		if err := lockSellerVariantProduct(transactionContext, tx, ownerUserID, productID); err != nil {
+		if _, err := lockSellerVariantProduct(transactionContext, tx, ownerUserID, productID); err != nil {
 			return err
 		}
 		current, err := r.getSellerProduct(transactionContext, tx, ownerUserID, productID)
@@ -294,19 +348,31 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 				return err
 			}
 		}
-		if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
-			price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
-			product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
-			preparation_days=COALESCE($13,preparation_days),returnable=$14,return_window_days=$15,updated_at=now()
-			WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
-			input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
-			marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
-			return mapCommerceError(err)
-		}
-		if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,price_cents=$2,compare_at_cents=$3,
-			cost_price_cents=$4,updated_at=now() WHERE id=$5 AND product_id=$6 AND status='active'`,
-			input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, current.VariantID, productID); err != nil {
-			return mapCommerceError(err)
+		if input.PreserveVariants {
+			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
+				delivery_label=$6,image_url=COALESCE(NULLIF($7,''),image_url),
+				product_type=$8,craft_attributes=$9,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
+				preparation_days=COALESCE($11,preparation_days),returnable=$12,return_window_days=$13,updated_at=now()
+				WHERE id=$10`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description,
+				input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
+				marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
+				return mapCommerceError(err)
+			}
+		} else {
+			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
+				price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
+				product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
+				preparation_days=COALESCE($13,preparation_days),returnable=$14,return_window_days=$15,updated_at=now()
+				WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
+				input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
+				marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
+				return mapCommerceError(err)
+			}
+			if _, err := tx.Exec(transactionContext, `UPDATE product_variants SET sku=$1,price_cents=$2,compare_at_cents=$3,
+				cost_price_cents=$4,updated_at=now() WHERE id=$5 AND product_id=$6 AND status='active'`,
+				input.SKU, input.PriceCents, input.CompareAtCents, input.CostPriceCents, current.VariantID, productID); err != nil {
+				return mapCommerceError(err)
+			}
 		}
 		if err := supersedeListingEdit(transactionContext, tx, productID, current.VariantID, input.ImageURL != ""); err != nil {
 			return err
@@ -772,7 +838,7 @@ func (r *CommerceRepository) ListPendingProducts(ctx context.Context, actorID in
 }
 
 func (r *CommerceRepository) listManagedProducts(ctx context.Context, filter string, args ...any) ([]domaincommerce.ManagedProduct, error) {
-	query := `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id FROM products p JOIN sellers s ON s.id = p.seller_id JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE LEFT JOIN inventory_stock i ON i.variant_id = pv.id ` + filter + ` ORDER BY p.updated_at DESC, p.id DESC LIMIT 100`
+	query := `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(agg.total_stock, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(agg.variant_count, 0), COALESCE(agg.price_min, pv.price_cents), COALESCE(agg.price_max, pv.price_cents) FROM products p JOIN sellers s ON s.id = p.seller_id JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY sort_order ASC, id ASC LIMIT 1) pv ON TRUE LEFT JOIN LATERAL (SELECT COUNT(*)::int AS variant_count, COALESCE(SUM(st.available_quantity),0)::int AS total_stock, MIN(av.price_cents) AS price_min, MAX(av.price_cents) AS price_max FROM product_variants av LEFT JOIN inventory_stock st ON st.variant_id=av.id WHERE av.product_id=p.id AND av.status='active') agg ON TRUE ` + filter + ` ORDER BY p.updated_at DESC, p.id DESC LIMIT 100`
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -781,7 +847,7 @@ func (r *CommerceRepository) listManagedProducts(ctx context.Context, filter str
 	products := make([]domaincommerce.ManagedProduct, 0)
 	for rows.Next() {
 		var product domaincommerce.ManagedProduct
-		if err := rows.Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID); err != nil {
+		if err := rows.Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.VariantCount, &product.PriceMinCents, &product.PriceMaxCents); err != nil {
 			return nil, err
 		}
 		products = append(products, product)
@@ -796,7 +862,7 @@ type catalogProductQuerier interface {
 func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catalogProductQuerier, ownerUserID, productID int64) (domaincommerce.ManagedProduct, error) {
 	var product domaincommerce.ManagedProduct
 	var craftRaw []byte
-	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE (s.owner_user_id = $1 ) AND p.id = $2 AND p.listing_removed_at IS NULL ORDER BY pv.id LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw)
+	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(agg.total_stock, i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb), COALESCE(agg.variant_count, 1), COALESCE(agg.price_min, pv.price_cents), COALESCE(agg.price_max, pv.price_cents) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id LEFT JOIN LATERAL (SELECT COUNT(*)::int AS variant_count, COALESCE(SUM(st.available_quantity),0)::int AS total_stock, MIN(av.price_cents) AS price_min, MAX(av.price_cents) AS price_max FROM product_variants av LEFT JOIN inventory_stock st ON st.variant_id=av.id WHERE av.product_id=p.id AND av.status='active') agg ON TRUE WHERE (s.owner_user_id = $1 ) AND p.id = $2 AND p.listing_removed_at IS NULL ORDER BY pv.sort_order ASC, pv.id ASC LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw, &product.VariantCount, &product.PriceMinCents, &product.PriceMaxCents)
 	if err == nil {
 		product.CraftAttributes = scanCraftAttributes(craftRaw)
 		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays)
@@ -1586,6 +1652,9 @@ func (r *CommerceRepository) assertAvailableVariant(ctx context.Context, variant
 func mapCommerceError(err error) error {
 	var pgError *pgconn.PgError
 	if errors.As(err, &pgError) && pgError.Code == "23505" {
+		if strings.Contains(pgError.ConstraintName, "sku") || strings.Contains(pgError.Detail, "(sku)") {
+			return ports.ErrDuplicateSKU
+		}
 		return fmt.Errorf("duplicate commerce record: %w", err)
 	}
 	return err

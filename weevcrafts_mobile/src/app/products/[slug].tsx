@@ -20,6 +20,7 @@ export default function ProductDetailScreen() {
   const client = useQueryClient();
   const insets = useSafeAreaInsets();
   const [savedOverride, setSavedOverride] = useState<boolean | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [qty, setQty] = useState(1);
   const [actionMsg, setActionMsg] = useState('');
   const [actionErr, setActionErr] = useState('');
@@ -136,18 +137,31 @@ export default function ProductDetailScreen() {
     );
   }
 
-  const { product, seller, reviews, related_products, wishlisted } = detail.data;
+  const { product, variants = [], seller, reviews, related_products, wishlisted } = detail.data;
+  const activeVariant =
+    variants.find((v) => v.id === selectedVariantId) ??
+    variants.find((v) => v.id === product.variant_id) ??
+    variants[0] ??
+    null;
+  const activeVariantId = activeVariant?.id ?? product.variant_id;
+  const activePriceCents = activeVariant?.price_cents ?? product.price_cents;
+  const activeCompareAtCents = activeVariant?.compare_at_cents ?? product.compare_at_cents;
+  const activeHasCompareAt = activeVariant ? activeVariant.has_compare_at : product.has_compare_at;
+  const activeAvailable = activeVariant ? activeVariant.available : product.available;
+  const activeImagePath = activeVariant?.image_url || product.image_url;
+  const showVariantChips =
+    variants.length > 1 || (variants.length === 1 && variants[0].name.toLowerCase() !== 'default variant');
   const saved = savedOverride ?? wishlisted;
   const sellerPortrait = seller?.portrait_url ? productImageURL(seller.portrait_url) : undefined;
-  const hasDiscount = product.has_compare_at && product.compare_at_cents > product.price_cents;
+  const hasDiscount = activeHasCompareAt && activeCompareAtCents > activePriceCents;
   const pct = hasDiscount
-    ? Math.round(((product.compare_at_cents - product.price_cents) / product.compare_at_cents) * 100)
+    ? Math.round(((activeCompareAtCents - activePriceCents) / activeCompareAtCents) * 100)
     : 0;
 
   const shareProduct = () => {
     void Share.share({
       title: product.name,
-      message: `${product.name} — ${money(product.price_cents)} on WeevCrafts\n${catalogOrigin()}/products/${encodeURIComponent(product.slug)}`,
+      message: `${product.name} — ${money(activePriceCents)} on WeevCrafts\n${catalogOrigin()}/products/${encodeURIComponent(product.slug)}`,
     });
   };
 
@@ -180,7 +194,7 @@ export default function ProductDetailScreen() {
           { paddingBottom: isStaff ? Math.max(32, insets.bottom + 16) : 112 + insets.bottom },
         ]}
       >
-        <ProductMedia path={product.image_url} detail />
+        <ProductMedia path={activeImagePath} detail />
 
         <View style={styles.buyBox}>
           <View style={styles.metaTop}>
@@ -201,24 +215,59 @@ export default function ProductDetailScreen() {
 
           <View style={styles.priceRow}>
             {pct >= 5 ? <Text style={styles.pctBadge}>-{pct}%</Text> : null}
-            <Text style={styles.price}>{money(product.price_cents)}</Text>
-            {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents)}</Text> : null}
+            <Text style={styles.price}>{money(activePriceCents)}</Text>
+            {hasDiscount ? <Text style={styles.compareAt}>{money(activeCompareAtCents)}</Text> : null}
           </View>
+
+          {showVariantChips ? (
+            <View style={{ gap: 6, marginTop: 4 }}>
+              <Text style={styles.qtyLabel}>Option</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {variants.map((v) => {
+                  const selected = v.id === activeVariantId;
+                  return (
+                    <Pressable
+                      key={v.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        hapticLight();
+                        setSelectedVariantId(v.id);
+                        setQty(1);
+                      }}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: selected ? colors.forest : colors.border,
+                        backgroundColor: selected ? colors.forest : colors.surface,
+                      }}
+                    >
+                      <Text style={{ color: selected ? colors.surface : colors.ink, fontFamily: fonts.strong, fontSize: 13 }}>
+                        {v.name === 'Default variant' ? 'Standard' : v.name} · {money(v.price_cents)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
 
           <View style={styles.deliveryRow}>
             <Feather
-              name={product.available > 0 ? 'truck' : 'clock'}
+              name={activeAvailable > 0 ? 'truck' : 'clock'}
               size={15}
-              color={product.available > 0 ? colors.forest : colors.clay}
+              color={activeAvailable > 0 ? colors.forest : colors.clay}
             />
-            <Text style={[styles.deliveryText, product.available === 0 && { color: colors.clay }]}>
-              {product.available > 0
-                ? `${product.delivery_label || 'Dispatches from artisan studio'} · ${product.available} in stock`
+            <Text style={[styles.deliveryText, activeAvailable === 0 && { color: colors.clay }]}>
+              {activeAvailable > 0
+                ? `${product.delivery_label || 'Dispatches from artisan studio'} · ${activeAvailable} in stock`
                 : 'Currently out of stock'}
             </Text>
           </View>
 
-          {!isStaff && product.available > 0 ? (
+          {!isStaff && activeAvailable > 0 ? (
             <View style={styles.qtyRow}>
               <Text style={styles.qtyLabel}>Quantity</Text>
               <View style={styles.qtyStepper}>
@@ -238,12 +287,12 @@ export default function ProductDetailScreen() {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Increase quantity"
-                  disabled={qty >= Math.min(10, product.available)}
+                  disabled={qty >= Math.min(10, activeAvailable)}
                   onPress={() => {
                     hapticLight();
-                    setQty((n) => Math.min(10, product.available, n + 1));
+                    setQty((n) => Math.min(10, activeAvailable, n + 1));
                   }}
-                  style={[styles.qtyBtn, qty >= Math.min(10, product.available) && { opacity: 0.4 }]}
+                  style={[styles.qtyBtn, qty >= Math.min(10, activeAvailable) && { opacity: 0.4 }]}
                 >
                   <Text style={styles.qtyBtnText}>+</Text>
                 </Pressable>
@@ -373,11 +422,11 @@ export default function ProductDetailScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Add to bag"
-            disabled={product.available === 0 || addBag.isPending || buyNowBusy}
-            onPress={() => addBag.mutate({ variant_id: product.variant_id, quantity: qty })}
+            disabled={activeAvailable === 0 || addBag.isPending || buyNowBusy}
+            onPress={() => addBag.mutate({ variant_id: activeVariantId, quantity: qty })}
             style={({ pressed }) => [
               styles.bagBtn,
-              (product.available === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
+              (activeAvailable === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
             ]}
           >
             <Text style={styles.bagBtnText}>{addBag.isPending ? 'Adding…' : 'Add to bag'}</Text>
@@ -385,11 +434,11 @@ export default function ProductDetailScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Buy now"
-            disabled={product.available === 0 || addBag.isPending || buyNowBusy}
-            onPress={() => void buyNow(product.variant_id, qty)}
+            disabled={activeAvailable === 0 || addBag.isPending || buyNowBusy}
+            onPress={() => void buyNow(activeVariantId, qty)}
             style={({ pressed }) => [
               styles.buyBtn,
-              (product.available === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
+              (activeAvailable === 0 || addBag.isPending || buyNowBusy || pressed) && { opacity: 0.7 },
             ]}
           >
             <Text style={styles.buyBtnText}>{buyNowBusy ? 'Preparing…' : 'Buy now'}</Text>

@@ -71,6 +71,46 @@ export type FitResultData = {
   SeparateOrigins: boolean;
 };
 
+export type SellerVariantRow = {
+  ID: number;
+  ProductID?: number;
+  Name: string;
+  SKU: string;
+  PriceCents: number;
+  CostPriceCents?: number | null;
+  CompareAtCents?: number;
+  HasCompareAt?: boolean;
+  Available?: number;
+  Reserved?: number;
+  Status?: string;
+  attributes?: Record<string, string> | null;
+  media_id?: number | null;
+  image_url?: string;
+  sort_order?: number;
+  Parcel?: {
+    WeightGrams: number;
+    LengthCM: number;
+    WidthCM: number;
+    HeightCM: number;
+  };
+};
+
+export type SellerDraftVariantInput = {
+  Name: string;
+  SKU: string;
+  PriceCents: number;
+  CompareAtCents?: number | null;
+  CostPriceCents?: number | null;
+  InitialStock: number;
+  Attributes?: Record<string, string>;
+  Parcel?: {
+    WeightGrams: number;
+    LengthCM: number;
+    WidthCM: number;
+    HeightCM: number;
+  };
+};
+
 export type SellerProductDraft = {
   product_type?: string;
   craft_attributes?: Record<string,string>;
@@ -92,6 +132,9 @@ export type SellerProductDraft = {
   delivery_label?: string;
   returnable?: boolean;
   return_window_days?: number;
+  variant_count?: number;
+  price_min_cents?: number;
+  price_max_cents?: number;
 };
 
 export type SellerInventoryRow = {

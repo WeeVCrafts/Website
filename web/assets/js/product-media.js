@@ -197,6 +197,34 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       var statusBadge = document.querySelector("[data-autosave-status]");
       if (statusBadge) statusBadge.textContent = "Draft saved (#" + id + ")";
+      void syncVariantsSectionAfterAutosave(id);
+    }
+
+    async function syncVariantsSectionAfterAutosave(id) {
+      try {
+        var res = await fetch("/seller-admin/products/" + encodeURIComponent(id) + "/edit?step=3", {
+          credentials: "same-origin",
+          headers: { Accept: "text/html" }
+        });
+        if (!res.ok) return;
+        var doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        var freshSection = doc.getElementById("product-variants");
+        var currentSection = document.getElementById("product-variants");
+        if (freshSection && currentSection) {
+          var stepNow = form?.querySelector('[data-product-step="3"]');
+          var onVariantsStep = stepNow && !stepNow.hidden;
+          freshSection.hidden = !onVariantsStep;
+          currentSection.replaceWith(freshSection);
+          window.WVUI?.enhance?.(freshSection);
+        }
+        var unsavedBox = form?.querySelector("[data-unsaved-primary-option]");
+        if (unsavedBox) unsavedBox.hidden = true;
+        var draftBox = form?.querySelector("[data-draft-variants]");
+        if (draftBox) {
+          draftBox.querySelectorAll("input, select, textarea").forEach(function (el) { el.disabled = true; });
+          draftBox.hidden = true;
+        }
+      } catch (_) {}
     }
 
     var draftPromise = null;
@@ -231,7 +259,39 @@ document.addEventListener("DOMContentLoaded", function () {
         sku: form?.elements.namedItem("sku")?.value || "",
         description: form?.elements.namedItem("description")?.value || "",
         price_rupees: form?.elements.namedItem("price_rupees")?.value || "1",
-        initial_stock: form?.elements.namedItem("initial_stock")?.value || "0"
+        initial_stock: form?.elements.namedItem("initial_stock")?.value || "0",
+        initial_variant_name: form?.elements.namedItem("initial_variant_name")?.value || "",
+        initial_variant_attributes: (function () {
+          var va = {};
+          var vc = form?.elements.namedItem("initial_variant_color")?.value?.trim();
+          var vs = form?.elements.namedItem("initial_variant_size")?.value?.trim();
+          if (vc) va.color = vc;
+          if (vs) va.size = vs;
+          return va;
+        })(),
+        variants: (function () {
+          var rows = [];
+          form?.querySelectorAll("[data-draft-variant-row]").forEach(function (row) {
+            if (row.closest("template")) return;
+            var vName = row.querySelector('[name="variant_row_name[]"]')?.value?.trim() || "";
+            var vColor = row.querySelector('[name="variant_row_color[]"]')?.value?.trim() || "";
+            var vSize = row.querySelector('[name="variant_row_size[]"]')?.value?.trim() || "";
+            var vSku = row.querySelector('[name="variant_row_sku[]"]')?.value?.trim() || "";
+            var vPrice = row.querySelector('[name="variant_row_price_rupees[]"]')?.value?.trim() || "";
+            var vComp = row.querySelector('[name="variant_row_compare_at_rupees[]"]')?.value?.trim() || "";
+            var vCost = row.querySelector('[name="variant_row_cost_price_rupees[]"]')?.value?.trim() || "";
+            var vStock = row.querySelector('[name="variant_row_initial_stock[]"]')?.value?.trim() || "0";
+            if (!vName && !vColor && !vSize && !vSku && !vPrice) return;
+            var va = {};
+            if (vColor) va.color = vColor;
+            if (vSize) va.size = vSize;
+            rows.push({
+              name: vName, sku: vSku, price_rupees: vPrice, compare_at_rupees: vComp,
+              cost_price_rupees: vCost, initial_stock: vStock, attributes: va
+            });
+          });
+          return rows;
+        })()
       };
       if (prepRaw !== undefined && prepRaw !== "" && Number.isInteger(Number(prepRaw))) {
         payload.preparation_days = Number(prepRaw);
@@ -378,6 +438,16 @@ document.addEventListener("DOMContentLoaded", function () {
       actions.append(leftBtn, rightBtn, delBtn);
       wrap.appendChild(actions);
       gallery.appendChild(wrap);
+      if (!(record.content_type || "").startsWith("video/")) {
+        var optionCount = gallery.querySelectorAll("[data-media-item]").length;
+        document.querySelectorAll("select[data-variant-media-select]").forEach(function (sel) {
+          if (sel.querySelector('option[value="' + String(record.id) + '"]')) return;
+          var opt = document.createElement("option");
+          opt.value = String(record.id);
+          opt.textContent = "Photo " + optionCount + (record.is_primary ? " (Cover)" : "");
+          sel.appendChild(opt);
+        });
+      }
     }
 
     async function processSingleFile(rawFile) {

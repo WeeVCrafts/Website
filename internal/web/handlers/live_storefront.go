@@ -2591,10 +2591,12 @@ func (h *LiveStorefrontHandler) customerProductVariants(r *http.Request, slug st
 		pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0),pv.status,
 		COALESCE(NULLIF(pv.shipping_weight_g,0)::text,''),COALESCE(NULLIF(pv.shipping_length_cm,0)::text,''),
 		COALESCE(NULLIF(pv.shipping_width_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_height_cm,0)::text,''),
-		NOT $2 OR $3 AND marketplace_option_can_checkout(pv.id,$4,1)
+		NOT $2 OR $3 AND marketplace_option_can_checkout(pv.id,$4,1),
+		COALESCE(pv.media_id::text,''),COALESCE('/media/products/'||pm.id::text,''),COALESCE(pv.attributes,'{}'::jsonb)
 		FROM products p JOIN product_variants pv ON pv.product_id=p.id AND pv.status='active'
 		LEFT JOIN inventory_stock i ON i.variant_id=pv.id
-		WHERE p.slug=$1 AND p.status='approved' ORDER BY (COALESCE(i.available_quantity,0)>0) DESC,pv.id`, slug, h.policyCheckout, h.checkoutEnabled, actor)
+		LEFT JOIN product_media pm ON pm.id=pv.media_id AND pm.product_id=p.id AND pm.status='ready' AND pm.visibility='public'
+		WHERE p.slug=$1 AND p.status='approved' ORDER BY (COALESCE(i.available_quantity,0)>0) DESC,pv.sort_order ASC,pv.id ASC`, slug, h.policyCheckout, h.checkoutEnabled, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -2602,14 +2604,20 @@ func (h *LiveStorefrontHandler) customerProductVariants(r *http.Request, slug st
 	variants := make([]viewmodels.ProductVariant, 0)
 	for rows.Next() {
 		var id, price, compareAt, available, reserved int64
-		var name, sku, status, weight, length, width, height string
+		var name, sku, status, weight, length, width, height, mediaID, imageURL string
 		var hasCompare, purchasable bool
-		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &available, &reserved, &status, &weight, &length, &width, &height, &purchasable); err != nil {
+		var attrsRaw []byte
+		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &available, &reserved, &status, &weight, &length, &width, &height, &purchasable, &mediaID, &imageURL, &attrsRaw); err != nil {
 			return nil, err
+		}
+		var attrs map[string]string
+		if len(attrsRaw) > 0 && string(attrsRaw) != "{}" {
+			_ = json.Unmarshal(attrsRaw, &attrs)
 		}
 		view := viewmodels.ProductVariant{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, PriceCents: strconv.FormatInt(price, 10),
 			Available: strconv.FormatInt(available, 10), Reserved: strconv.FormatInt(reserved, 10), Status: status,
 			ShippingWeight: weight, ShippingLength: length, ShippingWidth: width, ShippingHeight: height,
+			MediaID: mediaID, ImageURL: imageURL, Attributes: attrs,
 			Price: storefrontMoney(price), InStock: available > 0, CheckoutBlocked: !purchasable, StockMessage: "Currently unavailable"}
 		if view.InStock {
 			view.StockMessage = "In stock"

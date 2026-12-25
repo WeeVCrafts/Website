@@ -105,10 +105,14 @@ type ProductDraftInput struct {
 	Returnable             bool
 	ReturnWindowDays       int
 	DraftStock             *DraftStockChange
-	DeliveryLabel          string
-	ImageURL               string
-	ProductType            string
-	CraftAttributes        map[string]string
+	DeliveryLabel            string
+	ImageURL                 string
+	ProductType              string
+	CraftAttributes          map[string]string
+	InitialVariantName       string
+	InitialVariantAttributes map[string]string
+	Variants                 []ProductVariantInput
+	PreserveVariants         bool
 }
 
 type DraftStockChange struct {
@@ -123,6 +127,9 @@ type DraftStockChange struct {
 type ProductVariantInput struct {
 	ReturnClassRequest string
 	Parcel             *ParcelDimensions
+	Attributes         map[string]string
+	MediaID            *int64
+	SortOrder          *int
 	Name               string
 	SKU                string
 	PriceCents         int64
@@ -132,18 +139,24 @@ type ProductVariantInput struct {
 }
 
 type ProductVariant struct {
-	Parcel         ParcelDimensions
-	ID             int64
-	ProductID      int64
-	Name           string
-	SKU            string
-	PriceCents     int64
-	CostPriceCents *int64
-	CompareAtCents int64
-	HasCompareAt   bool
-	Available      int
-	Reserved       int
-	Status         string
+	Parcel             ParcelDimensions
+	Attributes         map[string]string `json:"attributes,omitempty"`
+	MediaID            *int64            `json:"media_id,omitempty"`
+	ImageURL           string            `json:"image_url,omitempty"`
+	SortOrder          int               `json:"sort_order"`
+	ReturnClass        string            `json:"return_class,omitempty"`
+	ReturnClassRequest string            `json:"return_class_request,omitempty"`
+	ID                 int64
+	ProductID          int64
+	Name               string
+	SKU                string
+	PriceCents         int64
+	CostPriceCents     *int64
+	CompareAtCents     int64
+	HasCompareAt       bool
+	Available          int
+	Reserved           int
+	Status             string
 }
 
 type ParcelDimensions struct {
@@ -179,6 +192,9 @@ type ManagedProduct struct {
 	CraftAttributes  map[string]string `json:"craft_attributes,omitempty"`
 	Returnable       bool              `json:"returnable,omitempty"`
 	ReturnWindowDays int               `json:"return_window_days,omitempty"`
+	VariantCount     int               `json:"variant_count,omitempty"`
+	PriceMinCents    int64             `json:"price_min_cents,omitempty"`
+	PriceMaxCents    int64             `json:"price_max_cents,omitempty"`
 }
 
 // InventoryItem is the seller-scoped stock record used by the live seller

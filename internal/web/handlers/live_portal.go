@@ -489,6 +489,10 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					h.delegateSellerProduct(w, r, legacy, session.UserID, session.CSRFToken)
 					return
 				}
+				if strings.HasPrefix(r.URL.Path, "/seller-admin/products/variants/") {
+					h.delegateSellerVariant(w, r, legacy, session.UserID, session.CSRFToken)
+					return
+				}
 				h.delegateWithPortalRedirect(w, requestWithPath(r, legacy), "/seller-admin")
 				return
 			}
@@ -2143,14 +2147,16 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 		var price, compareAt, stock int64
 		var cost *int64
 		var hasCompareAt bool
+		var primaryAttrsRaw []byte
 		err = h.queryRow(r, `
 			SELECT p.status,p.id::text,p.name,p.slug,p.brand_slug,b.name,p.category_slug,c.name,p.description,COALESCE(v.price_cents,p.price_cents),COALESCE(v.compare_at_cents,0),v.compare_at_cents IS NOT NULL,v.cost_price_cents,COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),
-			       COALESCE(v.sku,''),COALESCE(i.available_quantity,0),p.delivery_label,COALESCE(v.id::text,''),COALESCE(p.preparation_days::text,''),COALESCE(p.returnable,false),CASE WHEN COALESCE(p.returnable,false) THEN COALESCE(NULLIF(p.return_window_days,0),7)::text ELSE '' END
+			       COALESCE(v.sku,''),COALESCE(i.available_quantity,0),p.delivery_label,COALESCE(v.id::text,''),COALESCE(p.preparation_days::text,''),COALESCE(p.returnable,false),CASE WHEN COALESCE(p.returnable,false) THEN COALESCE(NULLIF(p.return_window_days,0),7)::text ELSE '' END,
+			       COALESCE(v.name,''),COALESCE(v.attrs,'{}'::jsonb)
 			FROM products p JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug
-			LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents,cost_price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) v ON TRUE
+			LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents,cost_price_cents,name,COALESCE(attributes,'{}'::jsonb) AS attrs FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY sort_order ASC,id ASC LIMIT 1) v ON TRUE
 			LEFT JOIN inventory_stock i ON i.variant_id=v.id
 			WHERE p.id=$1 AND p.status<>'archived' AND p.seller_id IN (
-				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel, &form.InitialStockVariant, &form.PreparationDays, &form.Returnable, &form.ReturnWindowDays)
+				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel, &form.InitialStockVariant, &form.PreparationDays, &form.Returnable, &form.ReturnWindowDays, &form.InitialVariantName, &primaryAttrsRaw)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				http.NotFound(w, r)
@@ -2158,6 +2164,13 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 				http.Error(w, "product details unavailable", http.StatusServiceUnavailable)
 			}
 			return
+		}
+		if len(primaryAttrsRaw) > 0 && string(primaryAttrsRaw) != "{}" {
+			var attrs map[string]string
+			if json.Unmarshal(primaryAttrsRaw, &attrs) == nil {
+				form.InitialVariantColor = attrs["color"]
+				form.InitialVariantSize = attrs["size"]
+			}
 		}
 		form.PriceCents = strconv.FormatInt(price, 10)
 		if cost != nil {
@@ -2266,11 +2279,13 @@ func (h *LivePortalHandler) productVariantViews(r *http.Request, productID int64
 	rows, err := h.query(r, `SELECT pv.id,pv.name,pv.sku,COALESCE(proposal.proposed_price,pv.price_cents),
 		COALESCE(CASE WHEN proposal.variant_id IS NOT NULL THEN proposal.proposed_compare_at ELSE pv.compare_at_cents END,0),
 		(CASE WHEN proposal.variant_id IS NOT NULL THEN proposal.proposed_compare_at ELSE pv.compare_at_cents END) IS NOT NULL,
-		COALESCE(pv.cost_price_cents::text,''),COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0),pv.status,COALESCE(NULLIF(pv.shipping_weight_g,0)::text,''),COALESCE(NULLIF(pv.shipping_length_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_width_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_height_cm,0)::text,''),pv.return_class,pv.return_class_request,COALESCE(parcel.source,'')
+		COALESCE(pv.cost_price_cents::text,''),COALESCE(i.available_quantity,0),COALESCE(i.reserved_quantity,0),pv.status,COALESCE(NULLIF(pv.shipping_weight_g,0)::text,''),COALESCE(NULLIF(pv.shipping_length_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_width_cm,0)::text,''),COALESCE(NULLIF(pv.shipping_height_cm,0)::text,''),pv.return_class,pv.return_class_request,COALESCE(parcel.source,''),
+		COALESCE(pv.media_id::text,''),COALESCE('/media/products/'||pm.id::text||'/preview',''),pv.sort_order,COALESCE(pv.attributes,'{}'::jsonb)
 		FROM product_variants pv LEFT JOIN inventory_stock i ON i.variant_id=pv.id
+		LEFT JOIN product_media pm ON pm.id=pv.media_id AND pm.product_id=pv.product_id AND pm.status='ready'
 		LEFT JOIN marketplace_variant_parcels parcel ON parcel.variant_id=pv.id
 		LEFT JOIN listing_price_changes proposal ON proposal.product_id=pv.product_id AND proposal.variant_id=pv.id AND pv.status='pending_review'
-		WHERE pv.product_id=$1 ORDER BY CASE WHEN pv.status='active' THEN 0 ELSE 1 END,pv.id`, productID)
+		WHERE pv.product_id=$1 ORDER BY CASE WHEN pv.status='active' THEN 0 WHEN pv.status='pending_review' THEN 1 ELSE 2 END,pv.sort_order ASC,pv.id ASC`, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -2278,14 +2293,22 @@ func (h *LivePortalHandler) productVariantViews(r *http.Request, productID int64
 	variants := make([]viewmodels.ProductVariant, 0)
 	for rows.Next() {
 		var id, price, compareAt, available, reserved int64
+		var sortOrder int
 		var name, sku, status, cost string
 		var hasCompare bool
 		var weight, length, width, height, returnClass, returnClassRequest, shippingSource string
-		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &cost, &available, &reserved, &status, &weight, &length, &width, &height, &returnClass, &returnClassRequest, &shippingSource); err != nil {
+		var mediaID, imageURL string
+		var attrsRaw []byte
+		if err := rows.Scan(&id, &name, &sku, &price, &compareAt, &hasCompare, &cost, &available, &reserved, &status, &weight, &length, &width, &height, &returnClass, &returnClassRequest, &shippingSource, &mediaID, &imageURL, &sortOrder, &attrsRaw); err != nil {
 			return nil, err
 		}
+		var attrs map[string]string
+		if len(attrsRaw) > 0 && string(attrsRaw) != "{}" {
+			_ = json.Unmarshal(attrsRaw, &attrs)
+		}
 		variant := viewmodels.ProductVariant{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, PriceCents: strconv.FormatInt(price, 10), CostPriceCents: cost,
-			Available: strconv.FormatInt(available, 10), Reserved: strconv.FormatInt(reserved, 10), Status: status, ReturnClass: returnClass, ReturnClassRequest: returnClassRequest, HasCompareAt: hasCompare, ShippingWeight: weight, ShippingLength: length, ShippingWidth: width, ShippingHeight: height, ShippingSource: shippingSource}
+			Available: strconv.FormatInt(available, 10), Reserved: strconv.FormatInt(reserved, 10), Status: status, ReturnClass: returnClass, ReturnClassRequest: returnClassRequest, HasCompareAt: hasCompare, ShippingWeight: weight, ShippingLength: length, ShippingWidth: width, ShippingHeight: height, ShippingSource: shippingSource,
+			MediaID: mediaID, ImageURL: imageURL, SortOrder: sortOrder, Attributes: attrs}
 		if hasCompare {
 			variant.CompareAtCents = strconv.FormatInt(compareAt, 10)
 		}
@@ -2483,12 +2506,13 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 			COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id
 				AND pm.status='ready' AND pm.visibility='public' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),
 			COALESCE(cr.ready_count,0),COALESCE(cr.next_step,'Add an active product option'),COALESCE(stock.skus,''),
-			COALESCE(review.status,''),p.slug,p.category_slug,COALESCE(p.product_type,'')
+			COALESCE(review.status,''),p.slug,p.category_slug,COALESCE(p.product_type,''),
+			COALESCE(stock.price_min,v.price_cents,p.price_cents),COALESCE(stock.price_max,v.price_cents,p.price_cents)
 		FROM products p JOIN categories c ON c.slug=p.category_slug
 		LEFT JOIN marketplace_product_checkout_summary cr ON cr.product_id=p.id
 		LEFT JOIN listing_change_reviews review ON review.product_id=p.id AND p.status='approved'
-		LEFT JOIN LATERAL (SELECT sku,price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) v ON TRUE
-		LEFT JOIN LATERAL (SELECT SUM(st.available_quantity) AS available,COUNT(*) AS options,string_agg(av.sku,' ') AS skus
+		LEFT JOIN LATERAL (SELECT sku,price_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY sort_order ASC,id ASC LIMIT 1) v ON TRUE
+		LEFT JOIN LATERAL (SELECT SUM(st.available_quantity) AS available,COUNT(*) AS options,string_agg(av.sku,' ') AS skus,MIN(av.price_cents) AS price_min,MAX(av.price_cents) AS price_max
 			FROM product_variants av LEFT JOIN inventory_stock st ON st.variant_id=av.id
 			WHERE av.product_id=p.id AND av.status='active') stock ON TRUE
 		WHERE p.seller_id=$1 AND p.listing_removed_at IS NULL AND ($2='' OR p.name ILIKE '%'||$2||'%' OR p.slug ILIKE '%'||$2||'%'
@@ -2507,14 +2531,18 @@ func (h *LivePortalHandler) sellerProducts(r *http.Request, sellerID int64, quer
 	for rows.Next() {
 		var id int64
 		var name, sku, category, status, image, searchSKUs string
-		var price, stock int64
+		var price, priceMin, priceMax, stock int64
 		var variants, ready int
 		var nextStep, reviewState, prodSlug, catSlug, prodType string
-		if rows.Scan(&id, &name, &sku, &category, &price, &status, &stock, &variants, &image, &ready, &nextStep, &searchSKUs, &reviewState, &prodSlug, &catSlug, &prodType) != nil {
+		if rows.Scan(&id, &name, &sku, &category, &price, &status, &stock, &variants, &image, &ready, &nextStep, &searchSKUs, &reviewState, &prodSlug, &catSlug, &prodType, &priceMin, &priceMax) != nil {
 			return nil
 		}
 		image = productImagePreviewURL(strings.TrimSpace(image))
-		product := viewmodels.SellerAdminProduct{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, SearchSKUs: searchSKUs, Category: category, CategorySlug: catSlug, ProductType: prodType, Price: money(price), Stock: strconv.FormatInt(stock, 10), Status: status, StatusKey: status, Variants: strconv.Itoa(variants), Availability: "D", Image: image, ListingReviewState: reviewState}
+		priceRange := money(price)
+		if priceMax > priceMin && priceMin > 0 {
+			priceRange = money(priceMin) + " – " + money(priceMax)
+		}
+		product := viewmodels.SellerAdminProduct{ID: strconv.FormatInt(id, 10), Name: name, SKU: sku, SearchSKUs: searchSKUs, Category: category, CategorySlug: catSlug, ProductType: prodType, Price: money(price), PriceRange: priceRange, VariantCount: variants, Stock: strconv.FormatInt(stock, 10), Status: status, StatusKey: status, Variants: strconv.Itoa(variants), Availability: "D", Image: image, ListingReviewState: reviewState}
 		if status == "approved" {
 			product.PublicURL = "/products/" + prodSlug
 			product.Buyability = nextStep

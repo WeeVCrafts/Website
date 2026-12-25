@@ -64,6 +64,12 @@ func TestSellerProductVariantLifecycleGuards(t *testing.T) {
 	if err != nil || len(variants) != 2 || variants[1].Status != "archived" {
 		t.Fatalf("archived variant not retained in history: variants=%+v err=%v", variants, err)
 	}
+	if err := repository.RestoreSellerProductVariant(ctx, fixture.ownerID, fixture.productID, created.ID, "bring back blue option"); err != nil {
+		t.Fatalf("restore archived variant: %v", err)
+	}
+	if err := repository.ArchiveSellerProductVariant(ctx, fixture.ownerID, fixture.productID, created.ID, "retire again"); err != nil {
+		t.Fatalf("re-archive restored variant: %v", err)
+	}
 	if err := repository.ArchiveSellerProductVariant(ctx, fixture.ownerID, fixture.productID, fixture.variantID, "retire last option"); !errors.Is(err, ports.ErrFinalActiveVariant) {
 		t.Fatalf("archiving final active variant returned %v", err)
 	}

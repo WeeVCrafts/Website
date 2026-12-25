@@ -105,8 +105,22 @@ export type PublicPolicies = {
   faq: { q: string; a: string }[];
 };
 
+export type PublicProductVariant = {
+  id: number;
+  name: string;
+  sku: string;
+  price_cents: number;
+  compare_at_cents: number;
+  has_compare_at: boolean;
+  available: number;
+  attributes?: Record<string, string> | null;
+  media_id?: number | null;
+  image_url?: string;
+};
+
 export type ProductDetailBundle = {
   product: Product;
+  variants?: PublicProductVariant[];
   seller: {
     id: number;
     name: string;
@@ -245,6 +259,7 @@ export async function getPublicProductDetail(
   const data = result.data as unknown as ProductDetailBundle;
   return {
     product: data.product,
+    variants: Array.isArray(data.variants) ? data.variants : [],
     seller: data.seller ?? null,
     reviews: Array.isArray(data.reviews) ? data.reviews : [],
     related_products: Array.isArray(data.related_products) ? data.related_products : [],

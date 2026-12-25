@@ -322,8 +322,18 @@
       const activeType = wizard.querySelector('input[name="product_type"]:checked')?.value || '';
       setRev('category', [catOpt, activeType].filter(Boolean).join(' · '));
       const pVal = wizard.elements.namedItem('price_rupees')?.value;
-      setRev('price', pVal ? '₹' + pVal : '—');
+      if (pVal) setRev('price', '₹' + pVal);
       setRev('stock', wizard.elements.namedItem('initial_stock')?.value);
+      const savedRows = document.querySelectorAll('#product-variants [data-variant-row]').length;
+      const stagedRows = wizard.querySelectorAll('[data-draft-variant-list] [data-draft-variant-row]').length;
+      if (savedRows > 0) {
+        setRev('variants', savedRows + (savedRows === 1 ? ' active option' : ' active options'));
+      } else if (stagedRows > 0) {
+        setRev('variants', (stagedRows + 1) + ' options staged');
+      } else {
+        const initName = wizard.elements.namedItem('initial_variant_name')?.value?.trim();
+        setRev('variants', initName || '1 default option');
+      }
       const preparation = wizard.elements.namedItem('preparation_days');
       setRev('preparation', preparation?.value !== '' ? preparation?.selectedOptions[0]?.textContent : 'Not specified');
       const retChoice = wizard.querySelector('input[name="returnable"]:checked')?.value === '1';
@@ -429,13 +439,18 @@
       if (sel) sel.disabled = !retEnabled;
     }
 
-    const stepExtras = Array.from(wizard.parentElement?.querySelectorAll('[data-product-step-extra]') || []);
+    let wizardDirty = false;
+    wizard.addEventListener('input', event => {
+      if (event.target.type !== 'file') wizardDirty = true;
+    });
 
     function showStep(n) {
       stepIndex = Math.max(1, Math.min(6, Number(n) || 1));
       panes.forEach(p => { p.hidden = Number(p.dataset.productStep) !== stepIndex; });
-      stepExtras.forEach(extra => {
-        extra.hidden = Number(extra.dataset.productStepExtra) !== stepIndex;
+      const liveExtras = Array.from(wizard.parentElement?.querySelectorAll('[data-product-step-extra]') || []);
+      liveExtras.forEach(extra => {
+        const savedReady = !extra.hasAttribute('data-has-saved-product') || extra.dataset.hasSavedProduct === 'true';
+        extra.hidden = !savedReady || Number(extra.dataset.productStepExtra) !== stepIndex;
       });
       tabs.forEach(t => {
         const active = Number(t.dataset.productStepTab) === stepIndex;
@@ -448,6 +463,54 @@
       if (reviewBtn) reviewBtn.hidden = stepIndex !== 6;
       if (stepIndex === 6) updateSummary();
     }
+
+    const draftList = wizard.querySelector('[data-draft-variant-list]');
+    const draftTpl = wizard.querySelector('[data-draft-variant-template]');
+    const addDraftBtn = wizard.querySelector('[data-add-draft-variant]');
+    function renumberDraftVariants() {
+      if (!draftList) return;
+      draftList.querySelectorAll('[data-draft-variant-row]').forEach((row, idx) => {
+        const heading = row.querySelector('[data-draft-variant-heading]');
+        if (heading) heading.textContent = 'Additional Option #' + (idx + 2);
+      });
+    }
+    addDraftBtn?.addEventListener('click', () => {
+      if (!draftList || !draftTpl) return;
+      const frag = draftTpl.content.cloneNode(true);
+      const priceInput = frag.querySelector('[name="variant_row_price_rupees[]"]');
+      const basePrice = wizard.elements.namedItem('price_rupees')?.value;
+      if (priceInput && basePrice) priceInput.value = basePrice;
+      draftList.appendChild(frag);
+      renumberDraftVariants();
+      draftList.lastElementChild?.querySelector('input')?.focus();
+    });
+    draftList?.addEventListener('click', e => {
+      const rem = e.target.closest('[data-remove-draft-variant]');
+      if (!rem) return;
+      rem.closest('[data-draft-variant-row]')?.remove();
+      renumberDraftVariants();
+    });
+    wizard.addEventListener('click', e => {
+      const jump = e.target.closest('[data-jump-step]');
+      if (!jump) return;
+      e.preventDefault();
+      showStep(jump.dataset.jumpStep);
+      const target = document.getElementById('product-variants');
+      target?.scrollIntoView({ block: 'start' });
+    });
+    document.addEventListener('submit', async event => {
+      const vForm = event.target.closest('#product-variants [data-variant-form]');
+      if (!vForm || !wizardDirty || vForm.dataset.wizardConfirmed === 'true') return;
+      event.preventDefault();
+      const proceed = window.WVUI?.confirmAction
+        ? await window.WVUI.confirmAction('You have unsaved product changes in the main form. Continue and reload without saving them?', event.submitter, 'Continue without saving', { cancelLabel: 'Stay and save', intent: 'warning' })
+        : confirm('You have unsaved product changes in the main form. Continue without saving them?');
+      if (proceed) {
+        vForm.dataset.wizardConfirmed = 'true';
+        vForm.requestSubmit(event.submitter);
+        delete vForm.dataset.wizardConfirmed;
+      }
+    });
 
     nextBtn?.addEventListener('click', () => {
       if (!validateStep(stepIndex)) return;
@@ -487,10 +550,12 @@
     const step = new URLSearchParams(location.search).get('step');
     const steps = { basics: 1, photos: 1, details: 2, variants: 3, pricing: 4, shipping: 5, review: 6 };
     const hashStep = location.hash === '#product-variants' ? 3 : 0;
+    const variantErr = document.getElementById('variant-error');
     const errorField = wizard.querySelector('[data-server-product-field]');
     const invalid = errorField && wizard.elements.namedItem(errorField.dataset.serverProductField);
-    const errorStep = invalid?.closest('[data-product-step]')?.dataset.productStep;
+    const errorStep = variantErr ? 3 : (invalid?.closest('[data-product-step]')?.dataset.productStep || (errorField?.dataset.serverProductField?.startsWith('variant_') ? 3 : 0));
     showStep(errorStep || hashStep || (wizard.dataset.savedProduct && (steps[step] || Number(step))) || 1);
+    if (variantErr) variantErr.focus({ preventScroll: false });
     window.addEventListener('hashchange', () => {
       if (location.hash === '#product-variants' && wizard.dataset.savedProduct) {
         showStep(3);

@@ -358,6 +358,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.sellerProductVariantUpdate(w, r)
 	case r.URL.Path == "/seller/products/variants/archive":
 		h.sellerProductVariantArchive(w, r)
+	case r.URL.Path == "/seller/products/variants/restore":
+		h.sellerProductVariantRestore(w, r)
 	case r.URL.Path == "/seller/team" || strings.HasPrefix(r.URL.Path, "/seller/team/"):
 		http.NotFound(w, r)
 	case r.URL.Path == "/seller/inventory":
@@ -422,6 +424,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.adminProductVariantUpdate(w, r)
 	case r.URL.Path == "/admin/products/variants/archive" || r.URL.Path == "/super-admin/products/variants/archive":
 		h.adminProductVariantArchive(w, r)
+	case r.URL.Path == "/admin/products/variants/restore" || r.URL.Path == "/super-admin/products/variants/restore":
+		h.adminProductVariantRestore(w, r)
 	case r.URL.Path == "/admin/products/new" || r.URL.Path == "/super-admin/products/new" || (strings.HasPrefix(r.URL.Path, "/admin/products/") || strings.HasPrefix(r.URL.Path, "/super-admin/products/")) && strings.HasSuffix(r.URL.Path, "/edit"):
 		h.adminProductSave(w, r)
 	case r.URL.Path == "/admin/products/submit" || r.URL.Path == "/super-admin/products/submit":

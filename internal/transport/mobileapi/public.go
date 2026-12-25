@@ -461,6 +461,7 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 
 	var seller map[string]any
 	reviews := []map[string]any{}
+	variants := []map[string]any{}
 	related := []domaincatalog.Product{}
 	wishlisted := false
 	var userID int64
@@ -506,6 +507,36 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 				}
 			}
 		}
+		if vRows, vErr := h.deps.Pool.Query(r.Context(), `
+			SELECT pv.id, pv.name, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0),
+			       pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0),
+			       COALESCE(pv.attributes, '{}'::jsonb), pv.media_id, COALESCE('/media/products/'||pm.id::text, '')
+			FROM product_variants pv
+			LEFT JOIN inventory_stock i ON i.variant_id = pv.id
+			LEFT JOIN product_media pm ON pm.id = pv.media_id AND pm.product_id = pv.product_id AND pm.status = 'ready' AND pm.visibility = 'public'
+			WHERE pv.product_id = $1 AND pv.status = 'active'
+			ORDER BY (COALESCE(i.available_quantity, 0) > 0) DESC, pv.sort_order ASC, pv.id ASC`, product.ID); vErr == nil {
+			defer vRows.Close()
+			for vRows.Next() {
+				var vid, vPrice, vCompare int64
+				var vAvail int
+				var vName, vSKU, vImage string
+				var hasCompare bool
+				var attrsRaw []byte
+				var mediaID *int64
+				if vRows.Scan(&vid, &vName, &vSKU, &vPrice, &vCompare, &hasCompare, &vAvail, &attrsRaw, &mediaID, &vImage) == nil {
+					var attrs map[string]string
+					if len(attrsRaw) > 0 && string(attrsRaw) != "{}" {
+						_ = json.Unmarshal(attrsRaw, &attrs)
+					}
+					variants = append(variants, map[string]any{
+						"id": vid, "name": vName, "sku": vSKU, "price_cents": vPrice,
+						"compare_at_cents": vCompare, "has_compare_at": hasCompare && vCompare > vPrice,
+						"available": vAvail, "attributes": attrs, "media_id": mediaID, "image_url": vImage,
+					})
+				}
+			}
+		}
 	}
 	if product.CategorySlug != "" {
 		if items, err := h.deps.Catalog.List(r.Context(), product.CategorySlug, 8); err == nil {
@@ -527,6 +558,7 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
 			"product":          product,
+			"variants":         variants,
 			"seller":           seller,
 			"reviews":          reviews,
 			"related_products": related,

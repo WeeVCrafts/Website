@@ -122,10 +122,21 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		CostPriceRupees  string            `json:"cost_price_rupees"`
 		InitialStock     string            `json:"initial_stock"`
 		SearchTags       string            `json:"search_tags"`
-		DeliveryLabel    string            `json:"delivery_label"`
-		PreparationDays  *int              `json:"preparation_days"`
-		Returnable       *bool             `json:"returnable"`
-		ReturnWindowDays *int              `json:"return_window_days"`
+		DeliveryLabel            string            `json:"delivery_label"`
+		PreparationDays          *int              `json:"preparation_days"`
+		Returnable               *bool             `json:"returnable"`
+		ReturnWindowDays         *int              `json:"return_window_days"`
+		InitialVariantName       string            `json:"initial_variant_name"`
+		InitialVariantAttributes map[string]string `json:"initial_variant_attributes"`
+		Variants                 []struct {
+			Name            string            `json:"name"`
+			SKU             string            `json:"sku"`
+			PriceRupees     string            `json:"price_rupees"`
+			CompareAtRupees string            `json:"compare_at_rupees"`
+			CostPriceRupees string            `json:"cost_price_rupees"`
+			InitialStock    string            `json:"initial_stock"`
+			Attributes      map[string]string `json:"attributes"`
+		} `json:"variants"`
 	}
 	if !decodeJSON(w, r, &input) {
 		return
@@ -265,25 +276,71 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		returnWindowDays = *input.ReturnWindowDays
 	}
 	draftInput := domaincommerce.ProductDraftInput{
-		Slug:             slug,
-		BrandSlug:        brandSlug,
-		BrandName:        brandName,
-		CategorySlug:     categorySlug,
-		CategoryName:     categoryName,
-		Name:             name,
-		Description:      description,
-		PriceCents:       priceCents,
-		CompareAtCents:   compareAt,
-		CostPriceCents:   costPrice,
-		SKU:              sku,
-		InitialStock:     stock,
-		DeliveryLabel:    delivery,
-		PreparationDays:  input.PreparationDays,
-		Returnable:       returnable,
-		ReturnWindowDays: returnWindowDays,
-		SearchTags:       strings.Split(input.SearchTags, ","),
-		ProductType:      productType,
-		CraftAttributes:  craftAttrs,
+		Slug:                     slug,
+		BrandSlug:                brandSlug,
+		BrandName:                brandName,
+		CategorySlug:             categorySlug,
+		CategoryName:             categoryName,
+		Name:                     name,
+		Description:              description,
+		PriceCents:               priceCents,
+		CompareAtCents:           compareAt,
+		CostPriceCents:           costPrice,
+		SKU:                      sku,
+		InitialStock:             stock,
+		DeliveryLabel:            delivery,
+		PreparationDays:          input.PreparationDays,
+		Returnable:               returnable,
+		ReturnWindowDays:         returnWindowDays,
+		SearchTags:               strings.Split(input.SearchTags, ","),
+		ProductType:              productType,
+		CraftAttributes:          craftAttrs,
+		InitialVariantName:       strings.TrimSpace(input.InitialVariantName),
+		InitialVariantAttributes: input.InitialVariantAttributes,
+	}
+	if input.ProductID == 0 && len(input.Variants) > 0 {
+		var staged []domaincommerce.ProductVariantInput
+		primaryName := strings.TrimSpace(input.InitialVariantName)
+		if primaryName == "" && len(input.InitialVariantAttributes) == 0 {
+			primaryName = "Default variant"
+		}
+		staged = append(staged, domaincommerce.ProductVariantInput{
+			Name: primaryName, SKU: sku, PriceCents: priceCents, CompareAtCents: compareAt, CostPriceCents: costPrice,
+			InitialStock: stock, Attributes: input.InitialVariantAttributes,
+		})
+		for _, v := range input.Variants {
+			vPrice := parseAutosaveRupees(v.PriceRupees)
+			if vPrice <= 0 {
+				vPrice = priceCents
+			}
+			var vComp *int64
+			if strings.TrimSpace(v.CompareAtRupees) != "" {
+				if cv := parseAutosaveRupees(v.CompareAtRupees); cv >= vPrice && cv > 0 {
+					vComp = &cv
+				}
+			}
+			var vCost *int64
+			if strings.TrimSpace(v.CostPriceRupees) != "" {
+				if cv := parseAutosaveRupees(v.CostPriceRupees); cv >= 0 {
+					vCost = &cv
+				}
+			}
+			vStock := 0
+			if parsed, sErr := strconv.Atoi(strings.TrimSpace(v.InitialStock)); sErr == nil && parsed >= 0 && parsed <= 100000 {
+				vStock = parsed
+			}
+			vName := strings.TrimSpace(v.Name)
+			if vName == "" && len(v.Attributes) == 0 {
+				continue
+			}
+			staged = append(staged, domaincommerce.ProductVariantInput{
+				Name: vName, SKU: strings.TrimSpace(v.SKU), PriceCents: vPrice, CompareAtCents: vComp, CostPriceCents: vCost,
+				InitialStock: vStock, Attributes: v.Attributes,
+			})
+		}
+		if len(staged) > 1 {
+			draftInput.Variants = staged
+		}
 	}
 
 	var saved domaincommerce.ManagedProduct
@@ -295,7 +352,11 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		saved, err = h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, input.ProductID, draftInput)
 	}
 	if err != nil {
-		if errors.Is(err, applicationcommerce.ErrInvalidProduct) {
+		if errors.Is(err, ports.ErrDuplicateSKU) {
+			writeError(w, http.StatusConflict, "DUPLICATE_SKU", "That SKU is already in use. Choose a unique SKU.")
+			return
+		}
+		if errors.Is(err, applicationcommerce.ErrInvalidProduct) || errors.Is(err, applicationcommerce.ErrInvalidProductVariant) {
 			writeError(w, http.StatusUnprocessableEntity, "PRODUCT_INVALID", "Check product title, category, price, and SKU before saving.")
 			return
 		}
@@ -306,6 +367,7 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "AUTOSAVE_FAILED", "Could not auto-save product draft.")
 		return
 	}
+	variants, _ := h.commerceCatalog.SellerProductVariants(r.Context(), session.UserID, saved.ID)
 	writeJSON(w, statusCode, map[string]any{"data": map[string]any{
 		"product_id": saved.ID,
 		"slug":       saved.Slug,
@@ -313,6 +375,7 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		"stock":      saved.Stock,
 		"variant_id": strconv.FormatInt(saved.VariantID, 10),
 		"status":     saved.Status,
+		"variants":   variants,
 		"saved_at":   time.Now().UTC().Format(time.RFC3339),
 	}})
 }

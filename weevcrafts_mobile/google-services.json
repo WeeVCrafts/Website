@@ -14,11 +14,27 @@
       },
       "oauth_client": [
         {
+          "client_id": "816524157435-21lhcl2sh60q0cu7vmd2eejh5h3crlai.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.weevcrafts.mobile",
+            "certificate_hash": "87f0acac2a7bc36c1fed69132d76c900dfae919a"
+          }
+        },
+        {
           "client_id": "816524157435-d0fl4e5gv2lo7fra99kn54rkv7t4dath.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.weevcrafts.mobile",
             "certificate_hash": "f1ba57389f3e0b80c390d12d055efc8ffba2dfe3"
+          }
+        },
+        {
+          "client_id": "816524157435-srihj84835la8btolt2f58kpofnd662j.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.weevcrafts.mobile",
+            "certificate_hash": "d1e75a54b1b77bb428c761f686655a9bc7fa3320"
           }
         },
         {

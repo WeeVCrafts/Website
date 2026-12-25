@@ -70,6 +70,9 @@ func (catalogRepository) UpdateSellerProductVariant(context.Context, int64, int6
 func (catalogRepository) ArchiveSellerProductVariant(context.Context, int64, int64, int64, string) error {
 	return nil
 }
+func (catalogRepository) RestoreSellerProductVariant(context.Context, int64, int64, int64, string) error {
+	return nil
+}
 func (catalogRepository) ListAdminProductVariants(context.Context, int64, int64) ([]domaincommerce.ProductVariant, error) {
 	return nil, nil
 }
@@ -80,6 +83,9 @@ func (catalogRepository) UpdateAdminProductVariant(context.Context, int64, int64
 	return domaincommerce.ProductVariant{ID: 2, Status: "active"}, nil
 }
 func (catalogRepository) ArchiveAdminProductVariant(context.Context, int64, int64, int64, string) error {
+	return nil
+}
+func (catalogRepository) RestoreAdminProductVariant(context.Context, int64, int64, int64, string) error {
 	return nil
 }
 func (catalogRepository) ArchiveSellerProduct(context.Context, int64, int64, string) error {
@@ -281,6 +287,30 @@ func TestCatalogServiceProtectsSellerVariantManagementAndValidatesFields(t *test
 	}
 	if err := service.ArchiveSellerProductVariant(context.Background(), 11, 5, 1, "retire blue option"); err != nil {
 		t.Fatalf("product writer could not archive a variant: %v", err)
+	}
+	if err := service.RestoreSellerProductVariant(context.Background(), 11, 5, 1, "restore blue option"); err != nil {
+		t.Fatalf("product writer could not restore a variant: %v", err)
+	}
+	if err := service.RestoreSellerProductVariant(context.Background(), 11, 5, 1, "no"); !errors.Is(err, ErrInvalidProductVariant) {
+		t.Fatalf("short restore reason passed validation: %v", err)
+	}
+	attrInput := domaincommerce.ProductVariantInput{
+		SKU: "attr-001", PriceCents: 2000, Attributes: map[string]string{"color": "Indigo", "size": "6.2m"},
+	}
+	if _, err := service.CreateSellerProductVariant(context.Background(), 11, 5, attrInput); err != nil {
+		t.Fatalf("attribute-composed variant name failed: %v", err)
+	}
+	draftMulti := validDraft()
+	draftMulti.Variants = []domaincommerce.ProductVariantInput{
+		{Name: "Indigo", SKU: "SAR-IND", PriceCents: 2500, InitialStock: 2},
+		{Name: "Maroon", SKU: "SAR-MRN", PriceCents: 2800, InitialStock: 0},
+	}
+	if _, err := service.CreateDraft(context.Background(), 11, draftMulti); err != nil {
+		t.Fatalf("multi-variant CreateDraft failed: %v", err)
+	}
+	draftMulti.Variants[1].SKU = "SAR-IND"
+	if _, err := service.CreateDraft(context.Background(), 11, draftMulti); !errors.Is(err, ports.ErrDuplicateSKU) {
+		t.Fatalf("duplicate staged variant SKU returned %v, expected ErrDuplicateSKU", err)
 	}
 	checker.permissions[12][domaincommerce.SellerPermissionInventoryWrite] = true
 	input.InitialStock = 3

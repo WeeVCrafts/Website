@@ -543,6 +543,19 @@ func (h *Handler) sellerProductRoute(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 	}
+	if len(parts) == 4 && parts[1] == "variants" && parts[3] == "restore" && r.Method == http.MethodPost {
+		varID, vOK := parsePositiveID(parts[2])
+		if !vOK {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Variant not found.")
+			return
+		}
+		if err := h.deps.CommerceCatalog.RestoreSellerProductVariant(r.Context(), session.UserID, prodID, varID, "Restored via seller mobile app"); err != nil {
+			mapServiceError(w, err, "Variant restore failed.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "active"}})
+		return
+	}
 	writeError(w, http.StatusNotFound, "NOT_FOUND", "Seller product endpoint not found.")
 }
 

@@ -59,6 +59,16 @@ export async function signInWithGoogleFirebase(): Promise<{ idToken: string; ema
       if (err.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         throw new Error('Google Play Services is unavailable on this device.');
       }
+      if (err.code === '10' || String(err.message || '').includes('DEVELOPER_ERROR')) {
+        throw new Error(
+          'Google Sign-In is not configured for this app build signature yet. Sign in with email/password or register this APK/Play App Signing SHA-1 in Firebase.',
+        );
+      }
+    }
+    if (err instanceof Error && err.message.includes('DEVELOPER_ERROR')) {
+      throw new Error(
+        'Google Sign-In is not configured for this app build signature yet. Sign in with email/password or register this APK/Play App Signing SHA-1 in Firebase.',
+      );
     }
     throw err instanceof Error ? err : new Error('Google sign-in could not be completed.');
   }

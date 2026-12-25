@@ -162,6 +162,8 @@ func canonicalSellerMutationPath(path string) string {
 		return "/seller/products/variants/update"
 	case "/seller-admin/products/variants/archive":
 		return "/seller/products/variants/archive"
+	case "/seller-admin/products/variants/restore":
+		return "/seller/products/variants/restore"
 	case "/seller-admin/inventory/adjust":
 		return "/seller/inventory/adjust"
 	case "/seller-admin/orders/fulfill":

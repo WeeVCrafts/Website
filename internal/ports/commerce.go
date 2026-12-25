@@ -23,6 +23,7 @@ var (
 	ErrSellerNotFound          = errors.New("seller not found")
 	ErrSellerState             = errors.New("seller state is invalid")
 	ErrCatalogConflict         = errors.New("brand or category name conflicts with its existing slug")
+	ErrDuplicateSKU            = errors.New("variant SKU is already in use")
 	ErrDraftStockConflict      = errors.New("draft stock or listing status changed before saving")
 	ErrFinalActiveVariant      = errors.New("cannot archive the final active product variant")
 	ErrVariantReservedStock    = errors.New("cannot archive a variant with reserved stock")
@@ -48,10 +49,12 @@ type CatalogManagementRepository interface {
 	CreateSellerProductVariant(ctx context.Context, ownerUserID, productID int64, input domaincommerce.ProductVariantInput) (domaincommerce.ProductVariant, error)
 	UpdateSellerProductVariant(ctx context.Context, ownerUserID, productID, variantID int64, input domaincommerce.ProductVariantInput) (domaincommerce.ProductVariant, error)
 	ArchiveSellerProductVariant(ctx context.Context, ownerUserID, productID, variantID int64, reason string) error
+	RestoreSellerProductVariant(ctx context.Context, ownerUserID, productID, variantID int64, reason string) error
 	ListAdminProductVariants(ctx context.Context, actorID, productID int64) ([]domaincommerce.ProductVariant, error)
 	CreateAdminProductVariant(ctx context.Context, actorID, productID int64, input domaincommerce.ProductVariantInput) (domaincommerce.ProductVariant, error)
 	UpdateAdminProductVariant(ctx context.Context, actorID, productID, variantID int64, input domaincommerce.ProductVariantInput) (domaincommerce.ProductVariant, error)
 	ArchiveAdminProductVariant(ctx context.Context, actorID, productID, variantID int64, reason string) error
+	RestoreAdminProductVariant(ctx context.Context, actorID, productID, variantID int64, reason string) error
 	ArchiveSellerProduct(ctx context.Context, ownerUserID, productID int64, reason string) error
 	RestoreSellerProduct(ctx context.Context, ownerUserID, productID int64, reason string) error
 	ArchiveAdminProduct(ctx context.Context, actorID, productID int64, reason string) error

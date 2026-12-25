@@ -2,6 +2,7 @@ package selleradmin
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/wecratfs/commerce/web/components"
@@ -208,6 +209,7 @@ templ StudioProductActions(p viewmodels.SellerAdminPage, product viewmodels.Sell
 				</form>
 			} else {
 				<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/products/" + product.ID + "/edit" } title="Edit product">Edit product</a>
+				<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/products/" + product.ID + "/edit?step=3#product-variants" } title="Manage variants and pricing">{ studioVariantActionLabel(product) }</a>
 				<details class="sr-product-more">
 					<summary aria-label={ "More actions for " + product.Name }>More actions</summary>
 					<form method="post" action="/seller-admin/products/duplicate" novalidate>
@@ -309,8 +311,14 @@ templ StudioProducts(p viewmodels.SellerAdminPage) {
 									<small>{ product.Category } · SKU: { product.SKU }</small>
 									<h3>{ product.Name }</h3>
 									<div class="sr-card-meta-row">
-										<strong>{ product.Price }</strong>
+										<strong>{ studioProductPriceDisplay(product) }</strong>
 										<span class={ sellerStockClass(product.Stock) }>Stock: { product.Stock }</span>
+									</div>
+									<div class="sr-card-variant-row">
+										<a class="sr-variant-pill" href={ "/seller-admin/products/" + product.ID + "/edit?step=3#product-variants" }>{ studioVariantSummaryLabel(product) }</a>
+										if product.Buyability != "" {
+											<small class="sr-sub-cell">{ product.Buyability }</small>
+										}
 									</div>
 									@StudioProductActions(p, product)
 								</div>
@@ -349,12 +357,16 @@ templ StudioProducts(p viewmodels.SellerAdminPage) {
 													if product.ProductType != "" {
 														· { product.ProductType }
 													}
+													· <a class="sr-variant-link" href={ "/seller-admin/products/" + product.ID + "/edit?step=3#product-variants" }>{ studioVariantSummaryLabel(product) }</a>
 												</small>
+												if product.Buyability != "" {
+													<small class="sr-sub-cell">{ product.Buyability }</small>
+												}
 											</div>
 										</th>
 										<td data-label="Category">{ product.Category }</td>
 										<td data-label="Price">
-											<strong>{ product.Price }</strong>
+											<strong>{ studioProductPriceDisplay(product) }</strong>
 											if product.HasCost {
 												<small class="sr-sub-cell">Margin: { product.Margin }</small>
 											}
@@ -531,7 +543,13 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 									if form.InitialStockVariant != "" {
 										<div class="sr-basic-stock-box" data-stock-adjustment data-available={ form.InitialStock }>
 											<div class="sr-basic-stock-head">
-												<span class="sr-field-label">Available Stock (Primary SKU)</span>
+												<span class="sr-field-label">
+													if studioActiveVariantCount(form.Variants) > 1 {
+														Available Stock (Primary: { studioPrimaryVariantLabel(form) })
+													} else {
+														Available Stock (Primary SKU)
+													}
+												</span>
 												<strong>{ form.InitialStock } units</strong>
 											</div>
 											<div class="sr-basic-stock-controls">
@@ -544,7 +562,11 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 												<button type="submit" form="basic-stock-adjust" class="seller-button outline sr-btn-sm">Update Stock</button>
 											</div>
 											<span class="sr-help" data-stock-preview role="status"></span>
-											<small class="sr-help">Updates live inventory immediately without altering reserved customer units. <a href="/seller-admin/inventory">Open full Inventory</a></small>
+											<small class="sr-help">Updates live inventory immediately without altering reserved customer units. <a href="/seller-admin/inventory">Open full Inventory</a>
+												if studioActiveVariantCount(form.Variants) > 1 {
+													· <a href="#product-variants" data-jump-step="3">View all { fmt.Sprintf("%d", studioActiveVariantCount(form.Variants)) } options in Step 3</a>
+												}
+											</small>
 										</div>
 									} else {
 										<div class="sr-info-box">
@@ -596,48 +618,87 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 
 					<!-- STEP 3: Variants & Identifiers -->
 					<div class="seller-form-wide sr-step-pane" data-product-step="3" role="tabpanel" id="sr-panel-3" aria-labelledby="sr-tab-3">
-						<div class="seller-form-grid">
-							<details class="sr-disclosure seller-form-wide" open?={ form.ErrorField == "sku" || form.SKU != "" }>
-								<summary>Product SKU &amp; identifiers</summary>
-								<div class="seller-form-grid" style="margin-top:.75rem;">
-									<label>SKU (leave blank to auto-generate)<input name="sku" value={ form.SKU } maxlength="80" placeholder="WC-CER-001"/></label>
-								</div>
-							</details>
-						</div>
 						if form.ID == "" {
-							<div class="sr-info-box" style="margin-top:1rem;">
-								<strong>Need multiple colours, sizes, or weave variants?</strong>
-								<p>Save this product draft first (or upload a photo to auto-save). Once saved, you can add and price each variant right here in Variants.</p>
+							<div class="sr-craft-attrs-box" data-unsaved-primary-option>
+								<h2>Primary Option &amp; Variants</h2>
+								<p class="sr-help">Name your first option (or leave blank for Standard) and add any extra colours, sizes, or weaves right now — before saving your first draft.</p>
+								<div class="seller-form-grid" style="padding:0;margin-top:.75rem;">
+									<label>Primary Option Name<input name="initial_variant_name" value={ form.InitialVariantName } maxlength="120" placeholder="e.g. Royal Maroon / 6.2m (or Standard)"/></label>
+									<label>Primary SKU (blank to auto-generate)<input name="sku" value={ form.SKU } maxlength="80" placeholder="WC-CER-001"/></label>
+									<label>Colour / Finish (optional)<input name="initial_variant_color" value={ form.InitialVariantColor } maxlength="80" placeholder="e.g. Royal Maroon"/></label>
+									<label>Size / Spec (optional)<input name="initial_variant_size" value={ form.InitialVariantSize } maxlength="80" placeholder="e.g. 6.2m / Medium"/></label>
+								</div>
 							</div>
+							<div class="sr-draft-variants" data-draft-variants style="margin-top:1rem;">
+								<div class="sr-variants-head">
+									<div>
+										<h3>Additional Variant Options</h3>
+										<p class="sr-help">Give each option its own name, colour/size, price, stock, and SKU. Photo linking unlocks once you upload photos in Step 1 or save this draft.</p>
+									</div>
+									<button type="button" class="seller-button outline sr-btn-sm" data-add-draft-variant>+ Add Another Option</button>
+								</div>
+								<div class="sr-draft-variant-list" data-draft-variant-list>
+									for idx, dv := range form.DraftVariants {
+										@studioDraftVariantRow(idx, dv)
+									}
+								</div>
+								<template data-draft-variant-template>
+									@studioDraftVariantRow(0, viewmodels.DraftVariantFormRow{InitialStock: "0"})
+								</template>
+							</div>
+						} else if studioActiveVariantCount(form.Variants) <= 1 {
+							<div class="seller-form-grid">
+								<details class="sr-disclosure seller-form-wide" open?={ form.ErrorField == "sku" || form.SKU != "" }>
+									<summary>Primary SKU &amp; identifiers</summary>
+									<div class="seller-form-grid" style="margin-top:.75rem;">
+										<label>SKU (leave blank to auto-generate)<input name="sku" value={ form.SKU } maxlength="80" placeholder="WC-CER-001"/></label>
+									</div>
+								</details>
+							</div>
+							<p class="sr-help" style="margin-top:.75rem;">Manage your product options, separate prices, attributes, and photo links below.</p>
 						} else {
-							<p class="sr-help" style="margin-top:.75rem;">Manage your product options and separate SKUs below. To adjust available stock for your primary listing, use Step 1 (Basic Details) or Inventory.</p>
+							<div class="sr-info-box">
+								<strong>Multi-variant product ({ fmt.Sprintf("%d", studioActiveVariantCount(form.Variants)) } active options)</strong>
+								<p>Each option below has its own name, SKU, selling price, MRP, unit cost, linked photo, stock, and shipping dimensions.</p>
+							</div>
 						}
 					</div>
 
 					<!-- STEP 4: Pricing & Profit Transparency -->
 					<div class="seller-form-wide sr-step-pane" data-product-step="4" role="tabpanel" id="sr-panel-4" aria-labelledby="sr-tab-4">
-						<div class="seller-form-grid">
-							<label>
-								Price (INR) *
-								<input name="price_rupees" value={ rupeesValue(form.PriceCents, form.Input["price_rupees"]) } required inputmode="decimal" placeholder="1499"/>
-							</label>
-							<details class="sr-disclosure" open?={ form.CompareAtCents != "" || form.Input["compare_at_rupees"] != "" || form.ErrorField == "compare_at_rupees" }>
-								<summary>Optional compare-at &amp; unit cost</summary>
-								<div class="seller-form-grid" style="margin-top:.75rem;">
-									<label>Compare-at price (INR, optional)<input name="compare_at_rupees" value={ rupeesValue(form.CompareAtCents, form.Input["compare_at_rupees"]) } inputmode="decimal" placeholder="1999"/></label>
-									<label>Your unit cost (INR, optional)<input name="cost_price_rupees" value={ rupeesValue(form.CostPriceCents, form.Input["cost_price_rupees"]) } inputmode="decimal" placeholder="750"/></label>
+						if form.ID != "" && studioActiveVariantCount(form.Variants) > 1 {
+							<input type="hidden" name="preserve_variants" value="1"/>
+							<div class="sr-info-box">
+								<strong>Pricing is managed per variant ({ fmt.Sprintf("%d", studioActiveVariantCount(form.Variants)) } active options)</strong>
+								<p>Current price range: <strong>{ studioProductPriceRange(form.Variants, form.PriceCents) }</strong>. Editing individual variant prices in Step 3 keeps each option’s selling price, MRP, and unit cost accurate without overwriting one another.</p>
+								<div style="margin-top:.75rem;">
+									<button type="button" class="seller-button outline sr-btn-sm" data-jump-step="3">Manage Variant Prices in Step 3 →</button>
 								</div>
-							</details>
-						</div>
-						<div class="sr-margin-card" data-margin-preview>
-							<h3>Estimated Earnings Breakdown</h3>
-							<div class="sr-margin-grid">
-								<div><small>Customer Price</small><strong data-calc-gross>₹0</strong></div>
-								<div><small>WeevCrafts Fee (15%)</small><strong data-calc-fee>₹0</strong></div>
-								<div><small>Your Net Payout</small><strong data-calc-net class="sr-text-forest">₹0</strong></div>
-								<div><small>Estimated Profit Margin</small><strong data-calc-margin>—</strong></div>
 							</div>
-						</div>
+						} else {
+							<div class="seller-form-grid">
+								<label>
+									Price (INR) *
+									<input type="number" name="price_rupees" min="0.01" step="0.01" value={ rupeesValue(form.PriceCents, form.Input["price_rupees"]) } required inputmode="decimal" placeholder="1499"/>
+								</label>
+								<details class="sr-disclosure" open?={ form.CompareAtCents != "" || form.Input["compare_at_rupees"] != "" || form.ErrorField == "compare_at_rupees" }>
+									<summary>Optional compare-at &amp; unit cost</summary>
+									<div class="seller-form-grid" style="margin-top:.75rem;">
+										<label>Compare-at price (INR, optional)<input type="number" name="compare_at_rupees" min="0" step="0.01" value={ rupeesValue(form.CompareAtCents, form.Input["compare_at_rupees"]) } inputmode="decimal" placeholder="1999"/></label>
+										<label>Your unit cost (INR, optional)<input type="number" name="cost_price_rupees" min="0" step="0.01" value={ rupeesValue(form.CostPriceCents, form.Input["cost_price_rupees"]) } inputmode="decimal" placeholder="750"/></label>
+									</div>
+								</details>
+							</div>
+							<div class="sr-margin-card" data-margin-preview>
+								<h3>Estimated Earnings Breakdown</h3>
+								<div class="sr-margin-grid">
+									<div><small>Customer Price</small><strong data-calc-gross>₹0</strong></div>
+									<div><small>WeevCrafts Fee (15%)</small><strong data-calc-fee>₹0</strong></div>
+									<div><small>Your Net Payout</small><strong data-calc-net class="sr-text-forest">₹0</strong></div>
+									<div><small>Estimated Profit Margin</small><strong data-calc-margin>—</strong></div>
+								</div>
+							</div>
+						}
 					</div>
 
 					<!-- STEP 5: Shipping & Parcel Dimensions -->
@@ -718,7 +779,8 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 							<dl class="sr-detail-list" data-review-summary-list>
 								<div><dt>Title</dt><dd data-rev="name">{ form.Name }</dd></div>
 								<div><dt>Category / Type</dt><dd data-rev="category">{ form.CategoryName }</dd></div>
-								<div><dt>Selling Price</dt><dd data-rev="price">{ rupeesValue(form.PriceCents, "") }</dd></div>
+								<div><dt>Selling Price</dt><dd data-rev="price">{ studioProductPriceRange(form.Variants, form.PriceCents) }</dd></div>
+								<div><dt>Variants &amp; Options</dt><dd data-rev="variants">{ studioReviewVariantsText(form) }</dd></div>
 								<div><dt>Stock</dt><dd data-rev="stock">{ form.InitialStock }</dd></div>
 								<div><dt>Ready to ship in</dt><dd data-rev="preparation">—</dd></div>
 								<div><dt>Return policy</dt><dd data-rev="returns">—</dd></div>
@@ -750,30 +812,63 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 						<input type="hidden" name="return_to" value={ "/seller-admin/products/" + form.ID + "/edit?step=1" }/>
 					</form>
 				}
-				if form.ID != "" {
-					<section id="product-variants" class="sr-variants-section" data-product-step-extra="3" hidden>
-						<h2>Manage Variants &amp; Options ({ fmt.Sprintf("%d", len(form.Variants)) })</h2>
-						<p class="sr-help">Add colour, size, or weave options with separate SKUs and prices.</p>
-						for _, variant := range form.Variants {
-							<div class="sr-variant-row">
-								<form class="seller-form-grid product-variant-edit" method="post" action="/seller-admin/products/variants/update" novalidate>
+				<section id="product-variants" class="sr-variants-section" data-variant-manager data-has-saved-product={ fmt.Sprint(form.ID != "") } data-product-step-extra="3" hidden>
+					<h2>Manage Variants &amp; Options ({ fmt.Sprintf("%d", studioActiveVariantCount(form.Variants)) } active)</h2>
+					<p class="sr-help">Configure each colour, size, or weave option with its own name, SKU, selling price, MRP, unit cost, linked photo, and parcel dimensions.</p>
+					if form.VariantErrorMessage != "" {
+						<p id="variant-error" class="seller-form-error ui-form-error" role="alert" tabindex="-1" data-server-variant-field={ form.ErrorField }>{ form.VariantErrorMessage }</p>
+					}
+					for _, variant := range form.Variants {
+						if variant.Status != "archived" {
+							<div class="sr-variant-row" data-variant-row={ variant.ID }>
+								<div class="sr-variant-row-head">
+									<div class="sr-variant-row-title">
+										if variant.ImageURL != "" {
+											<img src={ variant.ImageURL } alt={ variant.Name } width="44" height="44" class="sr-variant-thumb"/>
+										}
+										<div>
+											<strong>{ components.CustomerOption(variant.Name) }</strong>
+											<small>SKU: { variant.SKU } · Available: <b>{ variant.Available }</b> · Reserved: <b>{ variant.Reserved }</b></small>
+										</div>
+									</div>
+									<div class="sr-variant-row-meta">
+										<span class={ "ui-status " + components.StatusTone(variant.Status) }>{ components.StatusLabel(variant.Status) }</span>
+										<a class="seller-button outline sr-btn-sm" href={ sellerInventoryURL(p, variant.ID) }>Adjust stock</a>
+									</div>
+								</div>
+								<form class="seller-form-grid product-variant-edit" method="post" action="/seller-admin/products/variants/update" novalidate data-variant-form>
 									<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 									<input type="hidden" name="product_id" value={ form.ID }/>
 									<input type="hidden" name="variant_id" value={ variant.ID }/>
-									<input type="hidden" name="cost_price_cents" value={ variant.CostPriceCents }/>
-									<label>Variant name<input name="name" value={ variant.Name } required maxlength="120"/></label>
-									<label>SKU<input name="sku" value={ variant.SKU } required maxlength="120"/></label>
-									<label>Price (INR)<input name="price_rupees" value={ rupeeInput(variant.PriceCents) } required inputmode="decimal"/></label>
-									<details class="sr-disclosure seller-form-wide">
+									<label>Variant name *<input name="name" value={ studioVariantFieldVal(form, variant.ID, "name", variant.Name) } required maxlength="120"/></label>
+									<label>SKU *<input name="sku" value={ studioVariantFieldVal(form, variant.ID, "sku", variant.SKU) } required maxlength="120"/></label>
+									<label>Colour / Finish<input name="attr_color" value={ studioVariantFieldVal(form, variant.ID, "attr_color", studioVariantAttr(variant, "color")) } maxlength="80" placeholder="e.g. Indigo"/></label>
+									<label>Size / Spec<input name="attr_size" value={ studioVariantFieldVal(form, variant.ID, "attr_size", studioVariantAttr(variant, "size")) } maxlength="80" placeholder="e.g. 6.2m / M"/></label>
+									<label>Selling Price (INR) *<input type="number" name="price_rupees" min="0.01" step="0.01" value={ studioVariantFieldVal(form, variant.ID, "price_rupees", rupeeInput(variant.PriceCents)) } required inputmode="decimal"/></label>
+									<label>Compare-at MRP (INR)<input type="number" name="compare_at_rupees" min="0" step="0.01" value={ studioVariantFieldVal(form, variant.ID, "compare_at_rupees", rupeeInput(variant.CompareAtCents)) } inputmode="decimal" placeholder="Optional"/></label>
+									<label>Your Unit Cost (INR)<input type="number" name="cost_price_rupees" min="0" step="0.01" value={ studioVariantFieldVal(form, variant.ID, "cost_price_rupees", rupeeInput(variant.CostPriceCents)) } inputmode="decimal" placeholder="Optional"/></label>
+									<label>Linked Product Photo
+										<select name="media_id" data-variant-media-select>
+											<option value="">Use default cover photo</option>
+											for idx, m := range form.Media {
+												if !m.IsVideo {
+													<option value={ m.ID } selected?={ studioVariantFieldVal(form, variant.ID, "media_id", variant.MediaID) == m.ID }>{ studioMediaOptionLabel(idx, m) }</option>
+												}
+											}
+										</select>
+									</label>
+									<details class="sr-disclosure seller-form-wide" open?={ form.VariantErrorID == variant.ID && form.ErrorField == "shipping_weight_g" }>
 										<summary>Optional variant shipping measurements &amp; return classification</summary>
 										<div style="margin-top:.75rem;">
 											@SellerParcelFields(variant)
 										</div>
 									</details>
-									<div class="sr-row-actions"><button type="submit" class="seller-button outline sr-btn-sm">Save Option</button></div>
+									<div class="sr-row-actions seller-form-wide">
+										<button type="submit" class="seller-button primary sr-btn-sm">Save Option</button>
+									</div>
 								</form>
 								if variant.Status == "active" {
-									<form method="post" action="/seller-admin/products/variants/archive" data-confirm="Archive this variant? Existing orders will remain intact." novalidate>
+									<form class="sr-variant-archive-form" method="post" action="/seller-admin/products/variants/archive" data-confirm="Archive this variant? Existing orders will remain intact." novalidate data-variant-form>
 										<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
 										<input type="hidden" name="product_id" value={ form.ID }/>
 										<input type="hidden" name="variant_id" value={ variant.ID }/>
@@ -783,26 +878,237 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 								}
 							</div>
 						}
-						<form class="seller-form-grid product-variant-create" method="post" action="/seller-admin/products/variants/create" novalidate style="margin-top:1rem;">
-							<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
-							<input type="hidden" name="product_id" value={ form.ID }/>
-							<label>New Option Name *<input name="name" required maxlength="120" placeholder="e.g. Royal Maroon / 6.2m"/></label>
-							<label>SKU *<input name="sku" required maxlength="120" placeholder="WC-SAR-001-MRN"/></label>
-							<label>Price (INR) *<input name="price_rupees" required inputmode="decimal" placeholder="1499"/></label>
-							<label>Initial Stock<input type="number" name="initial_stock" value="0" min="0" max="100000" required/></label>
-							<details class="sr-disclosure seller-form-wide">
-								<summary>Optional variant shipping measurements &amp; return classification</summary>
-								<div style="margin-top:.75rem;">
-									@SellerParcelFields(viewmodels.ProductVariant{})
-								</div>
-							</details>
-							<div class="seller-form-wide"><button type="submit" class="seller-button outline">+ Add Variant Option</button></div>
-						</form>
-					</section>
-				}
+					}
+					<form class="seller-form-grid product-variant-create sr-variant-create-card" method="post" action="/seller-admin/products/variants/create" novalidate data-variant-form>
+						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+						<input type="hidden" name="product_id" value={ form.ID }/>
+						<div class="seller-form-wide"><h3>+ Add New Variant Option</h3></div>
+						<label>New Option Name *<input name="name" value={ studioVariantFieldVal(form, "create", "name", "") } required maxlength="120" placeholder="e.g. Royal Maroon / 6.2m"/></label>
+						<label>SKU *<input name="sku" value={ studioVariantFieldVal(form, "create", "sku", "") } required maxlength="120" placeholder="WC-SAR-001-MRN"/></label>
+						<label>Colour / Finish<input name="attr_color" value={ studioVariantFieldVal(form, "create", "attr_color", "") } maxlength="80" placeholder="e.g. Royal Maroon"/></label>
+						<label>Size / Spec<input name="attr_size" value={ studioVariantFieldVal(form, "create", "attr_size", "") } maxlength="80" placeholder="e.g. 6.2m"/></label>
+						<label>Selling Price (INR) *<input type="number" name="price_rupees" min="0.01" step="0.01" value={ studioVariantFieldVal(form, "create", "price_rupees", "") } required inputmode="decimal" placeholder="1499"/></label>
+						<label>Compare-at MRP (INR)<input type="number" name="compare_at_rupees" min="0" step="0.01" value={ studioVariantFieldVal(form, "create", "compare_at_rupees", "") } inputmode="decimal" placeholder="Optional"/></label>
+						<label>Your Unit Cost (INR)<input type="number" name="cost_price_rupees" min="0" step="0.01" value={ studioVariantFieldVal(form, "create", "cost_price_rupees", "") } inputmode="decimal" placeholder="Optional"/></label>
+						<label>Initial Stock *<input type="number" name="initial_stock" value={ studioVariantFieldVal(form, "create", "initial_stock", "0") } min="0" max="100000" required/></label>
+						<label class="seller-form-wide">Linked Product Photo
+							<select name="media_id" data-variant-media-select>
+								<option value="">Use default cover photo</option>
+								for idx, m := range form.Media {
+									if !m.IsVideo {
+										<option value={ m.ID } selected?={ studioVariantFieldVal(form, "create", "media_id", "") == m.ID }>{ studioMediaOptionLabel(idx, m) }</option>
+									}
+								}
+							</select>
+						</label>
+						<details class="sr-disclosure seller-form-wide" open?={ form.VariantErrorID == "create" && form.ErrorField == "shipping_weight_g" }>
+							<summary>Optional variant shipping measurements &amp; return classification</summary>
+							<div style="margin-top:.75rem;">
+								@SellerParcelFields(viewmodels.ProductVariant{})
+							</div>
+						</details>
+						<div class="seller-form-wide"><button type="submit" class="seller-button primary">+ Add Variant Option</button></div>
+					</form>
+					if studioArchivedVariantCount(form.Variants) > 0 {
+						<details class="sr-disclosure sr-archived-variants" style="margin-top:1rem;" open?={ form.VariantAction == "restore" }>
+							<summary>Archived options ({ fmt.Sprintf("%d", studioArchivedVariantCount(form.Variants)) })</summary>
+							<div class="sr-archived-variant-list" style="margin-top:.75rem;">
+								for _, variant := range form.Variants {
+									if variant.Status == "archived" {
+										<div class="sr-variant-row is-archived">
+											<div class="sr-variant-row-head">
+												<div class="sr-variant-row-title">
+													<strong>{ components.CustomerOption(variant.Name) }</strong>
+													<small>SKU: { variant.SKU } · INR { rupeeInput(variant.PriceCents) } · Available: { variant.Available }</small>
+												</div>
+												<div class="sr-variant-row-meta">
+													<span class="ui-status neutral">Archived</span>
+													<form method="post" action="/seller-admin/products/variants/restore" novalidate data-variant-form>
+														<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+														<input type="hidden" name="product_id" value={ form.ID }/>
+														<input type="hidden" name="variant_id" value={ variant.ID }/>
+														<input type="hidden" name="reason" value="Seller restored option"/>
+														<button type="submit" class="seller-button outline sr-btn-sm">Restore Option</button>
+													</form>
+												</div>
+											</div>
+										</div>
+									}
+								}
+							</div>
+						</details>
+					}
+				</section>
 			</section>
 		</div>
 	}
+}
+
+templ studioDraftVariantRow(idx int, dv viewmodels.DraftVariantFormRow) {
+	<div class="sr-variant-row sr-draft-variant-row" data-draft-variant-row>
+		<div class="sr-variant-row-head">
+			<strong data-draft-variant-heading>Additional Option #{ fmt.Sprintf("%d", idx+2) }</strong>
+			<button type="button" class="seller-button danger outline sr-btn-sm" data-remove-draft-variant>Remove</button>
+		</div>
+		<div class="seller-form-grid" style="padding:0;">
+			<label>Option Name *<input name="variant_row_name[]" value={ dv.Name } maxlength="120" placeholder="e.g. Peacock Blue / 6.2m" required/></label>
+			<label>SKU (blank to auto-generate)<input name="variant_row_sku[]" value={ dv.SKU } maxlength="120" placeholder="WC-SAR-001-BLU"/></label>
+			<label>Colour / Finish<input name="variant_row_color[]" value={ dv.Color } maxlength="80" placeholder="e.g. Peacock Blue"/></label>
+			<label>Size / Spec<input name="variant_row_size[]" value={ dv.Size } maxlength="80" placeholder="e.g. 6.2m"/></label>
+			<label>Selling Price (INR) *<input type="number" name="variant_row_price_rupees[]" min="0.01" step="0.01" value={ dv.PriceRupees } inputmode="decimal" placeholder="1499" required/></label>
+			<label>Compare-at MRP (INR)<input type="number" name="variant_row_compare_at_rupees[]" min="0" step="0.01" value={ dv.CompareAtRupees } inputmode="decimal" placeholder="Optional"/></label>
+			<label>Your Unit Cost (INR)<input type="number" name="variant_row_cost_price_rupees[]" min="0" step="0.01" value={ dv.CostPriceRupees } inputmode="decimal" placeholder="Optional"/></label>
+			<label>Initial Stock *<input type="number" name="variant_row_initial_stock[]" min="0" max="100000" value={ dv.InitialStock } inputmode="numeric" required/></label>
+		</div>
+		<details class="sr-disclosure" style="margin-top:.5rem;">
+			<summary>Optional packed parcel measurements for this option</summary>
+			<div class="seller-form-grid" style="padding:0;margin-top:.75rem;">
+				<label>Packed Weight (g)<input type="number" name="variant_row_weight_g[]" min="100" max="50000" value={ dv.WeightGrams } placeholder="450"/></label>
+				<label>Length (cm)<input type="number" name="variant_row_length_cm[]" min="1" max="200" value={ dv.LengthCM } placeholder="24"/></label>
+				<label>Width (cm)<input type="number" name="variant_row_width_cm[]" min="1" max="200" value={ dv.WidthCM } placeholder="18"/></label>
+				<label>Height (cm)<input type="number" name="variant_row_height_cm[]" min="1" max="200" value={ dv.HeightCM } placeholder="10"/></label>
+			</div>
+		</details>
+	</div>
+}
+
+func studioActiveVariantCount(variants []viewmodels.ProductVariant) int {
+	count := 0
+	for _, v := range variants {
+		if v.Status != "archived" {
+			count++
+		}
+	}
+	return count
+}
+
+func studioArchivedVariantCount(variants []viewmodels.ProductVariant) int {
+	count := 0
+	for _, v := range variants {
+		if v.Status == "archived" {
+			count++
+		}
+	}
+	return count
+}
+
+func studioPrimaryVariantLabel(form viewmodels.SellerProductForm) string {
+	if strings.TrimSpace(form.InitialVariantName) != "" && !strings.EqualFold(form.InitialVariantName, "Default variant") {
+		return form.InitialVariantName + " · " + form.SKU
+	}
+	return form.SKU
+}
+
+func studioVariantSummaryLabel(product viewmodels.SellerAdminProduct) string {
+	if product.VariantCount > 1 {
+		return fmt.Sprintf("%d variants", product.VariantCount)
+	}
+	if product.VariantCount == 1 {
+		return "1 option"
+	}
+	return "Manage variants"
+}
+
+func studioVariantActionLabel(product viewmodels.SellerAdminProduct) string {
+	if product.VariantCount > 1 {
+		return fmt.Sprintf("Variants (%d)", product.VariantCount)
+	}
+	return "Variants"
+}
+
+func studioProductPriceDisplay(product viewmodels.SellerAdminProduct) string {
+	if strings.TrimSpace(product.PriceRange) != "" {
+		return product.PriceRange
+	}
+	return product.Price
+}
+
+func studioProductPriceRange(variants []viewmodels.ProductVariant, fallbackCents string) string {
+	var minCents, maxCents int64
+	for _, v := range variants {
+		if v.Status == "archived" {
+			continue
+		}
+		p, err := strconv.ParseInt(strings.TrimSpace(v.PriceCents), 10, 64)
+		if err != nil || p <= 0 {
+			continue
+		}
+		if minCents == 0 || p < minCents {
+			minCents = p
+		}
+		if p > maxCents {
+			maxCents = p
+		}
+	}
+	if minCents == 0 {
+		if fallbackCents != "" {
+			return "₹" + rupeesValue(fallbackCents, "")
+		}
+		return "—"
+	}
+	if maxCents > minCents {
+		return studioFormatINR(minCents) + " – " + studioFormatINR(maxCents)
+	}
+	return studioFormatINR(minCents)
+}
+
+func studioFormatINR(cents int64) string {
+	whole := cents / 100
+	s := strconv.FormatInt(whole, 10)
+	if len(s) > 3 {
+		last3 := s[len(s)-3:]
+		rest := s[:len(s)-3]
+		var chunks []string
+		for len(rest) > 2 {
+			chunks = append([]string{rest[len(rest)-2:]}, chunks...)
+			rest = rest[:len(rest)-2]
+		}
+		if rest != "" {
+			chunks = append([]string{rest}, chunks...)
+		}
+		s = strings.Join(chunks, ",") + "," + last3
+	}
+	if cents%100 == 0 {
+		return "₹" + s
+	}
+	return fmt.Sprintf("₹%s.%02d", s, cents%100)
+}
+
+func studioReviewVariantsText(form viewmodels.SellerProductForm) string {
+	active := studioActiveVariantCount(form.Variants)
+	if active > 0 {
+		return fmt.Sprintf("%d active option(s)", active)
+	}
+	if len(form.DraftVariants) > 0 {
+		return fmt.Sprintf("%d options staged", len(form.DraftVariants)+1)
+	}
+	if strings.TrimSpace(form.InitialVariantName) != "" {
+		return form.InitialVariantName
+	}
+	return "1 default option"
+}
+
+func studioVariantAttr(v viewmodels.ProductVariant, key string) string {
+	if v.Attributes == nil {
+		return ""
+	}
+	return v.Attributes[key]
+}
+
+func studioVariantFieldVal(form viewmodels.SellerProductForm, variantID, field, fallback string) string {
+	if form.VariantErrorID == variantID && form.VariantInput != nil {
+		if val, ok := form.VariantInput[field]; ok {
+			return val
+		}
+	}
+	return fallback
+}
+
+func studioMediaOptionLabel(idx int, m viewmodels.ProductMedia) string {
+	if m.IsPrimary {
+		return fmt.Sprintf("Photo %d (Cover)", idx+1)
+	}
+	return fmt.Sprintf("Photo %d", idx+1)
 }
 
 func rupeesValue(cents, fallback string) string {

@@ -13,9 +13,19 @@ import (
 
 type sellerProductRecoveryKey struct{}
 type sellerProductRecovery struct {
-	input   map[string]string
-	message string
-	field   string
+	input         map[string]string
+	draftVariants []viewmodels.DraftVariantFormRow
+	message       string
+	field         string
+}
+
+type sellerVariantRecoveryKey struct{}
+type sellerVariantRecovery struct {
+	input     map[string]string
+	variantID string
+	action    string
+	message   string
+	field     string
 }
 
 // Only the existing application handler can commit a product mutation. Buffer
@@ -69,9 +79,9 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 	h.delegateWithPortalRedirect(response, mutation, "/seller-admin")
 	field := response.header.Get("X-Seller-Product-Field")
 	stockConflict := response.status == http.StatusConflict && field == "initial_stock"
-	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable || stockConflict {
+	if response.status == http.StatusUnprocessableEntity || response.status == http.StatusServiceUnavailable || response.status == http.StatusConflict || stockConflict {
 		input := make(map[string]string)
-		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm", "returnable", "return_window_days"} {
+		for _, name := range []string{"name", "category_slug", "category_name", "product_type", "sku", "initial_variant_name", "initial_variant_color", "initial_variant_size", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "description", "delivery_label", "materials", "dimensions", "care", "technique", "search_tags", "image_url", "listing_parcel", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm", "returnable", "return_window_days"} {
 			input[name] = mutation.FormValue(name)
 		}
 		if _, present := mutation.Form["preparation_days"]; present {
@@ -89,8 +99,13 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 				}
 			}
 		}
+		draftVariants := extractDraftVariantRows(mutation)
 		message := "Product draft could not be saved. Check the product details, category, unique SKU and prices, then try again. Your entered values are retained; choose the image again if needed."
 		switch field {
+		case "sku":
+			message = "That SKU is already in use by another product or option. Choose a unique SKU."
+		case "variant_price":
+			message = "Check each variant option's name, unique SKU, selling price, compare-at MRP, and stock."
 		case "price_rupees":
 			message = "Enter a price greater than zero, with up to two decimal places."
 		case "compare_at_rupees":
@@ -124,7 +139,7 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 			target = "/seller-admin/products/new"
 		}
 		recovery := requestWithPath(r, target)
-		recovery = recovery.WithContext(context.WithValue(recovery.Context(), sellerProductRecoveryKey{}, sellerProductRecovery{input: input, message: message, field: field}))
+		recovery = recovery.WithContext(context.WithValue(recovery.Context(), sellerProductRecoveryKey{}, sellerProductRecovery{input: input, draftVariants: draftVariants, message: message, field: field}))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "private, no-store")
 		if field != "" {
@@ -144,12 +159,162 @@ func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http
 	_, _ = w.Write(response.body.Bytes())
 }
 
+func extractDraftVariantRows(r *http.Request) []viewmodels.DraftVariantFormRow {
+	names := r.Form["variant_row_name[]"]
+	skus := r.Form["variant_row_sku[]"]
+	prices := r.Form["variant_row_price_rupees[]"]
+	compares := r.Form["variant_row_compare_at_rupees[]"]
+	costs := r.Form["variant_row_cost_price_rupees[]"]
+	stocks := r.Form["variant_row_initial_stock[]"]
+	colors := r.Form["variant_row_color[]"]
+	sizes := r.Form["variant_row_size[]"]
+	weights := r.Form["variant_row_weight_g[]"]
+	lengths := r.Form["variant_row_length_cm[]"]
+	widths := r.Form["variant_row_width_cm[]"]
+	heights := r.Form["variant_row_height_cm[]"]
+	count := len(names)
+	for _, l := range [][]string{skus, prices, compares, costs, stocks, colors, sizes} {
+		if len(l) > count {
+			count = len(l)
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	at := func(list []string, i int) string {
+		if i < len(list) {
+			return list[i]
+		}
+		return ""
+	}
+	rows := make([]viewmodels.DraftVariantFormRow, 0, count)
+	for i := 0; i < count; i++ {
+		row := viewmodels.DraftVariantFormRow{
+			Name:            at(names, i),
+			SKU:             at(skus, i),
+			PriceRupees:     at(prices, i),
+			CompareAtRupees: at(compares, i),
+			CostPriceRupees: at(costs, i),
+			InitialStock:    at(stocks, i),
+			Color:           at(colors, i),
+			Size:            at(sizes, i),
+			WeightGrams:     at(weights, i),
+			LengthCM:        at(lengths, i),
+			WidthCM:         at(widths, i),
+			HeightCM:        at(heights, i),
+		}
+		if row.Name == "" && row.SKU == "" && row.PriceRupees == "" && row.Color == "" && row.Size == "" {
+			continue
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func (h *LivePortalHandler) delegateSellerVariant(w http.ResponseWriter, r *http.Request, legacy string, userID int64, csrf string) {
+	mutation := requestWithPath(r, legacy)
+	mutation.Body = http.MaxBytesReader(w, mutation.Body, 1<<20)
+	if err := mutation.ParseForm(); err != nil {
+		http.Error(w, "The variant form could not be read. Try again.", http.StatusBadRequest)
+		return
+	}
+	response := &sellerProductResponse{header: make(http.Header)}
+	h.delegateWithPortalRedirect(response, mutation, "/seller-admin")
+	if response.status >= 400 && response.status != http.StatusForbidden {
+		productID := strings.TrimSpace(mutation.FormValue("product_id"))
+		if id, err := strconv.ParseInt(productID, 10, 64); err == nil && id > 0 {
+			action := "update"
+			switch {
+			case strings.HasSuffix(legacy, "/create"):
+				action = "create"
+			case strings.HasSuffix(legacy, "/archive"):
+				action = "archive"
+			case strings.HasSuffix(legacy, "/restore"):
+				action = "restore"
+			}
+			variantID := strings.TrimSpace(mutation.FormValue("variant_id"))
+			if action == "create" {
+				variantID = "create"
+			}
+			field := response.header.Get("X-Seller-Variant-Field")
+			input := make(map[string]string)
+			for _, k := range []string{"name", "sku", "price_rupees", "compare_at_rupees", "cost_price_rupees", "initial_stock", "attr_color", "attr_size", "attr_material", "media_id", "sort_order", "shipping_weight_g", "shipping_length_cm", "shipping_width_cm", "shipping_height_cm", "return_class_request"} {
+				if _, ok := mutation.Form[k]; ok {
+					input[k] = mutation.FormValue(k)
+				}
+			}
+			message := sellerVariantRecoveryMessage(response.body.String(), field, action)
+			recovery := requestWithPath(r, "/seller-admin/products/"+productID+"/edit")
+			q := recovery.URL.Query()
+			q.Set("step", "3")
+			recovery.URL.RawQuery = q.Encode()
+			recovery = recovery.WithContext(context.WithValue(recovery.Context(), sellerVariantRecoveryKey{}, sellerVariantRecovery{
+				input: input, variantID: variantID, action: action, message: message, field: field,
+			}))
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "private, no-store")
+			w.WriteHeader(response.status)
+			h.renderSellerProductForm(w, recovery, userID, h.userDisplayName(r, userID), true, nil, csrf)
+			return
+		}
+	}
+	for key, values := range response.header {
+		w.Header()[key] = values
+	}
+	if response.status == 0 {
+		response.status = http.StatusOK
+	}
+	w.WriteHeader(response.status)
+	_, _ = w.Write(response.body.Bytes())
+}
+
+func sellerVariantRecoveryMessage(body, field, action string) string {
+	lower := strings.ToLower(body)
+	switch {
+	case field == "sku" || strings.Contains(lower, "sku is already in use") || strings.Contains(lower, "unique sku"):
+		return "That SKU is already in use by another option or product. Choose a unique SKU."
+	case strings.Contains(lower, "final active"):
+		return "Keep at least one active option so customers can still order this product."
+	case strings.Contains(lower, "reserved"):
+		return "This option has units reserved for customer orders. Fulfil or release those reservations before archiving it."
+	case field == "shipping_weight_g" || strings.Contains(lower, "shipping measurements"):
+		return "Enter a packed weight of at least 100 grams and all three dimensions in whole centimetres."
+	case field == "compare_at_rupees":
+		return "Compare-at MRP must be at least the selling price, with up to two decimal places."
+	case field == "cost_price_rupees":
+		return "Enter a non-negative unit cost, with up to two decimal places."
+	case field == "price_rupees":
+		return "Enter a selling price greater than zero, with up to two decimal places."
+	case field == "initial_stock":
+		return "Enter a whole stock quantity between 0 and 100,000."
+	case field == "name":
+		return "Enter an option name or a colour/size attribute."
+	case action == "restore":
+		return "Could not restore this variant option. Refresh and try again."
+	case action == "archive":
+		return "Could not archive this variant option. Refresh and try again."
+	default:
+		return "Could not save that variant option. Check the option name, unique SKU, prices, and dimensions."
+	}
+}
+
 func applySellerProductInput(r *http.Request, form *viewmodels.SellerProductForm) {
+	if vState, ok := r.Context().Value(sellerVariantRecoveryKey{}).(sellerVariantRecovery); ok {
+		form.VariantErrorMessage = vState.message
+		form.VariantErrorID = vState.variantID
+		form.VariantAction = vState.action
+		form.VariantInput = vState.input
+		form.ErrorField = vState.field
+	}
 	state, ok := r.Context().Value(sellerProductRecoveryKey{}).(sellerProductRecovery)
 	if !ok {
 		return
 	}
 	form.Input, form.ErrorMessage = state.input, state.message
+	form.DraftVariants = state.draftVariants
+	form.InitialVariantName = state.input["initial_variant_name"]
+	form.InitialVariantColor = state.input["initial_variant_color"]
+	form.InitialVariantSize = state.input["initial_variant_size"]
 	form.SearchTags = state.input["search_tags"]
 	form.ErrorField = state.field
 	form.Name, form.CategorySlug, form.CategoryName = state.input["name"], state.input["category_slug"], state.input["category_name"]

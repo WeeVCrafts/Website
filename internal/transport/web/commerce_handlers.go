@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -699,7 +700,15 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
-	input, inputErr := productDraftFromForm(r, false)
+	preserveVariants := strings.TrimSpace(r.FormValue("preserve_variants")) == "1"
+	var input domaincommerce.ProductDraftInput
+	var inputErr error
+	if preserveVariants {
+		input, inputErr = productDraftMetadataFromForm(r)
+		input.PreserveVariants = true
+	} else {
+		input, inputErr = productDraftFromForm(r, false)
+	}
 	if inputErr != nil {
 		w.Header().Set("X-Seller-Product-Field", sellerProductInputErrorField(r))
 		h.renderError(w, http.StatusUnprocessableEntity, "Product details invalid", "Check the product details and choose a JPEG, PNG or WebP image up to 25 MB.")
@@ -865,12 +874,45 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	productType, craftAttrs := craftAttributesFromForm(r)
+	initialVariantName := strings.TrimSpace(r.FormValue("initial_variant_name"))
+	initialVariantAttrs := variantAttributesFromValues(r.FormValue("initial_variant_color"), r.FormValue("initial_variant_size"), r.FormValue("initial_variant_material"))
+	primaryInput := domaincommerce.ProductVariantInput{
+		Name:               initialVariantName,
+		SKU:                strings.TrimSpace(strings.ToUpper(r.FormValue("sku"))),
+		PriceCents:         price,
+		CompareAtCents:     compareAt,
+		CostPriceCents:     costPrice,
+		InitialStock:       stock,
+		Attributes:         initialVariantAttrs,
+		Parcel:             parcel,
+		ReturnClassRequest: strings.TrimSpace(r.FormValue("return_class_request")),
+	}
+	if primaryInput.Name == "" && len(primaryInput.Attributes) == 0 {
+		primaryInput.Name = "Default variant"
+	}
+	stagedVariants, stagedErr := stagedDraftVariantsFromForm(r, primaryInput)
+	if stagedErr != nil {
+		w.Header().Set("X-Seller-Product-Field", "variant_price")
+		h.renderError(w, http.StatusUnprocessableEntity, "Product variant invalid", stagedErr.Error())
+		return
+	}
 	product, err := h.commerceCatalog.CreateDraft(r.Context(), session.UserID, domaincommerce.ProductDraftInput{
 		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default", PreparationDays: preparationDays,
 		Returnable: returnable, ReturnWindowDays: returnWindowDays,
 		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL, ProductType: productType, CraftAttributes: craftAttrs,
+		InitialVariantName: initialVariantName, InitialVariantAttributes: initialVariantAttrs, Variants: stagedVariants,
 	})
 	if err != nil {
+		if errors.Is(err, ports.ErrDuplicateSKU) {
+			w.Header().Set("X-Seller-Product-Field", "sku")
+			h.renderCommerceError(w, r, err, "That SKU is already in use.")
+			return
+		}
+		if errors.Is(err, applicationcommerce.ErrInvalidProductVariant) {
+			w.Header().Set("X-Seller-Product-Field", "variant_price")
+			h.renderError(w, http.StatusUnprocessableEntity, "Product variant invalid", "Check each variant's name, SKU, price, compare-at price, and stock.")
+			return
+		}
 		if errors.Is(err, ports.ErrShippingInput) {
 			w.Header().Set("X-Seller-Product-Field", "listing_parcel")
 			h.renderError(w, http.StatusUnprocessableEntity, "Seller shipping default unavailable", "Choose a saved seller parcel default or enter this product’s packed measurements.")
@@ -1048,6 +1090,10 @@ func (h *Handler) sellerProductVariantArchive(w http.ResponseWriter, r *http.Req
 	h.mutateProductVariant(w, r, false, "archive")
 }
 
+func (h *Handler) sellerProductVariantRestore(w http.ResponseWriter, r *http.Request) {
+	h.mutateProductVariant(w, r, false, "restore")
+}
+
 func (h *Handler) adminProductVariantCreate(w http.ResponseWriter, r *http.Request) {
 	h.mutateProductVariant(w, r, true, "create")
 }
@@ -1058,6 +1104,10 @@ func (h *Handler) adminProductVariantUpdate(w http.ResponseWriter, r *http.Reque
 
 func (h *Handler) adminProductVariantArchive(w http.ResponseWriter, r *http.Request) {
 	h.mutateProductVariant(w, r, true, "archive")
+}
+
+func (h *Handler) adminProductVariantRestore(w http.ResponseWriter, r *http.Request) {
+	h.mutateProductVariant(w, r, true, "restore")
 }
 
 func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, admin bool, action string) {
@@ -1088,14 +1138,16 @@ func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, a
 		}
 	}
 	productInput := domaincommerce.ProductVariantInput{}
-	if action != "archive" {
+	if action == "create" || action == "update" {
 		productInput, err = productVariantFromForm(r, action == "create")
 		if err != nil {
 			if errors.Is(err, ports.ErrShippingInput) {
+				w.Header().Set("X-Seller-Variant-Field", "shipping_weight_g")
 				h.renderError(w, http.StatusUnprocessableEntity, "Shipping measurements incomplete or invalid", "Enter the packed weight in grams and all three dimensions in whole centimetres.")
 				return
 			}
-			h.renderError(w, http.StatusUnprocessableEntity, "Product variant invalid", "Check the name, SKU, price, compare-at price and initial stock.")
+			w.Header().Set("X-Seller-Variant-Field", variantInputErrorField(r, action == "create"))
+			h.renderError(w, http.StatusUnprocessableEntity, "Product variant invalid", "Check the option name, SKU, selling price, compare-at MRP, unit cost, and initial stock.")
 			return
 		}
 	}
@@ -1107,6 +1159,8 @@ func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, a
 			_, err = h.commerceCatalog.UpdateAdminProductVariant(r.Context(), session.UserID, productID, variantID, productInput)
 		case "archive":
 			err = h.commerceCatalog.ArchiveAdminProductVariant(r.Context(), session.UserID, productID, variantID, r.FormValue("reason"))
+		case "restore":
+			err = h.commerceCatalog.RestoreAdminProductVariant(r.Context(), session.UserID, productID, variantID, r.FormValue("reason"))
 		}
 	} else {
 		switch action {
@@ -1116,13 +1170,23 @@ func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, a
 			_, err = h.commerceCatalog.UpdateSellerProductVariant(r.Context(), session.UserID, productID, variantID, productInput)
 		case "archive":
 			err = h.commerceCatalog.ArchiveSellerProductVariant(r.Context(), session.UserID, productID, variantID, r.FormValue("reason"))
+		case "restore":
+			err = h.commerceCatalog.RestoreSellerProductVariant(r.Context(), session.UserID, productID, variantID, r.FormValue("reason"))
 		}
 	}
 	if err != nil {
+		if errors.Is(err, ports.ErrDuplicateSKU) {
+			w.Header().Set("X-Seller-Variant-Field", "sku")
+		}
 		h.renderCommerceError(w, r, err, "We could not save that product variant.")
 		return
 	}
 	prefix, destination := "/seller/products/", "?step=3&notice=Product+variant+saved"
+	if action == "archive" {
+		destination = "?step=3&notice=Variant+option+archived"
+	} else if action == "restore" {
+		destination = "?step=3&notice=Variant+option+restored"
+	}
 	if admin {
 		prefix, destination = "/admin/products/", "?notice=Product+variant+saved"
 	}
@@ -1131,21 +1195,21 @@ func (h *Handler) mutateProductVariant(w http.ResponseWriter, r *http.Request, a
 
 func productVariantFromForm(r *http.Request, includeStock bool) (domaincommerce.ProductVariantInput, error) {
 	price, err := moneyFromForm(r, "price_cents")
-	if err != nil {
-		return domaincommerce.ProductVariantInput{}, err
+	if err != nil || price <= 0 {
+		return domaincommerce.ProductVariantInput{}, errors.New("invalid price")
 	}
 	stock := 0
 	if includeStock {
 		stock, err = strconv.Atoi(strings.TrimSpace(r.FormValue("initial_stock")))
-		if err != nil {
-			return domaincommerce.ProductVariantInput{}, err
+		if err != nil || stock < 0 || stock > 100000 {
+			return domaincommerce.ProductVariantInput{}, errors.New("invalid stock")
 		}
 	}
 	var compareAt *int64
 	if raw := moneyFormRaw(r, "compare_at_cents"); raw != "" {
 		value, parseErr := moneyFromForm(r, "compare_at_cents")
-		if parseErr != nil {
-			return domaincommerce.ProductVariantInput{}, parseErr
+		if parseErr != nil || (value > 0 && value < price) {
+			return domaincommerce.ProductVariantInput{}, errors.New("invalid compare-at price")
 		}
 		if value > 0 {
 			compareAt = &value
@@ -1159,10 +1223,187 @@ func productVariantFromForm(r *http.Request, includeStock bool) (domaincommerce.
 		}
 		costPrice = &value
 	}
-	input := domaincommerce.ProductVariantInput{Name: r.FormValue("name"), SKU: r.FormValue("sku"), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, InitialStock: stock}
+	attrs := variantAttributesFromValues(r.FormValue("attr_color"), r.FormValue("attr_size"), r.FormValue("attr_material"))
+	var mediaID *int64
+	if rawMedia := strings.TrimSpace(r.FormValue("media_id")); rawMedia != "" {
+		parsedMedia, mErr := strconv.ParseInt(rawMedia, 10, 64)
+		if mErr != nil || parsedMedia <= 0 {
+			return domaincommerce.ProductVariantInput{}, errors.New("invalid variant photo")
+		}
+		mediaID = &parsedMedia
+	}
+	var sortOrder *int
+	if rawOrder := strings.TrimSpace(r.FormValue("sort_order")); rawOrder != "" {
+		parsedOrder, oErr := strconv.Atoi(rawOrder)
+		if oErr != nil || parsedOrder < 0 {
+			return domaincommerce.ProductVariantInput{}, errors.New("invalid sort order")
+		}
+		sortOrder = &parsedOrder
+	}
+	input := domaincommerce.ProductVariantInput{
+		Name:       r.FormValue("name"),
+		SKU:        r.FormValue("sku"),
+		PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, InitialStock: stock,
+		Attributes: attrs, MediaID: mediaID, SortOrder: sortOrder,
+	}
 	input.ReturnClassRequest = strings.TrimSpace(r.FormValue("return_class_request"))
 	input.Parcel, err = productParcelFromForm(r)
 	return input, err
+}
+
+func variantAttributesFromValues(color, size, material string) map[string]string {
+	attrs := map[string]string{}
+	if v := strings.TrimSpace(color); v != "" {
+		attrs["color"] = v
+	}
+	if v := strings.TrimSpace(size); v != "" {
+		attrs["size"] = v
+	}
+	if v := strings.TrimSpace(material); v != "" {
+		attrs["material"] = v
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	return attrs
+}
+
+func variantInputErrorField(r *http.Request, includeStock bool) string {
+	if strings.TrimSpace(r.FormValue("name")) == "" &&
+		strings.TrimSpace(r.FormValue("attr_color")) == "" &&
+		strings.TrimSpace(r.FormValue("attr_size")) == "" &&
+		strings.TrimSpace(r.FormValue("attr_material")) == "" {
+		return "name"
+	}
+	if strings.TrimSpace(r.FormValue("sku")) == "" {
+		return "sku"
+	}
+	price, err := moneyFromForm(r, "price_cents")
+	if err != nil || price <= 0 {
+		return "price_rupees"
+	}
+	if raw := moneyFormRaw(r, "compare_at_cents"); raw != "" {
+		v, pErr := moneyFromForm(r, "compare_at_cents")
+		if pErr != nil || (v > 0 && v < price) {
+			return "compare_at_rupees"
+		}
+	}
+	if raw := moneyFormRaw(r, "cost_price_cents"); raw != "" {
+		if v, pErr := moneyFromForm(r, "cost_price_cents"); pErr != nil || v < 0 {
+			return "cost_price_rupees"
+		}
+	}
+	if includeStock {
+		if s, sErr := strconv.Atoi(strings.TrimSpace(r.FormValue("initial_stock"))); sErr != nil || s < 0 || s > 100000 {
+			return "initial_stock"
+		}
+	}
+	return ""
+}
+
+func stagedDraftVariantsFromForm(r *http.Request, primary domaincommerce.ProductVariantInput) ([]domaincommerce.ProductVariantInput, error) {
+	names := r.Form["variant_row_name[]"]
+	skus := r.Form["variant_row_sku[]"]
+	prices := r.Form["variant_row_price_rupees[]"]
+	compares := r.Form["variant_row_compare_at_rupees[]"]
+	costs := r.Form["variant_row_cost_price_rupees[]"]
+	stocks := r.Form["variant_row_initial_stock[]"]
+	colors := r.Form["variant_row_color[]"]
+	sizes := r.Form["variant_row_size[]"]
+	weights := r.Form["variant_row_weight_g[]"]
+	lengths := r.Form["variant_row_length_cm[]"]
+	widths := r.Form["variant_row_width_cm[]"]
+	heights := r.Form["variant_row_height_cm[]"]
+
+	count := len(names)
+	for _, s := range [][]string{skus, prices, compares, costs, stocks, colors, sizes} {
+		if len(s) > count {
+			count = len(s)
+		}
+	}
+	if count == 0 {
+		return nil, nil
+	}
+	at := func(list []string, idx int) string {
+		if idx < len(list) {
+			return strings.TrimSpace(list[idx])
+		}
+		return ""
+	}
+	extras := make([]domaincommerce.ProductVariantInput, 0, count)
+	for i := 0; i < count; i++ {
+		name := at(names, i)
+		sku := strings.ToUpper(at(skus, i))
+		priceRaw := at(prices, i)
+		compareRaw := at(compares, i)
+		costRaw := at(costs, i)
+		stockRaw := at(stocks, i)
+		color := at(colors, i)
+		size := at(sizes, i)
+		if name == "" && sku == "" && priceRaw == "" && color == "" && size == "" {
+			continue
+		}
+		var price int64
+		if priceRaw == "" {
+			price = primary.PriceCents
+		} else {
+			p, err := rupeesToPaise(priceRaw)
+			if err != nil || p <= 0 {
+				return nil, fmt.Errorf("Variant %d requires a valid positive selling price in INR.", i+2)
+			}
+			price = p
+		}
+		var compareAt *int64
+		if compareRaw != "" {
+			v, err := rupeesToPaise(compareRaw)
+			if err != nil || (v > 0 && v < price) {
+				return nil, fmt.Errorf("Variant %d compare-at MRP must be at least its selling price.", i+2)
+			}
+			if v > 0 {
+				compareAt = &v
+			}
+		}
+		var costPrice *int64
+		if costRaw != "" {
+			v, err := rupeesToPaise(costRaw)
+			if err != nil || v < 0 {
+				return nil, fmt.Errorf("Variant %d unit cost must be non-negative.", i+2)
+			}
+			costPrice = &v
+		}
+		stock := 0
+		if stockRaw != "" {
+			s, err := strconv.Atoi(stockRaw)
+			if err != nil || s < 0 || s > 100000 {
+				return nil, fmt.Errorf("Variant %d initial stock must be between 0 and 100,000.", i+2)
+			}
+			stock = s
+		}
+		var parcel *domaincommerce.ParcelDimensions
+		if at(weights, i) != "" || at(lengths, i) != "" || at(widths, i) != "" || at(heights, i) != "" {
+			wVal, wErr := strconv.Atoi(at(weights, i))
+			lVal, lErr := strconv.Atoi(at(lengths, i))
+			wiVal, wiErr := strconv.Atoi(at(widths, i))
+			hVal, hErr := strconv.Atoi(at(heights, i))
+			p := domaincommerce.ParcelDimensions{WeightGrams: wVal, LengthCM: lVal, WidthCM: wiVal, HeightCM: hVal}
+			if wErr != nil || lErr != nil || wiErr != nil || hErr != nil || !p.Valid() || p.WeightGrams < 100 {
+				return nil, fmt.Errorf("Variant %d parcel dimensions must include weight >= 100g and L/W/H in cm.", i+2)
+			}
+			parcel = &p
+		}
+		attrs := variantAttributesFromValues(color, size, "")
+		if name == "" && len(attrs) == 0 {
+			return nil, fmt.Errorf("Variant %d needs an option name or colour/size attribute.", i+2)
+		}
+		extras = append(extras, domaincommerce.ProductVariantInput{
+			Name: name, SKU: sku, PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice,
+			InitialStock: stock, Attributes: attrs, Parcel: parcel,
+		})
+	}
+	if len(extras) == 0 {
+		return nil, nil
+	}
+	return append([]domaincommerce.ProductVariantInput{primary}, extras...), nil
 }
 
 func productParcelFromForm(r *http.Request) (*domaincommerce.ParcelDimensions, error) {
@@ -1342,6 +1583,64 @@ func craftAttributesFromForm(r *http.Request) (string, map[string]string) {
 		return productType, nil
 	}
 	return productType, attrs
+}
+
+func productDraftMetadataFromForm(r *http.Request) (domaincommerce.ProductDraftInput, error) {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		_ = r.ParseMultipartForm(10 << 20)
+	} else {
+		_ = r.ParseForm()
+	}
+	name := strings.TrimSpace(r.FormValue("name"))
+	if name == "" {
+		name = "Handcrafted Item"
+	}
+	brandName := strings.TrimSpace(r.FormValue("brand_name"))
+	brandSlug := toSlug(r.FormValue("brand_slug"))
+	if brandSlug == "" || len(brandSlug) < 2 {
+		brandSlug = toSlug(brandName)
+	}
+	categoryName := strings.TrimSpace(r.FormValue("category_name"))
+	if categoryName == "" {
+		categoryName = "Crafts"
+	}
+	categorySlug := toSlug(r.FormValue("category_slug"))
+	if categorySlug == "" || len(categorySlug) < 2 {
+		categorySlug = toSlug(categoryName)
+	}
+	slug := toSlug(r.FormValue("slug"))
+	if slug == "" || len(slug) < 2 {
+		slug = toSlug(name)
+	}
+	description := strings.TrimSpace(productDescriptionFromForm(r))
+	if description == "" {
+		description = "Beautiful handcrafted item made with traditional techniques."
+	}
+	deliveryLabel := strings.TrimSpace(r.FormValue("delivery_label"))
+	if deliveryLabel == "" {
+		deliveryLabel = "Delivery to serviceable PIN codes in India"
+	}
+	imageURL, _, _, err := readProductImage(r)
+	if err != nil {
+		return domaincommerce.ProductDraftInput{}, err
+	}
+	productType, craftAttrs := craftAttributesFromForm(r)
+	returnable := strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "1") || strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "true")
+	returnWindowDays, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("return_window_days")))
+	if !returnable {
+		returnWindowDays = 0
+	} else if returnWindowDays < 7 || returnWindowDays > 30 {
+		returnWindowDays = 7
+	}
+	return domaincommerce.ProductDraftInput{
+		Returnable:       returnable,
+		ReturnWindowDays: returnWindowDays,
+		SearchTags:       strings.Split(r.FormValue("search_tags"), ","),
+		Slug:             slug, BrandSlug: brandSlug, BrandName: brandName,
+		CategorySlug: categorySlug, CategoryName: categoryName, Name: name,
+		Description: description, DeliveryLabel: deliveryLabel, ImageURL: imageURL,
+		ProductType: productType, CraftAttributes: craftAttrs,
+	}, nil
 }
 
 func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.ProductDraftInput, error) {
@@ -1605,6 +1904,9 @@ func (h *Handler) renderCommerceError(w http.ResponseWriter, r *http.Request, er
 	case errors.Is(err, ports.ErrCatalogConflict):
 		status = http.StatusConflict
 		message = "That brand or category slug already has a different name. Choose its existing name or a new slug."
+	case errors.Is(err, ports.ErrDuplicateSKU):
+		status = http.StatusConflict
+		message = "That SKU is already in use. Choose a unique SKU for each variant."
 	case errors.Is(err, ports.ErrFinalActiveVariant):
 		message = "Keep at least one active variant so customers can still order this product."
 	case errors.Is(err, ports.ErrVariantReservedStock):

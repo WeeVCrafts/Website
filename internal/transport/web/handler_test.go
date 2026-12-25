@@ -114,6 +114,9 @@ func (r *webCatalogManagementRepository) UpdateSellerProductVariant(context.Cont
 func (r *webCatalogManagementRepository) ArchiveSellerProductVariant(context.Context, int64, int64, int64, string) error {
 	return nil
 }
+func (r *webCatalogManagementRepository) RestoreSellerProductVariant(context.Context, int64, int64, int64, string) error {
+	return nil
+}
 func (r *webCatalogManagementRepository) ListAdminProductVariants(context.Context, int64, int64) ([]domaincommerce.ProductVariant, error) {
 	return nil, nil
 }
@@ -124,6 +127,9 @@ func (r *webCatalogManagementRepository) UpdateAdminProductVariant(context.Conte
 	return domaincommerce.ProductVariant{}, nil
 }
 func (r *webCatalogManagementRepository) ArchiveAdminProductVariant(context.Context, int64, int64, int64, string) error {
+	return nil
+}
+func (r *webCatalogManagementRepository) RestoreAdminProductVariant(context.Context, int64, int64, int64, string) error {
 	return nil
 }
 

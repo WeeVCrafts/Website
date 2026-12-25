@@ -106,6 +106,9 @@ type ProductVariant struct {
 	ShippingWeight, ShippingLength, ShippingWidth, ShippingHeight          string
 	ID, Name, SKU, PriceCents, CompareAtCents, Available, Reserved, Status string
 	Price, CompareAt, Discount, StockMessage                               string
+	MediaID, ImageURL                                                      string
+	SortOrder                                                              int
+	Attributes                                                             map[string]string
 	HasCompareAt, InStock                                                  bool
 	CheckoutBlocked                                                        bool
 }
@@ -278,6 +281,8 @@ type SellerAdminProduct struct {
 	ListingReviewState                                                           string
 	Buyability, ReadinessAction                                                  string
 	ID, Name, SKU, Category, Price, Variants, Stock, Status, Availability, Image string
+	PriceRange                                                                   string
+	VariantCount                                                                 int
 	SearchSKUs                                                                   string
 	UnitCost, UnitProfit, Margin                                                 string
 	HasCost                                                                      bool
@@ -394,15 +399,34 @@ type WorkspacePage struct {
 	Workspaces  []WorkspaceChoice
 }
 
+type DraftVariantFormRow struct {
+	Name            string
+	SKU             string
+	PriceRupees     string
+	CompareAtRupees string
+	CostPriceRupees string
+	InitialStock    string
+	Color           string
+	Size            string
+	WeightGrams     string
+	LengthCM        string
+	WidthCM         string
+	HeightCM        string
+}
+
 type SellerProductForm struct {
 	PreparationDays, ReturnWindowDays                                                                        string
 	Returnable                                                                                               bool
 	InitialStockBefore, InitialStockVariant                                                                  string
+	InitialVariantName, InitialVariantColor, InitialVariantSize                                              string
 	ParcelDefaultName, ParcelStep                                                                            string
 	ListingReviewState                                                                                       string
 	SearchTags                                                                                               string
 	Status, ReviewNote, ErrorMessage, ErrorField                                                             string
+	VariantErrorMessage, VariantErrorID, VariantAction                                                       string
 	Input                                                                                                    map[string]string
+	VariantInput                                                                                             map[string]string
+	DraftVariants                                                                                            []DraftVariantFormRow
 	ID, Name, Slug, BrandSlug, BrandName, CategorySlug, CategoryName                                         string
 	Description, PriceCents, CostPriceCents, CompareAtCents, SKU, InitialStock, DeliveryLabel, Action, Image string
 	Categories                                                                                               []SellerCategoryChoice

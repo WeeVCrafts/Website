@@ -221,6 +221,12 @@ templ ProductEditor(p viewmodels.AdminPage, form viewmodels.AdminProductEditor) 
 									<input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ form.ID }/><input type="hidden" name="variant_id" value={ variant.ID }/>
 									<label>Archive reason<input name="reason" required minlength="4" maxlength="1000" placeholder="Why this option is being removed"/></label><button class="admin-button danger" type="submit">Archive variant</button>
 								</form>
+							} else if variant.Status == "archived" {
+								<form method="post" action={ p.PortalRoot + "/products/variants/restore" }>
+									<input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ form.ID }/><input type="hidden" name="variant_id" value={ variant.ID }/>
+									<input type="hidden" name="reason" value="Admin restored option"/>
+									<button class="admin-button secondary" type="submit">Restore variant</button>
+								</form>
 							}
 						</div>
 					}

@@ -5,7 +5,59 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 )
+
+func TestSellerVariantFormParsingAndStagedDraftVariants(t *testing.T) {
+	form := url.Values{
+		"name":              {"Indigo 6.2m"},
+		"sku":               {"wc-ind-62"},
+		"price_rupees":      {"1499.50"},
+		"compare_at_rupees": {"1999"},
+		"cost_price_rupees": {"800"},
+		"initial_stock":     {"4"},
+		"attr_color":        {"Indigo"},
+		"attr_size":         {"6.2m"},
+		"media_id":          {"55"},
+	}
+	r := httptest.NewRequest("POST", "/seller/products/variants/create", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	_ = r.ParseForm()
+	got, err := productVariantFromForm(r, true)
+	if err != nil {
+		t.Fatalf("productVariantFromForm failed: %v", err)
+	}
+	if got.PriceCents != 149950 || got.CompareAtCents == nil || *got.CompareAtCents != 199900 ||
+		got.CostPriceCents == nil || *got.CostPriceCents != 80000 || got.InitialStock != 4 ||
+		got.MediaID == nil || *got.MediaID != 55 || got.Attributes["color"] != "Indigo" {
+		t.Fatalf("unexpected parsed variant: %+v", got)
+	}
+
+	draftForm := url.Values{
+		"variant_row_name[]":            {"Maroon"},
+		"variant_row_sku[]":             {"wc-mrn"},
+		"variant_row_price_rupees[]":    {"1699"},
+		"variant_row_initial_stock[]":   {"3"},
+		"variant_row_color[]":           {"Maroon"},
+		"variant_row_size[]":            {"6.2m"},
+		"variant_row_weight_g[]":        {"450"},
+		"variant_row_length_cm[]":       {"24"},
+		"variant_row_width_cm[]":        {"18"},
+		"variant_row_height_cm[]":       {"10"},
+	}
+	dr := httptest.NewRequest("POST", "/seller/products", strings.NewReader(draftForm.Encode()))
+	dr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	_ = dr.ParseForm()
+	primary := domaincommerce.ProductVariantInput{Name: "Indigo", SKU: "WC-IND", PriceCents: 149900, InitialStock: 2}
+	staged, err := stagedDraftVariantsFromForm(dr, primary)
+	if err != nil || len(staged) != 2 {
+		t.Fatalf("stagedDraftVariantsFromForm got %d err=%v", len(staged), err)
+	}
+	if staged[1].SKU != "WC-MRN" || staged[1].PriceCents != 169900 || staged[1].Parcel == nil || staged[1].Parcel.WeightGrams != 450 {
+		t.Fatalf("unexpected staged second variant: %+v", staged[1])
+	}
+}
 
 func TestInventoryAdjustmentDirectionAndLegacyDelta(t *testing.T) {
 	for _, test := range []struct {

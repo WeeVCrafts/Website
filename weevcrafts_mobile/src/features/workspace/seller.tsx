@@ -16,11 +16,13 @@ import type {
   FitResultData,
   PackagingSetup,
   ProductOption,
+  SellerDraftVariantInput,
   SellerInventoryRow,
   SellerOrderRow,
   SellerOrderView,
   SellerProductDraft,
   SellerReportSummary,
+  SellerVariantRow,
 } from '@/api/seller';
 import { makeIdempotencyKey, WorkspaceError } from '@/api/workspace';
 import { money } from '@/features/catalog/catalog-grid';
@@ -740,12 +742,12 @@ function FitResult({ fit }: { fit: FitResultData }) {
 }
 
 export function SellerCatalogScreen() {
-  const { productId } = useLocalSearchParams<{ productId?: string }>();
+  const { productId, tab } = useLocalSearchParams<{ productId?: string; tab?: string }>();
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'pending_review' | 'draft' | 'rejected' | 'archived'>('all');
   const [search, setSearch] = useState('');
   const query = useWorkspaceQuery<SellerProductDraft[]>('/seller/products');
 
-  if (productId) return <SellerProductEditor productId={productId} />;
+  if (productId) return <SellerProductEditor productId={productId} initialTab={tab} />;
 
   const q = search.trim().toLowerCase();
   const products = (query.data ?? []).map(p=>p.status==='approved'?{...p,status:'active'}:p);
@@ -803,19 +805,42 @@ export function SellerCatalogScreen() {
                 <Text style={[workspaceStyles.emphasis, { flex: 1 }]}>{p.name}</Text>
                 <StatusBadge status={p.status} />
               </View>
-              <DetailRow label="Price" value={money(p.price_cents)} />
-              <DetailRow label="Stock & category" value={`${p.stock} avail · ${p.category_name || p.category_slug}`} />
-              <Action
-                label="Listing details"
-                secondary
-                compact
-                onPress={() =>
-                  router.push({
-                    pathname: '/workspace/[section]',
-                    params: { section: 'sellerCatalog', productId: String(p.id) },
-                  })
+              <DetailRow
+                label="Price & options"
+                value={
+                  (p.price_max_cents && p.price_min_cents && p.price_max_cents > p.price_min_cents
+                    ? `${money(p.price_min_cents)} – ${money(p.price_max_cents)}`
+                    : money(p.price_cents)) +
+                  (p.variant_count && p.variant_count > 1 ? ` · ${p.variant_count} variants` : ' · 1 option')
                 }
               />
+              <DetailRow label="Stock & category" value={`${p.stock} avail · ${p.category_name || p.category_slug}`} />
+              <View style={workspaceStyles.row}>
+                <Action
+                  label="Listing details"
+                  secondary
+                  compact
+                  onPress={() =>
+                    router.push({
+                      pathname: '/workspace/[section]',
+                      params: { section: 'sellerCatalog', productId: String(p.id) },
+                    })
+                  }
+                />
+                {p.status !== 'archived' ? (
+                  <Action
+                    label={p.variant_count && p.variant_count > 1 ? `Variants (${p.variant_count})` : 'Variants'}
+                    secondary
+                    compact
+                    onPress={() =>
+                      router.push({
+                        pathname: '/workspace/[section]',
+                        params: { section: 'sellerCatalog', productId: String(p.id), tab: 'variants' },
+                      })
+                    }
+                  />
+                ) : null}
+              </View>
             </Card>
           ));
         }}
@@ -824,26 +849,20 @@ export function SellerCatalogScreen() {
   );
 }
 
-type SellerVariantRow = {
-  ID: number;
-  Name: string;
-  SKU: string;
-  PriceCents: number;
-  CompareAtCents?: number;
-  Available?: number;
-};
-
-function SellerProductEditor({ productId }: { productId: string }) {
+function SellerProductEditor({ productId, initialTab }: { productId: string; initialTab?: string }) {
   const { account, request } = useAccount();
-  const [page,setPage]=useState<'details'|'edit'|'variants'|'photos'|'submitted'>('details');
-  const [photo,setPhoto]=useState<ImagePicker.ImagePickerAsset|null>(null);
-  const [decision,setDecision] = useState<'archive'|'submit'|'restore'|null>(null);
-  const [story,setStoryStep] = useState(false);
+  const resolvedInitialTab =
+    initialTab === 'variants' || initialTab === 'edit' || initialTab === 'photos' ? initialTab : 'details';
+  const [page, setPage] = useState<'details' | 'edit' | 'variants' | 'photos' | 'submitted'>(resolvedInitialTab);
+  const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [decision, setDecision] = useState<'archive' | 'submit' | 'restore' | null>(null);
+  const [story, setStoryStep] = useState(false);
+  const [showArchivedVariants, setShowArchivedVariants] = useState(false);
   const isNew = productId === 'new';
   const detailQuery = useWorkspaceQuery<{
     product: SellerProductDraft & { preparation_days?: number };
     variants?: SellerVariantRow[] | null;
-    media: { id: number; url: string; is_primary: boolean; status: string }[];
+    media: { id: number; url: string; is_primary: boolean; status: string; content_type?: string }[];
   }>(`/seller/products/${encodeURIComponent(productId)}`, !isNew);
 
   const [name, setName] = useState<string | null>(null);
@@ -851,6 +870,10 @@ function SellerProductEditor({ productId }: { productId: string }) {
   const [priceRupees, setPriceRupees] = useState<string | null>(null);
   const [compareRupees, setCompareRupees] = useState<string | null>(null);
   const [sku, setSku] = useState<string | null>(null);
+  const [initialVariantName, setInitialVariantName] = useState('');
+  const [initialVariantColor, setInitialVariantColor] = useState('');
+  const [initialVariantSize, setInitialVariantSize] = useState('');
+  const [stagedVariants, setStagedVariants] = useState<SellerDraftVariantInput[]>([]);
   const [stock, setStock] = useState('1');
   const [prepDays, setPrepDays] = useState<string | null>(null);
   const [description, setDescription] = useState<string | null>(null);
@@ -858,11 +881,24 @@ function SellerProductEditor({ productId }: { productId: string }) {
   const [returnDays, setReturnDays] = useState<string | null>(null);
   const [categories, setCategories] = useState<PublicCategory[]>([]);
 
-  const [variantModal, setVariantModal] = useState<{ mode: 'create' | 'edit'; v?: SellerVariantRow } | null>(null);
+  const [variantModal, setVariantModal] = useState<{
+    mode: 'create' | 'edit' | 'draft-create' | 'draft-edit';
+    v?: SellerVariantRow;
+    draftIdx?: number;
+  } | null>(null);
   const [vName, setVName] = useState('');
   const [vSku, setVSku] = useState('');
+  const [vColor, setVColor] = useState('');
+  const [vSize, setVSize] = useState('');
   const [vPrice, setVPrice] = useState('');
+  const [vCompareAt, setVCompareAt] = useState('');
+  const [vCost, setVCost] = useState('');
   const [vStock, setVStock] = useState('1');
+  const [vMediaId, setVMediaId] = useState<number | null>(null);
+  const [vWeight, setVWeight] = useState('');
+  const [vLen, setVLen] = useState('');
+  const [vWid, setVWid] = useState('');
+  const [vHei, setVHei] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -879,6 +915,10 @@ function SellerProductEditor({ productId }: { productId: string }) {
   }, []);
 
   const existing = detailQuery.data?.product;
+  const allVariants = detailQuery.data?.variants ?? [];
+  const activeVariants = allVariants.filter((v) => v.Status !== 'archived');
+  const archivedVariants = allVariants.filter((v) => v.Status === 'archived');
+  const multiVariantMode = !isNew && activeVariants.length > 1;
   const effName = name ?? existing?.name ?? '';
   const effCategory = categorySlug ?? existing?.category_slug ?? 'crafts';
   const effPrice = priceRupees ?? (existing ? String(existing.price_cents / 100) : '');
@@ -894,14 +934,22 @@ function SellerProductEditor({ productId }: { productId: string }) {
     setError('');
     setNotice('');
     try {
-      if (!/^\d+(?:\.\d{1,2})?$/.test(effPrice.trim()) || Number(effPrice)<=0) throw new Error('Enter a positive price with up to two decimal places.');
-      if (effCompare.trim() && (!/^\d+(?:\.\d{1,2})?$/.test(effCompare.trim()) || Number(effCompare)<Number(effPrice))) throw new Error('MRP must be at least the selling price.');
+      if (!multiVariantMode) {
+        if (!/^\d+(?:\.\d{1,2})?$/.test(effPrice.trim()) || Number(effPrice) <= 0)
+          throw new Error('Enter a positive price with up to two decimal places.');
+        if (effCompare.trim() && (!/^\d+(?:\.\d{1,2})?$/.test(effCompare.trim()) || Number(effCompare) < Number(effPrice)))
+          throw new Error('MRP must be at least the selling price.');
+      }
       if (!effDesc.trim()) throw new Error('Add a craft story or description.');
-      if(isNew && (!/^\d+$/.test(stock) || Number(stock)>100000))throw new Error('Enter stock from 0 to 100,000.');
-      if(!/^\d+$/.test(effPrepDays) || (effReturnable && !/^[1-9]\d*$/.test(effReturnDays)))throw new Error('Check dispatch and return days.');
-      const priceCents = Math.round(Number(effPrice) * 100);
+      if (isNew && (!/^\d+$/.test(stock) || Number(stock) > 100000)) throw new Error('Enter stock from 0 to 100,000.');
+      if (!/^\d+$/.test(effPrepDays) || (effReturnable && !/^[1-9]\d*$/.test(effReturnDays)))
+        throw new Error('Check dispatch and return days.');
+      const priceCents = Math.round(Number(effPrice || '0') * 100);
       const compareCents = Number(effCompare) > 0 ? Math.round(Number(effCompare) * 100) : null;
-      const body = {
+      const initAttrs: Record<string, string> = {};
+      if (initialVariantColor.trim()) initAttrs.color = initialVariantColor.trim();
+      if (initialVariantSize.trim()) initAttrs.size = initialVariantSize.trim();
+      const body: Record<string, unknown> = {
         Name: effName.trim(),
         CategorySlug: effCategory,
         CategoryName: categories.find((c) => c.slug === effCategory)?.name || 'Crafts',
@@ -910,12 +958,30 @@ function SellerProductEditor({ productId }: { productId: string }) {
         CompareAtCents: compareCents,
         SKU: effSku.trim(),
         InitialStock: Math.max(0, Number.parseInt(stock || '0', 10) || 0),
-        PreparationDays: isNew || prepDays!==null ? Number(effPrepDays) : undefined,
+        PreparationDays: isNew || prepDays !== null ? Number(effPrepDays) : undefined,
         Returnable: effReturnable,
         ReturnWindowDays: effReturnable ? Math.max(1, Number.parseInt(effReturnDays || '7', 10) || 7) : 0,
         DeliveryLabel: existing?.delivery_label || 'Delivery to serviceable PIN codes in India',
-        ProductType: existing?.product_type, CraftAttributes: existing?.craft_attributes, SearchTags: existing?.search_tags,
+        ProductType: existing?.product_type,
+        CraftAttributes: existing?.craft_attributes,
+        SearchTags: existing?.search_tags,
+        PreserveVariants: multiVariantMode,
       };
+      if (isNew) {
+        if (initialVariantName.trim()) body.InitialVariantName = initialVariantName.trim();
+        if (Object.keys(initAttrs).length) body.InitialVariantAttributes = initAttrs;
+        if (stagedVariants.length > 0) {
+          const primaryVariant: SellerDraftVariantInput = {
+            Name: initialVariantName.trim() || (Object.values(initAttrs).join(' / ') || 'Default variant'),
+            SKU: effSku.trim(),
+            PriceCents: priceCents,
+            CompareAtCents: compareCents,
+            InitialStock: Math.max(0, Number.parseInt(stock || '0', 10) || 0),
+            Attributes: Object.keys(initAttrs).length ? initAttrs : undefined,
+          };
+          body.Variants = [primaryVariant, ...stagedVariants];
+        }
+      }
       if (isNew) {
         const created = await request<SellerProductDraft>('/seller/products', { method: 'POST', body });
         hapticSuccess();
@@ -1032,22 +1098,144 @@ function SellerProductEditor({ productId }: { productId: string }) {
     }
   };
 
+  const openVariantModal = (mode: 'create' | 'edit' | 'draft-create' | 'draft-edit', v?: SellerVariantRow, draftIdx?: number) => {
+    setError('');
+    if (mode === 'edit' && v) {
+      setVName(v.Name);
+      setVSku(v.SKU);
+      setVColor(v.attributes?.color ?? '');
+      setVSize(v.attributes?.size ?? '');
+      setVPrice(String(v.PriceCents / 100));
+      setVCompareAt(v.CompareAtCents && v.CompareAtCents > 0 ? String(v.CompareAtCents / 100) : '');
+      setVCost(v.CostPriceCents != null ? String(v.CostPriceCents / 100) : '');
+      setVStock(String(v.Available ?? 0));
+      setVMediaId(v.media_id ?? null);
+      setVWeight(v.Parcel?.WeightGrams ? String(v.Parcel.WeightGrams) : '');
+      setVLen(v.Parcel?.LengthCM ? String(v.Parcel.LengthCM) : '');
+      setVWid(v.Parcel?.WidthCM ? String(v.Parcel.WidthCM) : '');
+      setVHei(v.Parcel?.HeightCM ? String(v.Parcel.HeightCM) : '');
+    } else if (mode === 'draft-edit' && draftIdx !== undefined && stagedVariants[draftIdx]) {
+      const dv = stagedVariants[draftIdx];
+      setVName(dv.Name);
+      setVSku(dv.SKU);
+      setVColor(dv.Attributes?.color ?? '');
+      setVSize(dv.Attributes?.size ?? '');
+      setVPrice(String(dv.PriceCents / 100));
+      setVCompareAt(dv.CompareAtCents ? String(dv.CompareAtCents / 100) : '');
+      setVCost(dv.CostPriceCents != null ? String(dv.CostPriceCents / 100) : '');
+      setVStock(String(dv.InitialStock));
+      setVMediaId(null);
+      setVWeight(dv.Parcel?.WeightGrams ? String(dv.Parcel.WeightGrams) : '');
+      setVLen(dv.Parcel?.LengthCM ? String(dv.Parcel.LengthCM) : '');
+      setVWid(dv.Parcel?.WidthCM ? String(dv.Parcel.WidthCM) : '');
+      setVHei(dv.Parcel?.HeightCM ? String(dv.Parcel.HeightCM) : '');
+    } else {
+      setVName('');
+      setVSku('');
+      setVColor('');
+      setVSize('');
+      setVPrice(effPrice);
+      setVCompareAt(effCompare);
+      setVCost('');
+      setVStock('5');
+      setVMediaId(null);
+      setVWeight('');
+      setVLen('');
+      setVWid('');
+      setVHei('');
+    }
+    setVariantModal({ mode, v, draftIdx });
+  };
+
   const saveVariant = async () => {
     if (!variantModal) return;
-    const cents = Math.round((Number(vPrice) || 0) * 100);
-    if (variantModal.mode==='create' && (!/^\d+$/.test(vStock) || Number(vStock)>100000)){setError('Stock must be a whole number between 0 and 100,000.');return;}
-    if (!vName.trim() || !vSku.trim() || !Number.isSafeInteger(cents) || cents <= 0) {
-      setError('Variant name, SKU, and positive price are required.');
+    if (!/^\d+(?:\.\d{1,2})?$/.test(vPrice.trim()) || Number(vPrice) <= 0) {
+      setError('Enter a positive selling price with up to two decimal places.');
       return;
     }
+    const cents = Math.round(Number(vPrice) * 100);
+    let compareAtCents: number | null = null;
+    if (vCompareAt.trim()) {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(vCompareAt.trim()) || Number(vCompareAt) < Number(vPrice)) {
+        setError('Compare-at MRP must be at least the selling price.');
+        return;
+      }
+      if (Number(vCompareAt) > 0) compareAtCents = Math.round(Number(vCompareAt) * 100);
+    }
+    let costCents: number | null = null;
+    if (vCost.trim()) {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(vCost.trim()) || Number(vCost) < 0) {
+        setError('Unit cost must be a valid non-negative rupee amount.');
+        return;
+      }
+      costCents = Math.round(Number(vCost) * 100);
+    }
+    const isCreate = variantModal.mode === 'create' || variantModal.mode === 'draft-create';
+    if (isCreate && (!/^\d+$/.test(vStock) || Number(vStock) > 100000)) {
+      setError('Stock must be a whole number between 0 and 100,000.');
+      return;
+    }
+    const isDraftMode = variantModal.mode === 'draft-create' || variantModal.mode === 'draft-edit';
+    if (!vName.trim() && !vColor.trim() && !vSize.trim()) {
+      setError('Enter an option name or colour/size attribute.');
+      return;
+    }
+    if (!isDraftMode && !vSku.trim()) {
+      setError('SKU is required.');
+      return;
+    }
+    let parcel: SellerDraftVariantInput['Parcel'] | undefined;
+    if (vWeight.trim() || vLen.trim() || vWid.trim() || vHei.trim()) {
+      const w = Number.parseInt(vWeight, 10);
+      const l = Number.parseInt(vLen, 10);
+      const wi = Number.parseInt(vWid, 10);
+      const h = Number.parseInt(vHei, 10);
+      if (!w || w < 100 || w > 50000 || !l || l < 1 || l > 200 || !wi || wi < 1 || wi > 200 || !h || h < 1 || h > 200) {
+        setError('Enter packed weight (100–50000g) and all three dimensions (1–200cm).');
+        return;
+      }
+      parcel = { WeightGrams: w, LengthCM: l, WidthCM: wi, HeightCM: h };
+    }
+    const attrs: Record<string, string> = {};
+    if (vColor.trim()) attrs.color = vColor.trim();
+    if (vSize.trim()) attrs.size = vSize.trim();
+    const resolvedName = vName.trim() || [attrs.color, attrs.size].filter(Boolean).join(' / ');
+
+    if (isDraftMode) {
+      const draftItem: SellerDraftVariantInput = {
+        Name: resolvedName,
+        SKU: vSku.trim().toUpperCase(),
+        PriceCents: cents,
+        CompareAtCents: compareAtCents,
+        CostPriceCents: costCents,
+        InitialStock: Math.max(0, Number.parseInt(vStock || '0', 10) || 0),
+        Attributes: Object.keys(attrs).length ? attrs : undefined,
+        Parcel: parcel,
+      };
+      setStagedVariants((prev) =>
+        variantModal.mode === 'draft-edit' && variantModal.draftIdx !== undefined
+          ? prev.map((item, idx) => (idx === variantModal.draftIdx ? draftItem : item))
+          : [...prev, draftItem],
+      );
+      hapticSuccess();
+      setVariantModal(null);
+      setError('');
+      return;
+    }
+
     setBusy(true);
     setError('');
     try {
-      const body = {
-        Name: vName.trim(),
+      const body: Record<string, unknown> = {
+        Name: resolvedName,
         SKU: vSku.trim(),
         PriceCents: cents,
+        CompareAtCents: compareAtCents,
+        CostPriceCents: costCents,
         InitialStock: Math.max(0, Number.parseInt(vStock || '0', 10) || 0),
+        Attributes: attrs,
+        MediaID: vMediaId,
+        Parcel: parcel ?? null,
       };
       if (variantModal.mode === 'create') {
         await request(`/seller/products/${encodeURIComponent(productId)}/variants`, { method: 'POST', body });
@@ -1062,6 +1250,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
       setNotice('Variant saved.');
       await detailQuery.refetch();
     } catch (e) {
+      hapticError();
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -1074,8 +1263,26 @@ function SellerProductEditor({ productId }: { productId: string }) {
     try {
       await request(`/seller/products/${encodeURIComponent(productId)}/variants/${vid}`, { method: 'DELETE' });
       hapticSuccess();
+      setNotice('Variant archived.');
       await detailQuery.refetch();
     } catch (e) {
+      hapticError();
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreVariant = async (vid: number) => {
+    setBusy(true);
+    setError('');
+    try {
+      await request(`/seller/products/${encodeURIComponent(productId)}/variants/${vid}/restore`, { method: 'POST' });
+      hapticSuccess();
+      setNotice('Variant restored.');
+      await detailQuery.refetch();
+    } catch (e) {
+      hapticError();
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -1116,11 +1323,54 @@ function SellerProductEditor({ productId }: { productId: string }) {
         ) : (
           <Field label="Category slug" value={effCategory} onChangeText={setCategorySlug} />
         )}
-        <Field label="Price (₹)" value={effPrice} onChangeText={setPriceRupees} keyboardType="numeric" />
-        <Field label="Compare-at MRP (₹ optional)" value={effCompare} onChangeText={setCompareRupees} keyboardType="numeric" />
-        <Field label="SKU (optional)" value={effSku} onChangeText={setSku} autoCapitalize="characters" />
-        {isNew ? <Field label="Initial stock" value={stock} onChangeText={setStock} keyboardType="number-pad" /> : null}
+        {multiVariantMode ? (
+          <Card accent>
+            <Subheading>Multi-variant pricing active</Subheading>
+            <Copy>This listing has {activeVariants.length} active options. Edit per-option prices and SKUs in the Variants tab.</Copy>
+            <Action compact secondary label="Manage Variants" onPress={() => setPage('variants')} />
+          </Card>
+        ) : (
+          <>
+            <Field label="Price (₹)" value={effPrice} onChangeText={setPriceRupees} keyboardType="numeric" />
+            <Field label="Compare-at MRP (₹ optional)" value={effCompare} onChangeText={setCompareRupees} keyboardType="numeric" />
+            <Field label="SKU (optional)" value={effSku} onChangeText={setSku} autoCapitalize="characters" />
+          </>
+        )}
+        {isNew ? (
+          <>
+            <Field label="Initial stock" value={stock} onChangeText={setStock} keyboardType="number-pad" />
+            <Field label="Primary option name (optional)" value={initialVariantName} onChangeText={setInitialVariantName} placeholder="e.g. Royal Maroon / 6.2m" />
+            <Field label="Primary colour / finish (optional)" value={initialVariantColor} onChangeText={setInitialVariantColor} placeholder="e.g. Royal Maroon" />
+            <Field label="Primary size / spec (optional)" value={initialVariantSize} onChangeText={setInitialVariantSize} placeholder="e.g. 6.2m / M" />
+          </>
+        ) : null}
         <Field label="Dispatch prep days" value={effPrepDays} onChangeText={setPrepDays} keyboardType="number-pad" />
+        {isNew ? (
+          <Card>
+            <SectionHeader
+              title={`Extra variant options (${stagedVariants.length})`}
+              right={<Action compact secondary label="Add variant" onPress={() => openVariantModal('draft-create')} />}
+            />
+            {stagedVariants.length ? (
+              stagedVariants.map((sv, idx) => (
+                <View key={`staged-${idx}`} style={{ gap: 6, paddingTop: 8, borderTopWidth: 0.5, borderTopColor: colors.border }}>
+                  <DetailRow label={`${sv.Name}${sv.SKU ? ` (${sv.SKU})` : ''}`} value={`${money(sv.PriceCents)} · ${sv.InitialStock} avail`} />
+                  <View style={workspaceStyles.row}>
+                    <Action compact secondary label="Edit" onPress={() => openVariantModal('draft-edit', undefined, idx)} />
+                    <Action
+                      compact
+                      danger
+                      label="Remove"
+                      onPress={() => setStagedVariants((prev) => prev.filter((_, i) => i !== idx))}
+                    />
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Copy>Add extra colours, sizes, or weaves before saving your first draft.</Copy>
+            )}
+          </Card>
+        ) : null}
         {isNew ? <Action label="Continue" disabled={!effName.trim() || !(Number(effPrice)>0)} onPress={()=>setStoryStep(true)}/> : null}
         </> : null}
         {!isNew || story ? <>
@@ -1141,38 +1391,46 @@ function SellerProductEditor({ productId }: { productId: string }) {
         <>
           {page==='variants'?<Card>
             <SectionHeader
-              title={`Variants (${detailQuery.data?.variants?.length ?? 0})`}
+              title={`Variants (${activeVariants.length} active)`}
               right={
                 <Action
                   compact
                   secondary
                   label="Add variant"
-                  onPress={() => {
-                    setVName('');
-                    setVSku('');
-                    setVPrice(effPrice);
-                    setVStock('5');
-                    setVariantModal({ mode: 'create' });
-                  }}
+                  onPress={() => openVariantModal('create')}
                 />
               }
             />
-            {detailQuery.data?.variants?.length ? (
-              detailQuery.data.variants.map((v) => (
-                <View key={v.ID} style={{ gap: 6, paddingTop: 8, borderTopWidth: 0.5, borderTopColor: colors.border }}>
-                  <DetailRow label={`${v.Name} (${v.SKU})`} value={`${money(v.PriceCents)} · ${v.Available ?? 0} avail`} />
+            {activeVariants.length ? (
+              activeVariants.map((v) => (
+                <View key={v.ID} style={{ gap: 6, paddingTop: 10, borderTopWidth: 0.5, borderTopColor: colors.border }}>
+                  <View style={workspaceStyles.between}>
+                    {v.image_url ? <ProductThumb path={v.image_url} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={workspaceStyles.emphasis}>{v.Name}</Text>
+                      <Copy>
+                        SKU: {v.SKU}
+                        {v.attributes?.color ? ` · ${v.attributes.color}` : ''}
+                        {v.attributes?.size ? ` · ${v.attributes.size}` : ''}
+                      </Copy>
+                    </View>
+                    <StatusBadge status={v.Status || 'active'} />
+                  </View>
+                  <DetailRow
+                    label="Price"
+                    value={
+                      money(v.PriceCents) +
+                      (v.CompareAtCents && v.CompareAtCents > v.PriceCents ? ` (MRP ${money(v.CompareAtCents)})` : '')
+                    }
+                  />
+                  <DetailRow label="Stock" value={`${v.Available ?? 0} avail · ${v.Reserved ?? 0} reserved`} />
                   <View style={workspaceStyles.row}>
+                    <Action compact secondary label="Edit" onPress={() => openVariantModal('edit', v)} />
                     <Action
                       compact
                       secondary
-                      label="Edit"
-                      onPress={() => {
-                        setVName(v.Name);
-                        setVSku(v.SKU);
-                        setVPrice(String(v.PriceCents / 100));
-                        setVStock(String(v.Available ?? 0));
-                        setVariantModal({ mode: 'edit', v });
-                      }}
+                      label="Stock"
+                      onPress={() => openStudio('sellerInventory', { sku: v.SKU })}
                     />
                     <Action compact danger label="Archive" disabled={busy} onPress={() => void archiveVariant(v.ID)} />
                   </View>
@@ -1181,6 +1439,28 @@ function SellerProductEditor({ productId }: { productId: string }) {
             ) : (
               <Copy>Single default SKU active.</Copy>
             )}
+            {archivedVariants.length > 0 ? (
+              <View style={{ gap: 8, paddingTop: 10, borderTopWidth: 0.5, borderTopColor: colors.border }}>
+                <Action
+                  compact
+                  secondary
+                  label={`${showArchivedVariants ? 'Hide' : 'Show'} archived options (${archivedVariants.length})`}
+                  onPress={() => setShowArchivedVariants((prev) => !prev)}
+                />
+                {showArchivedVariants
+                  ? archivedVariants.map((v) => (
+                      <View key={v.ID} style={{ gap: 6, paddingTop: 8, opacity: 0.85 }}>
+                        <View style={workspaceStyles.between}>
+                          <Text style={workspaceStyles.emphasis}>{v.Name} ({v.SKU})</Text>
+                          <StatusBadge status="archived" />
+                        </View>
+                        <DetailRow label="Saved price" value={money(v.PriceCents)} />
+                        <Action compact secondary label="Restore" disabled={busy} onPress={() => void restoreVariant(v.ID)} />
+                      </View>
+                    ))
+                  : null}
+              </View>
+            ) : null}
           </Card>:null}
 
           {page==='photos'?<Card>
@@ -1238,7 +1518,7 @@ function SellerProductEditor({ productId }: { productId: string }) {
         extraContent={existing ? <Card><Subheading>{existing.name}</Subheading>
           <DetailRow label="Saved price" value={money(existing.price_cents)}/>
           <DetailRow label="Available stock" value={String(existing.stock)}/>
-          <DetailRow label="Variants" value={detailQuery.data?.variants?.length ?? 0}/>
+          <DetailRow label="Variants" value={activeVariants.length || (detailQuery.data?.variants?.length ?? 0)}/>
           <DetailRow label="Photos" value={detailQuery.data?.media?.length ?? 0}/>
           <DetailRow label="Returns" value={existing.returnable ? (existing.return_window_days ?? 7)+' days':'Non-returnable'}/></Card>:null}
         confirmLabel={decision==='submit'?'Submit for review':decision==='archive'?'Archive':'Restore'}
@@ -1246,13 +1526,54 @@ function SellerProductEditor({ productId }: { productId: string }) {
         onConfirm={()=>{if(decision) void runLifecycle(decision);setDecision(null);}}/>
       <SheetModal
         visible={variantModal !== null}
-        title={variantModal?.mode === 'create' ? 'Add product variant' : 'Edit variant'}
+        title={
+          variantModal?.mode === 'create' || variantModal?.mode === 'draft-create'
+            ? 'Add product variant'
+            : 'Edit variant'
+        }
         onClose={() => setVariantModal(null)}
       >
-        <Field label="Variant name" value={vName} onChangeText={setVName} placeholder="e.g. Natural Indigo 2m" />
-        <Field label="SKU" value={vSku} onChangeText={setVSku} autoCapitalize="characters" />
-        <Field label="Price (₹)" value={vPrice} onChangeText={setVPrice} keyboardType="numeric" />
-        {variantModal?.mode==='create' ? <Field label="Stock" value={vStock} onChangeText={setVStock} keyboardType="number-pad" /> : <Copy>Adjust stock in Inventory to record the reason.</Copy>}
+        <Field label="Variant name *" value={vName} onChangeText={setVName} placeholder="e.g. Natural Indigo 2m" />
+        <Field
+          label={variantModal?.mode === 'draft-create' || variantModal?.mode === 'draft-edit' ? 'SKU (optional)' : 'SKU *'}
+          value={vSku}
+          onChangeText={setVSku}
+          autoCapitalize="characters"
+        />
+        <Field label="Colour / finish (optional)" value={vColor} onChangeText={setVColor} placeholder="e.g. Natural Indigo" />
+        <Field label="Size / spec (optional)" value={vSize} onChangeText={setVSize} placeholder="e.g. 2m / Medium" />
+        <Field label="Selling price (₹) *" value={vPrice} onChangeText={setVPrice} keyboardType="numeric" />
+        <Field label="Compare-at MRP (₹ optional)" value={vCompareAt} onChangeText={setVCompareAt} keyboardType="numeric" />
+        <Field label="Your unit cost (₹ optional)" value={vCost} onChangeText={setVCost} keyboardType="numeric" />
+        {variantModal?.mode === 'create' || variantModal?.mode === 'draft-create' ? (
+          <Field label="Initial stock" value={vStock} onChangeText={setVStock} keyboardType="number-pad" />
+        ) : (
+          <Copy>Adjust live stock in Inventory to record an audit reason.</Copy>
+        )}
+        {!isNew && (detailQuery.data?.media?.filter((m) => !m.content_type || m.content_type.startsWith('image/')).length ?? 0) > 0 ? (
+          <View style={{ gap: 6 }}>
+            <Text style={workspaceStyles.emphasis}>Linked photo (optional)</Text>
+            <ChipBar
+              value={vMediaId ? String(vMediaId) : ''}
+              onChange={(val) => setVMediaId(val ? Number(val) : null)}
+              options={[
+                { label: 'Default cover', value: '' },
+                ...(detailQuery.data?.media ?? [])
+                  .filter((m) => !m.content_type || m.content_type.startsWith('image/'))
+                  .map((m, idx) => ({
+                    label: m.is_primary ? `Photo ${idx + 1} (Cover)` : `Photo ${idx + 1}`,
+                    value: String(m.id),
+                  })),
+              ]}
+            />
+          </View>
+        ) : null}
+        <Field label="Packed weight (g, optional)" value={vWeight} onChangeText={setVWeight} keyboardType="number-pad" placeholder="e.g. 450" />
+        <View style={workspaceStyles.row}>
+          <View style={{ flex: 1 }}><Field label="Length (cm)" value={vLen} onChangeText={setVLen} keyboardType="number-pad" placeholder="24" /></View>
+          <View style={{ flex: 1 }}><Field label="Width (cm)" value={vWid} onChangeText={setVWid} keyboardType="number-pad" placeholder="18" /></View>
+          <View style={{ flex: 1 }}><Field label="Height (cm)" value={vHei} onChangeText={setVHei} keyboardType="number-pad" placeholder="10" /></View>
+        </View>
         <Alert>{error}</Alert>
         <Action label={busy ? 'Saving…' : 'Save variant'} disabled={busy} onPress={() => void saveVariant()} />
       </SheetModal>

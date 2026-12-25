@@ -117,16 +117,16 @@ func defaultCategoryFields() []domain.CategoryAttributeField {
 	}
 }
 
-// DuplicateSellerProduct clones an existing owned product into a new draft product with unique slug & SKU.
+// DuplicateSellerProduct clones an existing owned product and all its active variants into a new draft product with unique slug & SKUs.
 func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, ownerUserID, productID int64) (int64, error) {
 	var newID int64
 	err := WithinTransaction(ctx, r.pool, func(txctx context.Context, tx pgx.Tx) error {
-		var sellerID, variantID int64
-		var slug, brandSlug, categorySlug, name, description, deliveryLabel, imageURL, productType, sku string
+		var sellerID int64
+		var slug, brandSlug, categorySlug, name, description, deliveryLabel, imageURL, productType string
 		var priceCents int64
-		var compareAt, costPrice *int64
-		var useDefault, returnable bool
+		var compareAt *int64
 		var prepDays *int16
+		var returnable bool
 		var returnDays int16
 		var craftAttrs []byte
 		var searchTags []string
@@ -134,19 +134,15 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 			SELECT p.seller_id, p.slug, p.brand_slug, p.category_slug, p.name, p.description,
 			       p.price_cents, p.compare_at_cents, p.delivery_label, p.image_url,
 			       COALESCE(p.product_type,''), COALESCE(p.craft_attributes,'{}'::jsonb), COALESCE(p.search_tags, '{}'::text[]),
-			       p.preparation_days, COALESCE(p.returnable,false), COALESCE(p.return_window_days,0),
-			       pv.id, pv.sku, pv.cost_price_cents, pv.use_seller_parcel_default
+			       p.preparation_days, COALESCE(p.returnable,false), COALESCE(p.return_window_days,0)
 			FROM products p
 			JOIN sellers s ON s.id = p.seller_id
-			JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active'
 			WHERE p.id = $1 AND s.owner_user_id = $2 AND p.listing_removed_at IS NULL
-			ORDER BY pv.id ASC LIMIT 1
 			FOR UPDATE OF p`, productID, ownerUserID).Scan(
 			&sellerID, &slug, &brandSlug, &categorySlug, &name, &description,
 			&priceCents, &compareAt, &deliveryLabel, &imageURL,
 			&productType, &craftAttrs, &searchTags,
 			&prepDays, &returnable, &returnDays,
-			&variantID, &sku, &costPrice, &useDefault,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrForbidden
@@ -154,14 +150,48 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 		if err != nil {
 			return err
 		}
+		type sourceVariant struct {
+			id, priceCents, available                         int64
+			compareAt, costPrice                              *int64
+			name, sku, returnClass, returnClassReq            string
+			attrs                                             []byte
+			sortOrder, weight, length, width, height          int
+			useDefault                                        bool
+		}
+		vRows, err := tx.Query(txctx, `
+			SELECT pv.id, pv.name, pv.sku, pv.price_cents, pv.compare_at_cents, pv.cost_price_cents,
+			       COALESCE(pv.attributes,'{}'::jsonb), pv.sort_order, pv.use_seller_parcel_default,
+			       pv.shipping_weight_g, pv.shipping_length_cm, pv.shipping_width_cm, pv.shipping_height_cm,
+			       pv.return_class, pv.return_class_request, COALESCE(i.available_quantity, 0)
+			FROM product_variants pv
+			LEFT JOIN inventory_stock i ON i.variant_id = pv.id
+			WHERE pv.product_id = $1 AND pv.status = 'active'
+			ORDER BY pv.sort_order ASC, pv.id ASC`, productID)
+		if err != nil {
+			return err
+		}
+		var variants []sourceVariant
+		for vRows.Next() {
+			var sv sourceVariant
+			if scanErr := vRows.Scan(&sv.id, &sv.name, &sv.sku, &sv.priceCents, &sv.compareAt, &sv.costPrice,
+				&sv.attrs, &sv.sortOrder, &sv.useDefault, &sv.weight, &sv.length, &sv.width, &sv.height,
+				&sv.returnClass, &sv.returnClassReq, &sv.available); scanErr != nil {
+				vRows.Close()
+				return scanErr
+			}
+			variants = append(variants, sv)
+		}
+		vRows.Close()
+		if err := vRows.Err(); err != nil {
+			return err
+		}
+		if len(variants) == 0 {
+			return ports.ErrInvalidState
+		}
 		suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
 		newSlug := strings.TrimSuffix(slug, "-") + "-copy-" + suffix
 		if len(newSlug) > 100 {
 			newSlug = newSlug[:85] + "-" + suffix
-		}
-		newSKU := strings.ToUpper(sku) + "-COPY-" + suffix
-		if len(newSKU) > 80 {
-			newSKU = newSKU[:65] + "-" + suffix
 		}
 		newName := strings.TrimSpace(name) + " (Copy)"
 		if len(newName) > 160 {
@@ -170,22 +200,31 @@ func (r *SellerStudioRepository) DuplicateSellerProduct(ctx context.Context, own
 		if err := tx.QueryRow(txctx, `
 			INSERT INTO products(slug,brand_slug,category_slug,name,description,price_cents,compare_at_cents,delivery_label,image_url,seller_id,status,product_type,craft_attributes,search_tags,preparation_days,returnable,return_window_days)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'draft',$11,$12,$13,$14,$15,$16) RETURNING id`,
-			newSlug, brandSlug, categorySlug, newName, description, priceCents, compareAt, deliveryLabel, imageURL, sellerID, productType, craftAttrs, searchTags, prepDays, returnable, returnDays,
+			newSlug, brandSlug, categorySlug, newName, description, variants[0].priceCents, variants[0].compareAt, deliveryLabel, imageURL, sellerID, productType, craftAttrs, searchTags, prepDays, returnable, returnDays,
 		).Scan(&newID); err != nil {
 			return mapCommerceError(err)
 		}
-		var newVariantID int64
-		if err := tx.QueryRow(txctx, `
-			INSERT INTO product_variants(product_id,sku,price_cents,compare_at_cents,cost_price_cents,use_seller_parcel_default)
-			VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-			newID, newSKU, priceCents, compareAt, costPrice, useDefault,
-		).Scan(&newVariantID); err != nil {
-			return mapCommerceError(err)
+		for idx, sv := range variants {
+			newSKU := strings.ToUpper(sv.sku) + "-COPY-" + suffix
+			if idx > 0 {
+				newSKU = fmt.Sprintf("%s-COPY-%s-%d", strings.ToUpper(sv.sku), suffix, idx+1)
+			}
+			if len(newSKU) > 80 {
+				newSKU = newSKU[:60] + "-" + suffix + fmt.Sprintf("-%d", idx+1)
+			}
+			var newVariantID int64
+			if err := tx.QueryRow(txctx, `
+				INSERT INTO product_variants(product_id,name,sku,price_cents,compare_at_cents,cost_price_cents,attributes,sort_order,use_seller_parcel_default,shipping_weight_g,shipping_length_cm,shipping_width_cm,shipping_height_cm,return_class,return_class_request)
+				VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+				newID, sv.name, newSKU, sv.priceCents, sv.compareAt, sv.costPrice, sv.attrs, sv.sortOrder, sv.useDefault, sv.weight, sv.length, sv.width, sv.height, sv.returnClass, sv.returnClassReq,
+			).Scan(&newVariantID); err != nil {
+				return mapCommerceError(err)
+			}
+			if _, err := tx.Exec(txctx, `INSERT INTO inventory_stock(variant_id,available_quantity) VALUES($1, $2)`, newVariantID, sv.available); err != nil {
+				return err
+			}
 		}
-		if _, err := tx.Exec(txctx, `INSERT INTO inventory_stock(variant_id,available_quantity) SELECT $1, COALESCE((SELECT available_quantity FROM inventory_stock WHERE variant_id=$2), 0)`, newVariantID, variantID); err != nil {
-			return err
-		}
-		meta, _ := json.Marshal(map[string]any{"source_product_id": productID, "duplicated_product_id": newID})
+		meta, _ := json.Marshal(map[string]any{"source_product_id": productID, "duplicated_product_id": newID, "variant_count": len(variants)})
 		_, err = tx.Exec(txctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'catalog.product_duplicated','product',$2,$3,$4)`, fmt.Sprint(ownerUserID), fmt.Sprint(newID), ports.RequestID(txctx), meta)
 		return err
 	})

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -72,11 +73,22 @@ func (s *CatalogService) CreateDraft(ctx context.Context, ownerUserID int64, inp
 		return domaincommerce.ManagedProduct{}, ports.ErrForbidden
 	}
 	input, err := normalizeDraft(input)
-	if err != nil || ownerUserID <= 0 {
+	if err != nil {
+		if errors.Is(err, ports.ErrDuplicateSKU) || errors.Is(err, ErrInvalidProductVariant) || errors.Is(err, ports.ErrShippingInput) {
+			return domaincommerce.ManagedProduct{}, err
+		}
+		return domaincommerce.ManagedProduct{}, ErrInvalidProduct
+	}
+	if ownerUserID <= 0 {
 		return domaincommerce.ManagedProduct{}, ErrInvalidProduct
 	}
 	if input.InitialStock > 0 && !s.sellerAllowed(ctx, ownerUserID, domaincommerce.SellerPermissionInventoryWrite) {
 		return domaincommerce.ManagedProduct{}, ports.ErrForbidden
+	}
+	for _, variant := range input.Variants {
+		if variant.InitialStock > 0 && !s.sellerAllowed(ctx, ownerUserID, domaincommerce.SellerPermissionInventoryWrite) {
+			return domaincommerce.ManagedProduct{}, ports.ErrForbidden
+		}
 	}
 	product, err := s.repository.CreateDraft(ctx, ownerUserID, input)
 	if err != nil {
@@ -116,6 +128,13 @@ func (s *CatalogService) UpdateDraft(ctx context.Context, ownerUserID, productID
 	}
 	if input.SKU == "" {
 		input.SKU = current.SKU
+	}
+	if input.PriceCents == 0 && input.PreserveVariants {
+		input.PriceCents = current.PriceCents
+		if current.HasCompareAt {
+			c := current.CompareAtCents
+			input.CompareAtCents = &c
+		}
 	}
 	if input.BrandSlug == "" {
 		input.BrandSlug = current.BrandSlug
@@ -168,6 +187,13 @@ func (s *CatalogService) UpdateAdminProduct(ctx context.Context, actorID, produc
 	}
 	if input.SKU == "" {
 		input.SKU = current.SKU
+	}
+	if input.PriceCents == 0 && input.PreserveVariants {
+		input.PriceCents = current.PriceCents
+		if current.HasCompareAt {
+			c := current.CompareAtCents
+			input.CompareAtCents = &c
+		}
 	}
 	if input.BrandSlug == "" {
 		input.BrandSlug = current.BrandSlug
@@ -228,6 +254,17 @@ func (s *CatalogService) ArchiveSellerProductVariant(ctx context.Context, ownerU
 	return s.repository.ArchiveSellerProductVariant(ctx, ownerUserID, productID, variantID, reason)
 }
 
+func (s *CatalogService) RestoreSellerProductVariant(ctx context.Context, ownerUserID, productID, variantID int64, reason string) error {
+	if productID <= 0 || variantID <= 0 || !s.sellerAllowed(ctx, ownerUserID, domaincommerce.SellerPermissionProductWrite) {
+		return ports.ErrForbidden
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) < 4 || len(reason) > 1000 {
+		return ErrInvalidProductVariant
+	}
+	return s.repository.RestoreSellerProductVariant(ctx, ownerUserID, productID, variantID, reason)
+}
+
 func (s *CatalogService) AdminProductVariants(ctx context.Context, actorID, productID int64) ([]domaincommerce.ProductVariant, error) {
 	if productID <= 0 || s.roles == nil || !s.allowed(ctx, actorID, domainidentity.RoleSuperAdmin, domainidentity.RoleAdmin) {
 		return nil, ports.ErrForbidden
@@ -266,6 +303,17 @@ func (s *CatalogService) ArchiveAdminProductVariant(ctx context.Context, actorID
 		return ErrInvalidProductVariant
 	}
 	return s.repository.ArchiveAdminProductVariant(ctx, actorID, productID, variantID, reason)
+}
+
+func (s *CatalogService) RestoreAdminProductVariant(ctx context.Context, actorID, productID, variantID int64, reason string) error {
+	if productID <= 0 || variantID <= 0 || s.roles == nil || !s.allowed(ctx, actorID, domainidentity.RoleSuperAdmin, domainidentity.RoleAdmin) {
+		return ports.ErrForbidden
+	}
+	reason = strings.TrimSpace(reason)
+	if len(reason) < 4 || len(reason) > 1000 {
+		return ErrInvalidProductVariant
+	}
+	return s.repository.RestoreAdminProductVariant(ctx, actorID, productID, variantID, reason)
 }
 
 func (s *CatalogService) ArchiveSellerProduct(ctx context.Context, ownerUserID, productID int64, reason string) error {
@@ -469,6 +517,56 @@ func normalizeDraft(input domaincommerce.ProductDraftInput) (domaincommerce.Prod
 	if input.CostPriceCents != nil && *input.CostPriceCents < 0 {
 		return domaincommerce.ProductDraftInput{}, ErrInvalidProduct
 	}
+	input.InitialVariantName = strings.TrimSpace(input.InitialVariantName)
+	if utf8.RuneCountInString(input.InitialVariantName) > 120 {
+		return domaincommerce.ProductDraftInput{}, ErrInvalidProduct
+	}
+	var attrErr error
+	input.InitialVariantAttributes, attrErr = normalizeVariantAttributes(input.InitialVariantAttributes)
+	if attrErr != nil {
+		return domaincommerce.ProductDraftInput{}, ErrInvalidProduct
+	}
+	if len(input.Variants) > 50 {
+		return domaincommerce.ProductDraftInput{}, ErrInvalidProduct
+	}
+	if len(input.Variants) > 0 {
+		normalized := make([]domaincommerce.ProductVariantInput, 0, len(input.Variants))
+		seenSKUs := map[string]bool{}
+		for idx, variant := range input.Variants {
+			if strings.TrimSpace(variant.SKU) == "" {
+				var random [6]byte
+				if _, err := rand.Read(random[:]); err != nil {
+					return domaincommerce.ProductDraftInput{}, err
+				}
+				variant.SKU = fmt.Sprintf("%s-%d-%s", input.SKU, idx+1, strings.ToUpper(hex.EncodeToString(random[:])))
+				if len(variant.SKU) > 120 {
+					variant.SKU = variant.SKU[:120]
+				}
+			}
+			clean, vErr := normalizeVariant(variant, true)
+			if vErr != nil {
+				return domaincommerce.ProductDraftInput{}, ErrInvalidProductVariant
+			}
+			if seenSKUs[clean.SKU] {
+				return domaincommerce.ProductDraftInput{}, ports.ErrDuplicateSKU
+			}
+			seenSKUs[clean.SKU] = true
+			if clean.SortOrder == nil {
+				order := idx
+				clean.SortOrder = &order
+			}
+			normalized = append(normalized, clean)
+		}
+		input.Variants = normalized
+		// Keep product summary aligned with the first staged variant.
+		input.SKU = normalized[0].SKU
+		input.PriceCents = normalized[0].PriceCents
+		input.CompareAtCents = normalized[0].CompareAtCents
+		input.CostPriceCents = normalized[0].CostPriceCents
+		input.InitialStock = normalized[0].InitialStock
+		input.InitialVariantName = normalized[0].Name
+		input.InitialVariantAttributes = normalized[0].Attributes
+	}
 	return input, nil
 }
 
@@ -477,10 +575,72 @@ func withinTextLimit(value string, max int) bool {
 	return length > 0 && length <= max
 }
 
+func normalizeVariantAttributes(raw map[string]string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if len(raw) > 12 {
+		return nil, ErrInvalidProductVariant
+	}
+	cleaned := make(map[string]string, len(raw))
+	for key, val := range raw {
+		k := strings.ToLower(strings.TrimSpace(key))
+		v := strings.TrimSpace(val)
+		if k == "" || v == "" {
+			continue
+		}
+		if utf8.RuneCountInString(k) > 40 || utf8.RuneCountInString(v) > 80 {
+			return nil, ErrInvalidProductVariant
+		}
+		cleaned[k] = v
+	}
+	if len(cleaned) == 0 {
+		return nil, nil
+	}
+	return cleaned, nil
+}
+
+func composeVariantName(name string, attrs map[string]string) string {
+	if name != "" || len(attrs) == 0 {
+		return name
+	}
+	preferred := []string{"color", "colour", "size", "material", "weave", "finish"}
+	parts := make([]string, 0, len(attrs))
+	used := map[string]bool{}
+	for _, k := range preferred {
+		if v := attrs[k]; v != "" {
+			parts = append(parts, v)
+			used[k] = true
+		}
+	}
+	extraKeys := make([]string, 0, len(attrs))
+	for k := range attrs {
+		if !used[k] {
+			extraKeys = append(extraKeys, k)
+		}
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		parts = append(parts, attrs[k])
+	}
+	return strings.Join(parts, " / ")
+}
+
 func normalizeVariant(input domaincommerce.ProductVariantInput, includeInitialStock bool) (domaincommerce.ProductVariantInput, error) {
-	input.Name = strings.TrimSpace(input.Name)
+	attrs, err := normalizeVariantAttributes(input.Attributes)
+	if err != nil {
+		return domaincommerce.ProductVariantInput{}, err
+	}
+	input.Attributes = attrs
+	input.Name = composeVariantName(strings.TrimSpace(input.Name), attrs)
 	input.SKU = strings.TrimSpace(strings.ToUpper(input.SKU))
-	if len(input.Name) < 1 || len(input.Name) > 120 || len(input.SKU) < 1 || len(input.SKU) > 120 || input.PriceCents <= 0 {
+	if utf8.RuneCountInString(input.Name) < 1 || utf8.RuneCountInString(input.Name) > 120 || len(input.SKU) < 1 || len(input.SKU) > 120 || input.PriceCents <= 0 {
+		return domaincommerce.ProductVariantInput{}, ErrInvalidProductVariant
+	}
+	if input.MediaID != nil && *input.MediaID <= 0 {
+		return domaincommerce.ProductVariantInput{}, ErrInvalidProductVariant
+	}
+	if input.SortOrder != nil && *input.SortOrder < 0 {
 		return domaincommerce.ProductVariantInput{}, ErrInvalidProductVariant
 	}
 	if input.CompareAtCents != nil && *input.CompareAtCents < input.PriceCents {

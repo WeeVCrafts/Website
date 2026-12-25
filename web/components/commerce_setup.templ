@@ -208,7 +208,7 @@ templ CommerceSetupWorkspace(p viewmodels.CommerceSetupPage) {
        </div>
       </div>
       <div class="commerce-option-actions">
-       <a class="commerce-button secondary" href={ templ.SafeURL(fmt.Sprintf("/seller-admin/products/%d/edit?step=shipping#product-variants", row.ProductID)) }>
+       <a class="commerce-button secondary" href={ templ.SafeURL(fmt.Sprintf("/seller-admin/products/%d/edit?step=3#product-variants", row.ProductID)) }>
         <span class="material-symbols-outlined" aria-hidden="true">straighten</span> Edit packed measurements
        </a>
        <a class="commerce-button secondary" href={ templ.SafeURL(fmt.Sprintf("/seller-admin/inventory?q=%s", row.SKU)) }>

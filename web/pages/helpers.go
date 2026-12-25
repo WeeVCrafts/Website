@@ -1181,6 +1181,15 @@ func firstProductVariant(product viewmodels.Product) viewmodels.ProductVariant {
 	return product.Variants[0]
 }
 
+func primaryProductMediaID(product viewmodels.Product) string {
+	for _, media := range product.Media {
+		if media.IsPrimary || media.URL == product.ImageURL {
+			return media.ID
+		}
+	}
+	return ""
+}
+
 func selectedProductVariant(variant viewmodels.ProductVariant, product viewmodels.Product) bool {
 	return variant.ID != "" && variant.ID == strconv.FormatInt(product.VariantID, 10)
 }
