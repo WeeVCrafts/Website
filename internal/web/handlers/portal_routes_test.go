@@ -1,8 +1,13 @@
 package handlers
 
 import (
-	identity "github.com/wecratfs/commerce/internal/domain/identity"
+	"bytes"
+	"mime/multipart"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	identity "github.com/wecratfs/commerce/internal/domain/identity"
 )
 
 func TestFourRolePortalBoundaries(t *testing.T) {
@@ -100,5 +105,36 @@ func TestSellerProfileNavigationRetainsRoleAndOwnershipBoundaries(t *testing.T) 
 				t.Fatalf("%s allowed seller profile", role)
 			}
 		}
+	}
+}
+
+func TestParseSellerMutationFormSupportsMultipartAndUrlEncoded(t *testing.T) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("csrf_token", "tok-123")
+	_ = writer.WriteField("media_id", "24")
+	_ = writer.Close()
+
+	req := httptest.NewRequest("POST", "/seller/products/variants/update", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	cleanup, err := parseSellerMutationForm(rec, req, 1<<20)
+	if err != nil {
+		t.Fatalf("parseSellerMutationForm multipart failed: %v", err)
+	}
+	defer cleanup()
+	if req.FormValue("csrf_token") != "tok-123" || req.FormValue("media_id") != "24" {
+		t.Fatalf("unexpected multipart form values: csrf=%q media=%q", req.FormValue("csrf_token"), req.FormValue("media_id"))
+	}
+
+	urlReq := httptest.NewRequest("POST", "/seller/products/variants/update", strings.NewReader("csrf_token=tok-456&media_id=25"))
+	urlReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	urlCleanup, err := parseSellerMutationForm(httptest.NewRecorder(), urlReq, 1<<20)
+	if err != nil {
+		t.Fatalf("parseSellerMutationForm urlencoded failed: %v", err)
+	}
+	defer urlCleanup()
+	if urlReq.FormValue("csrf_token") != "tok-456" || urlReq.FormValue("media_id") != "25" {
+		t.Fatalf("unexpected urlencoded form values: csrf=%q media=%q", urlReq.FormValue("csrf_token"), urlReq.FormValue("media_id"))
 	}
 }

@@ -49,27 +49,36 @@ func (w *sellerProductResponse) Write(b []byte) (int, error) {
 	return w.body.Write(b)
 }
 
+func parseSellerMutationForm(w http.ResponseWriter, r *http.Request, maxBytes int64) (func(), error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	var err error
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		err = r.ParseMultipartForm(min(maxBytes, 10<<20))
+	} else {
+		err = r.ParseForm()
+	}
+	cleanup := func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}
+	if err != nil {
+		cleanup()
+		return func() {}, err
+	}
+	return cleanup, nil
+}
+
 func (h *LivePortalHandler) delegateSellerProduct(w http.ResponseWriter, r *http.Request, legacy string, userID int64, csrf string) {
 	mutation := requestWithPath(r, legacy)
 	// Category names are authoritative database metadata, including without JS.
 	{
-		mutation.Body = http.MaxBytesReader(w, mutation.Body, 30<<20)
-		var parseErr error
-		if strings.HasPrefix(mutation.Header.Get("Content-Type"), "multipart/form-data") {
-			parseErr = mutation.ParseMultipartForm(10 << 20)
-		} else {
-			parseErr = mutation.ParseForm()
-		}
+		cleanup, parseErr := parseSellerMutationForm(w, mutation, 30<<20)
 		if parseErr != nil {
-			if mutation.MultipartForm != nil {
-				_ = mutation.MultipartForm.RemoveAll()
-			}
 			http.Error(w, "The product form could not be read. Choose an image up to 25 MB and try again.", http.StatusBadRequest)
 			return
 		}
-		if mutation.MultipartForm != nil {
-			defer mutation.MultipartForm.RemoveAll()
-		}
+		defer cleanup()
 		var name string
 		if err := h.queryRow(r, `SELECT name FROM categories WHERE slug=$1`, mutation.FormValue("category_slug")).Scan(&name); err == nil {
 			mutation.Form.Set("category_name", name)
@@ -213,11 +222,12 @@ func extractDraftVariantRows(r *http.Request) []viewmodels.DraftVariantFormRow {
 
 func (h *LivePortalHandler) delegateSellerVariant(w http.ResponseWriter, r *http.Request, legacy string, userID int64, csrf string) {
 	mutation := requestWithPath(r, legacy)
-	mutation.Body = http.MaxBytesReader(w, mutation.Body, 1<<20)
-	if err := mutation.ParseForm(); err != nil {
+	cleanup, err := parseSellerMutationForm(w, mutation, 1<<20)
+	if err != nil {
 		http.Error(w, "The variant form could not be read. Try again.", http.StatusBadRequest)
 		return
 	}
+	defer cleanup()
 	response := &sellerProductResponse{header: make(http.Header)}
 	h.delegateWithPortalRedirect(response, mutation, "/seller-admin")
 	if response.status >= 400 && response.status != http.StatusForbidden {
