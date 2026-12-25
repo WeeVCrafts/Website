@@ -262,3 +262,14 @@ func (r *blockingSearchRepository) Search(context.Context, string, string, int, 
 func (r *blockingSearchRepository) SearchBySlugs(context.Context, []string) ([]domain.Product, error) {
 	return []domain.Product{}, nil
 }
+
+func TestWebSectionsSkipFacetsWithoutChangingAPIResults(t *testing.T) {
+	repo := &searchRepository{searchProducts: []domain.Product{{Slug: "test"}}, searchTotal: 1, facets: []ports.SearchFacet{{Value: "craft", Count: 1}}}
+	search := NewSearchService(repo, nil)
+	for _, skip := range []bool{true, false} {
+		products, total, facets, err := search.SearchWithFilters(context.Background(), ports.ProductSearchOptions{SkipFacets: skip, DatabaseOnly: true})
+		if err != nil || total != 1 || len(products) != 1 || products[0].Slug != "test" || (len(facets) == 0) != skip {
+			t.Fatalf("skip=%t total=%d facets=%v error=%v", skip, total, facets, err)
+		}
+	}
+}

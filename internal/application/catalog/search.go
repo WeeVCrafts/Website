@@ -199,6 +199,9 @@ func requiresDatabaseSearch(options ports.ProductSearchOptions) bool {
 }
 
 func (s *SearchService) searchFacets(ctx context.Context, options ports.ProductSearchOptions) []ports.SearchFacet {
+	if options.SkipFacets {
+		return nil
+	}
 	provider, ok := s.repository.(ports.ProductSearchFacetsRepository)
 	if !ok {
 		return nil

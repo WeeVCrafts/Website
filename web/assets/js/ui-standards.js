@@ -1,5 +1,46 @@
 (function () {
   "use strict";
+  // Keep unsaved edits in this document. Never queue or replay form submissions.
+  const connectivity = document.createElement("div");
+  connectivity.id = "connection-status";
+  connectivity.className = "ui-form-error";
+  connectivity.setAttribute("role", "status");
+  connectivity.hidden = true;
+  document.body.prepend(connectivity);
+  let clearStatus;
+  function connectionNotice(message) {
+    clearTimeout(clearStatus);
+    connectivity.toggleAttribute("data-online", navigator.onLine);
+    connectivity.hidden = false;
+    const text = document.createElement("span");
+    text.textContent = message;
+    connectivity.replaceChildren(text);
+    if (!navigator.onLine) {
+      const dismiss = document.createElement("button");
+      dismiss.type = "button";
+      dismiss.textContent = "×";
+      dismiss.setAttribute("aria-label", "Dismiss offline notice");
+      dismiss.addEventListener("click", () => { connectivity.hidden = true; });
+      connectivity.append(dismiss);
+    }
+  }
+  function offline() {
+    connectionNotice("You’re offline. Keep this page open. Check pending payments before retrying.");
+  }
+  if (!navigator.onLine) offline();
+  window.addEventListener("offline", offline);
+  window.addEventListener("online", () => {
+    connectionNotice("Connection restored. Review your changes before submitting.");
+    clearStatus = setTimeout(() => { connectivity.hidden = true; }, 5000);
+  });
+  document.addEventListener("submit", event => {
+    if (navigator.onLine || event.target.method !== "post") return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    offline();
+    connectivity.tabIndex = -1;
+    connectivity.focus();
+  }, true);
   let errorSequence = 0;
   function clearError(field) {
     const errorID = field.dataset.uiError;
@@ -687,7 +728,7 @@
     let timer;
     let initialTimer;
     const refresh = async (manual = false) => {
-      if (request || document.hidden || !active) return;
+      if (request || document.hidden || !active || !navigator.onLine) return;
       const current = region.querySelector('[data-confirmation-content]');
       const button = current?.querySelector('[data-check-payment-status]');
       const feedback = current?.querySelector('[data-payment-refresh-feedback]');
@@ -738,17 +779,33 @@
         }
       }
     };
+    const cancelStatusRead = () => {
+      const previous = request;
+      request = null;
+      previous?.abort();
+      region.querySelector('[data-check-payment-status]')?.removeAttribute('aria-disabled');
+    };
     region.addEventListener('click', event => {
+      // Continuing payment can immediately navigate. Never race a stale
+      // confirmation fragment against that payment or its return page.
+      if (event.target.closest('[data-retry-payment]')) {
+        clearTimeout(initialTimer);
+        cancelStatusRead();
+      }
       if (event.target.closest('[data-check-payment-status]')) refresh(true);
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancelStatusRead();
+      else refresh();
+    });
+    window.addEventListener('online', () => refresh());
+    window.addEventListener('offline', cancelStatusRead);
+    window.addEventListener('beforeunload', cancelStatusRead);
     window.addEventListener('pagehide', () => {
       active = false;
       clearInterval(timer);
       clearTimeout(initialTimer);
-      request?.abort();
-      request = null;
-      region.querySelector('[data-check-payment-status]')?.removeAttribute('aria-disabled');
+      cancelStatusRead();
     });
     window.addEventListener('pageshow', event => {
       if (!event.persisted || active) return;

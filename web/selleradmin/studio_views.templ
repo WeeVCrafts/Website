@@ -184,7 +184,8 @@ templ StudioOrderDialogs(p viewmodels.SellerAdminPage) {
 						<div class="sr-today-item">
 							<div>
 								<a href={ "/seller-admin/orders/" + order.Number }><strong>#{ order.Number }</strong></a>
-								<small>{ order.Customer } · { order.Items } · { order.CreatedTime }</small>
+								@OrderProducts(order)
+<small>{ order.Customer } · { order.CreatedTime }</small>
 							</div>
 							<div class="sr-today-actions">
 								<strong>{ order.Value }</strong>

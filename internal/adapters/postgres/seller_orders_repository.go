@@ -16,12 +16,10 @@ func (r *CommerceRepository) ListSellerOrders(ctx context.Context, userID int64)
 	rows, err := r.pool.Query(ctx, `
 		SELECT o.id, s.id, o.order_number, o.status, COALESCE(sf.status, 'pending'), o.currency,
 		       COALESCE(sf.carrier, ''), COALESCE(sf.tracking_number, ''), COALESCE(sf.last_note, ''), COALESCE(sf.revision, 0),
-		       o.created_at, oi.product_name, oi.sku, oi.quantity, oi.unit_price_cents, oi.line_total_cents
+		       o.created_at, oi.name, oi.sku, oi.quantity, oi.unit_price_cents, oi.line_total_cents
 		FROM orders o
-		JOIN order_items oi ON oi.order_id = o.id
-		JOIN product_variants pv ON pv.id = oi.variant_id
-		JOIN products p ON p.id = pv.product_id
-		JOIN sellers s ON s.id = p.seller_id AND s.status = 'active'
+		JOIN order_product_display oi ON oi.order_id = o.id
+		JOIN sellers s ON s.id = oi.seller_id AND s.status = 'active'
 		LEFT JOIN seller_fulfillments sf ON sf.order_id = o.id AND sf.seller_id = s.id
 		WHERE o.status IN ('paid', 'processing', 'shipped', 'delivered')
 		  AND NOT o.payment_review_required
@@ -57,7 +55,7 @@ func (r *CommerceRepository) ListSellerOrders(ctx context.Context, userID int64)
 
 func (r *CommerceRepository) LookupSellerDispatchContact(ctx context.Context, sellerID int64, orderNumber string) (ports.SellerDispatchContact, error) {
 	var contact ports.SellerDispatchContact
-	err := r.pool.QueryRow(ctx, `SELECT u.email,u.display_name FROM orders o JOIN users u ON u.id=o.user_id WHERE o.order_number=$1 AND EXISTS(SELECT 1 FROM order_items oi JOIN product_variants v ON v.id=oi.variant_id JOIN products p ON p.id=v.product_id WHERE oi.order_id=o.id AND p.seller_id=$2)`, orderNumber, sellerID).Scan(&contact.Email, &contact.DisplayName)
+	err := r.pool.QueryRow(ctx, `SELECT u.email,u.display_name FROM orders o JOIN users u ON u.id=o.user_id WHERE o.order_number=$1 AND EXISTS(SELECT 1 FROM order_items oi JOIN product_variants v ON v.id=oi.variant_id JOIN products p ON p.id=v.product_id WHERE oi.order_id=o.id AND oi.seller_id=$2)`, orderNumber, sellerID).Scan(&contact.Email, &contact.DisplayName)
 	return contact, err
 }
 
@@ -73,10 +71,10 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 	return WithinTransaction(ctx, r.pool, func(transactionContext context.Context, tx pgx.Tx) error {
 		var orderID int64
 		var currentStatus, overallStatus, paymentStatus string
-		var paymentReview bool
+		var paymentReview, modern bool
 		var revision int64
 		err := tx.QueryRow(transactionContext, `
-			SELECT o.id, COALESCE(sf.status, 'pending'), o.status, COALESCE(sf.revision, 0),o.payment_review_required
+			SELECT o.id, COALESCE(sf.status, 'pending'), o.status, COALESCE(sf.revision, 0),o.payment_review_required,o.workflow_version=2
 			FROM orders o
 			JOIN sellers s ON s.id = $2 AND s.status = 'active'
 			LEFT JOIN seller_fulfillments sf ON sf.order_id = o.id AND sf.seller_id = s.id
@@ -85,24 +83,18 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 				SELECT 1 FROM order_items oi
 				JOIN product_variants pv ON pv.id = oi.variant_id
 				JOIN products p ON p.id = pv.product_id
-				WHERE oi.order_id = o.id AND p.seller_id = s.id
+				WHERE oi.order_id = o.id AND oi.seller_id = s.id
 			  )
 			  AND (s.owner_user_id = $3 )
-			FOR UPDATE OF o`, orderNumber, sellerID, userID).Scan(&orderID, &currentStatus, &overallStatus, &revision, &paymentReview)
+			FOR UPDATE OF o`, orderNumber, sellerID, userID).Scan(&orderID, &currentStatus, &overallStatus, &revision, &paymentReview, &modern)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrOrderNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if shippingEnvironment == "" {
-			var modern bool
-			if err := tx.QueryRow(transactionContext, `SELECT workflow_version=2 FROM orders WHERE id=$1`, orderID).Scan(&modern); err != nil {
-				return err
-			}
-			if modern {
-				return ports.ErrInvalidState
-			}
+		if shippingEnvironment == "" && modern {
+			return ports.ErrInvalidState
 		}
 		// Read payment after obtaining the same order lock used by capture and refund.
 		if err := tx.QueryRow(transactionContext, `SELECT COALESCE((SELECT status FROM payment_attempts WHERE order_id=$1 ORDER BY id DESC LIMIT 1),'')`, orderID).Scan(&paymentStatus); err != nil {
@@ -184,7 +176,7 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 					WHERE oi.order_id = o.id
 					  AND NOT EXISTS (
 						SELECT 1 FROM seller_fulfillments sf
-						WHERE sf.order_id = o.id AND sf.seller_id = p.seller_id AND sf.status = 'delivered'
+						WHERE sf.order_id = o.id AND sf.seller_id = oi.seller_id AND sf.status = 'delivered'
 					  )
 				) THEN 'delivered'
 				WHEN NOT EXISTS (
@@ -195,7 +187,7 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 					WHERE oi.order_id = o.id
 					  AND NOT EXISTS (
 						SELECT 1 FROM seller_fulfillments sf
-						WHERE sf.order_id = o.id AND sf.seller_id = p.seller_id AND sf.status IN ('shipped', 'out_for_delivery', 'delivered')
+						WHERE sf.order_id = o.id AND sf.seller_id = oi.seller_id AND sf.status IN ('shipped', 'out_for_delivery', 'delivered')
 					  )
 				) THEN 'shipped'
 				WHEN EXISTS (
@@ -233,6 +225,15 @@ func (r *CommerceRepository) updateSellerFulfillment(ctx context.Context, userID
 		if currentStatus == "pending" && status == "processing" {
 			noticeTitle = "Order confirmed by seller"
 			noticeEvent = "order.confirmed_by_seller"
+		} else if !modern && currentStatus != status && status == "shipped" {
+			noticeTitle, noticeEvent = "Order shipped", "fulfillment.shipped"
+		} else if !modern && currentStatus != status && status == "delivered" {
+			noticeTitle, noticeEvent = "Delivery confirmed", "fulfillment.delivered"
+			if _, err := tx.Exec(transactionContext, `INSERT INTO notifications(user_id,kind,event_type,title,body,link_url,source_key)
+			 SELECT owner_user_id,'order','fulfillment.delivered_seller','Delivery confirmed','Order '||$1||' was delivered.','/seller-admin/orders/'||$1,$2
+			 FROM sellers WHERE id=$3 ON CONFLICT (user_id,source_key) WHERE source_key IS NOT NULL DO NOTHING`, orderNumber, sourceKey, sellerID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(transactionContext, `
 			INSERT INTO notifications (user_id, kind, event_type, title, body, link_url, source_key)

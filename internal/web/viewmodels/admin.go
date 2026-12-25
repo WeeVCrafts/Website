@@ -5,6 +5,8 @@ import domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 
 // AdminPage is the view model for the live marketplace operations workspace.
 type AdminPage struct {
+	WhatsAppLog                                                                      []OrderDeliveryRow
+	WhatsAppUnavailable                                                              bool
 	OwnContentHeading                                                                bool
 	GuidedFulfillment                                                                bool
 	Reconciliation                                                                   *FinanceReconciliation
@@ -243,10 +245,10 @@ type SellerAdminPage struct {
 	ProductsOutCount, ProductsArchivedCount                                                                             int
 	InventoryVariantCount                                                                                               int
 	ViewMode, Period, EarningsTab, SettingsTab                                                                          string
-	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees string
-	EligiblePayoutRupees, OnHoldPayoutRupees, UnderReviewPayoutRupees, PendingBatchRupees     string
-	BankStatus                                                                              string
-	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel         string
+	TotalSalesRupees, PlatformFeeRupees, PendingPayoutRupees, ApprovedPayoutRupees, PaidPayoutRupees                    string
+	EligiblePayoutRupees, OnHoldPayoutRupees, UnderReviewPayoutRupees, PendingBatchRupees                               string
+	BankStatus                                                                                                          string
+	NextPayoutDate, LifetimeEarningsRupees, AnalyticsMaxRupees, CommissionRateLabel                                     string
 	SalesTrend                                                                                                          []SellerSalesPoint
 	AnalyticsKPIs                                                                                                       []SellerAnalyticsKPI
 	SellerAddresses                                                                                                     []SellerAddressView
@@ -294,6 +296,7 @@ type SellerInventoryTransaction struct {
 }
 
 type SellerAdminOrder struct {
+	Products                                                                                                           []SellerAdminOrderItem
 	SellerID, Number, Date, Customer, Items, Value, Type, Payment, Status, Destination, Image, NextStatus, Revision    string
 	ProductTitle, PickupAddressSummary, ShiprocketPickup, TrackingNumber, CourierName, AWBCode, RawStatus, CreatedTime string
 	PickupAddressID, PackageID                                                                                         int64
@@ -325,6 +328,7 @@ type SellerCourierOption struct {
 }
 
 type SellerAdminOrderItem struct {
+	Image                                     string
 	Name, SKU, Quantity, UnitPrice, LineTotal string
 }
 
@@ -443,3 +447,5 @@ type SupportPortalDirectoryEntry struct {
 type SupportPortalTimelineEntry struct {
 	Time, Title, Detail, Tone string
 }
+
+type OrderDeliveryRow struct{ Time, Reference, Recipient, Event, Status, Reason string }

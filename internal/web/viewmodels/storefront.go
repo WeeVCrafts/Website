@@ -5,6 +5,7 @@ import (
 )
 
 type StorefrontEditor struct {
+	CampaignWarnings                             []string
 	Published                                    storefront.Release
 	Readiness                                    []StorefrontFinding
 	Destinations                                 []storefront.Link

@@ -167,3 +167,76 @@ func TestOrderTemplateV2AudienceAndFallback(t *testing.T) {
 		check(key, "cancellation.completed", role+"_base")
 	}
 }
+
+func TestWhatsAppUtilityOrderProducts(t *testing.T) {
+	for _, role := range []string{"seller", "customer"} {
+		key := role + "_order"
+		for _, withHeader := range []bool{false, true} {
+			v := WhatsAppTemplate{Name: "weevcrafts_" + key + "_v2", Language: "en", BodyParams: 3, IncludeURLButton: true, URLButtonMode: "slug"}
+			templates := map[string]WhatsAppTemplate{key: {Name: "old"}, key + "_v2": v}
+			if withHeader {
+				v.Name += "_image"
+				templates[key+"_v2_image"] = v
+			}
+			sender := testWhatsAppSender(t, func(w http.ResponseWriter, r *http.Request) {
+				var b struct {
+					Payload struct {
+						Template struct {
+							Name       string
+							Components []struct {
+								Components map[string]struct{ Value, Type string }
+							} `json:"to_and_components"`
+						}
+					}
+				}
+				if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+					t.Error(err)
+					return
+				}
+				if b.Payload.Template.Name != v.Name || len(b.Payload.Template.Components) != 1 {
+					t.Error("wrong template")
+					return
+				}
+				c := b.Payload.Template.Components[0].Components
+				if !strings.Contains(c["body_3"].Value, "2 × Indigo") || c["button_1"].Value == "" {
+					t.Error("missing details or link")
+				}
+				image := "https://weevcrafts.com/media/products/111"
+				if withHeader {
+					if c["header_1"].Value != image || c["header_1"].Type != "image" {
+						t.Error("missing photo")
+					}
+				} else if !strings.Contains(c["body_3"].Value, image) || c["header_1"].Type != "" {
+					t.Error("text-only V2 should include photo link")
+				}
+				w.Write([]byte(`{"status":"success","request_id":"fixture"}`))
+			}, templates)
+			event := "order.paid"
+			if role == "seller" {
+				event = "order.paid_seller"
+			}
+			result, err := sender.SendTransactionalWhatsApp(t.Context(), ports.WhatsAppJob{TemplateKey: key, EventType: event, Reference: "WC-123", Phone: "+919876543210", Update: "Order confirmed", Details: "Check the order.", ProductSummary: "2 × Indigo", ProductImage: "/media/products/111"})
+			if err != nil || result.Outcome != "accepted" {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, raw := range []string{"https://other.invalid/media/products/1", "/assets/images/../private", "/media/products/12?token=secret", "/assets/images/product-unavailable.svg"} {
+		if publicOrderPhoto(raw) != "" {
+			t.Fatalf("invalid photo %s", raw)
+		}
+	}
+}
+
+func TestWhatsAppRetryOnlyExplicitRateLimit(t *testing.T) {
+	for _, code := range []int{429, 500, 403} {
+		sender := testWhatsAppSender(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "100")
+			w.WriteHeader(code)
+		}, map[string]WhatsAppTemplate{"seller_order": {Name: "seller", BodyParams: 2}})
+		result, _ := sender.SendTransactionalWhatsApp(t.Context(), ports.WhatsAppJob{TemplateKey: "seller_order", Phone: "+919876543210", Reference: "WC-123", Update: "Booked"})
+		if (result.RetryAfter.Seconds() == 100) != (code == 429) {
+			t.Fatal(code, result)
+		}
+	}
+}

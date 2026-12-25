@@ -11,7 +11,7 @@ import (
 templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section) {
 	{{ deliveryPricingShown := false }}
 	for _,s:=range storefrontDisplaySections(p,sections) {
-		if !s.Hidden {
+		if displaySection(p,s) {
 			if s.Type == "products" && p.Route == "/" && !deliveryPricingShown && len(p.SectionProducts[s.ID]) > 0 {
 				{{ deliveryPricingShown = true }}
 			}
@@ -48,7 +48,7 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 					</section>
 				} else if s.Type=="collections" {
 					<section class="container section home-collections">
-						@HomeSectionHeader("heading-"+s.ID, s.Title, s.Text, s.Button.URL, s.Button.Label)
+						@HomeSectionHeader("heading-"+s.ID, s.Title, s.Text, campaignURL(p,s.Button.URL), s.Button.Label)
 						<div class="home-collection-grid sf-collection-grid">
 							for _,item:=range s.Items {
 								if collectionAvailable(p, item.URL) {
@@ -59,7 +59,7 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 					</section>
 				} else if s.Type=="makers" && len(s.Items)==0 {
 					<section class="container section home-makers">
-						@HomeSectionHeader("heading-"+s.ID, s.Title, s.Text, s.Button.URL, s.Button.Label)
+						@HomeSectionHeader("heading-"+s.ID, s.Title, s.Text, campaignURL(p,s.Button.URL), s.Button.Label)
 						@HomeMakers(p)
 					</section>
 				} else {
@@ -82,7 +82,7 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 								}
 							}
 							if s.Button.URL!="" {
-								<a class="outline-button" href={ s.Button.URL }>{ s.Button.Label }</a>
+								<a class="outline-button" href={ campaignURL(p,s.Button.URL) }>{ s.Button.Label }</a>
 							}
 						</div>
 						if s.Type=="faq" {
@@ -111,10 +111,10 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 					</section>
 				}
 			</div>
+		}
    if p.Route=="/" && homepageTrustAnchor(sections)==s.ID {
     @components.ShoppingTrust(p)
    }
-		}
 	}
 }
 
@@ -147,12 +147,12 @@ templ StorefrontHero(p viewmodels.CustomerPage, slides []storefront.Slide) {
 							<div class="hero-actions">
 								if s.Button.URL!="" {
                                     if collectionAvailable(p, s.Button.URL) {
-                                        <a class="primary-button" href={ s.Button.URL }>{ identity.DisplayName(s.Button.Label) } <span aria-hidden="true">→</span></a>
+                                        <a class="primary-button" href={ campaignURL(p,s.Button.URL) }>{ identity.DisplayName(s.Button.Label) } <span aria-hidden="true">→</span></a>
                                     } else {
-                                        <a class="primary-button" href="/products">Browse available products <span aria-hidden="true">→</span></a>
+                                        <a class="primary-button" href="/products?availability=in-stock">Browse available products <span aria-hidden="true">→</span></a>
                                     }
 								}
-								if s.Secondary.URL!="" {
+								if s.Secondary.URL!="" && collectionAvailable(p,s.Secondary.URL) {
 									<a class="outline-button" href={ s.Secondary.URL }>{ identity.DisplayName(s.Secondary.Label) }</a>
 								}
 							</div>

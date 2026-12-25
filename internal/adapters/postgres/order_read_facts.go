@@ -47,14 +47,14 @@ func readOrderFinancial(ctx context.Context, q orderFactReader, order, seller in
 }
 
 func readOrderItems(ctx context.Context, q orderFactReader, order, seller int64) (list []ports.OrderItemProgress, err error) {
-	rows, err := q.Query(ctx, `SELECT i.id,COALESCE(i.seller_id,0),i.product_name,i.sku,COALESCE(s.display_name,'Independent maker'),i.quantity,i.cancelled_quantity,i.refunded_quantity,i.line_total_cents,i.line_total_cents-COALESCE(i.allocated_discount_cents,0),i.unit_price_cents FROM order_items i LEFT JOIN sellers s ON s.id=i.seller_id WHERE order_id=$1 AND ($2=0 OR i.seller_id=$2) ORDER BY i.id`, order, seller)
+	rows, err := q.Query(ctx, `SELECT i.id,COALESCE(i.seller_id,0),d.name,d.image,i.sku,COALESCE(s.display_name,'Independent maker'),i.quantity,i.cancelled_quantity,i.refunded_quantity,i.line_total_cents,i.line_total_cents-COALESCE(i.allocated_discount_cents,0),i.unit_price_cents FROM order_items i JOIN order_product_display d ON d.id=i.id LEFT JOIN sellers s ON s.id=i.seller_id WHERE i.order_id=$1 AND ($2=0 OR i.seller_id=$2) ORDER BY i.id`, order, seller)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var x ports.OrderItemProgress
-		if err = rows.Scan(&x.ID, &x.SellerID, &x.Name, &x.SKU, &x.Seller, &x.Ordered, &x.Cancelled, &x.Refunded, &x.OriginalCents, &x.PaidCents, &x.UnitPriceCents); err != nil {
+		if err = rows.Scan(&x.ID, &x.SellerID, &x.Name, &x.Image, &x.SKU, &x.Seller, &x.Ordered, &x.Cancelled, &x.Refunded, &x.OriginalCents, &x.PaidCents, &x.UnitPriceCents); err != nil {
 			return nil, err
 		}
 		list = append(list, x)

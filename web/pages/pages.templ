@@ -417,10 +417,12 @@ templ OrderDetailRows(items []viewmodels.CartItem) {
 templ HistoryRows(orders []viewmodels.Order) {
   for _, order := range orders {
     <article class="order-card compact-order"><header><div><p class="eyebrow">Order</p><h2>{ order.Number }</h2><small>{ orderDateLabel(order) } { order.Date } | { order.Payment }</small></div><div><strong>{ checkoutMoney(order.Total) }</strong><span class={ "ui-status " + components.StatusTone(order.Status) }>{ components.StatusLabel(order.Status) }</span></div></header><div class="compact-order-item">
-      if len(order.Items) > 0 {
-        <img src={ firstCartItemValue(order.Items).Product.ImageURL } alt={ firstCartItemValue(order.Items).Product.Name } width="160" height="173" srcset={ components.ResponsiveImageSrcSet(firstCartItemValue(order.Items).Product.ImageURL, firstCartItemValue(order.Items).Product.ImageSrcSet) } sizes="160px"/><span>{ firstCartItemValue(order.Items).Product.Name }<small>{ orderItemCount(order) } items</small></span>
-      }
-      <a href={ orderDetailsURL(order) }>View details 
+      <div>
+ for _,line:=range order.Items {
+ <div class="order-item"><img src={ line.Product.ImageURL } alt="" width="60" height="65"/><span>{ line.Product.Name }<small>Qty: { line.Quantity } · { line.Product.SKU }</small></span></div>
+ }
+ </div>
+ <a href={ orderDetailsURL(order) }>View details
       	@components.Icon("arrow_forward")</a></div></article>
   }
 }
@@ -515,10 +517,16 @@ templ Home(p viewmodels.CustomerPage) {
     <section class="container section home-makers"><div class="section-head"><div><h2>Meet the Makers</h2><p>Incredible people. Timeless skills. Brighter tomorrows.</p></div><a class="text-link" href="/makers">View all makers 
     	@components.Icon("arrow_forward")</a></div>@HomeMakers(p)</section>
     <section class="container section home-collections"><div class="section-head"><div><h2>Curated Collections</h2><p>Thoughtfully chosen for meaningful living.</p></div></div><div class="home-collection-grid">
-      @CollectionTile("/products?category=textiles", "saree-maroon.webp", "For every occasion", "Handloom pieces to cherish")
-      @CollectionTile("/products?category=home", "living-banner.webp", "For your home", "Decor that tells a story")
+      if collectionAvailable(p,"/products?category=textiles") {
+        @CollectionTile("/products?category=textiles", "saree-maroon.webp", "For every occasion", "Handloom pieces to cherish")
+      }
+      if collectionAvailable(p,"/products?category=home") {
+        @CollectionTile("/products?category=home", "living-banner.webp", "For your home", "Decor that tells a story")
+      }
       @CollectionTile("/products?q=gift", "wooden-box.webp", "Thoughtful gifts", "Handmade, heartfelt")
-      @CollectionTile("/products?category=crafts", "terracotta-planter.webp", "Slow living", "Mindful crafts for everyday life")
+      if collectionAvailable(p,"/products?category=crafts") {
+        @CollectionTile("/products?category=crafts", "terracotta-planter.webp", "Slow living", "Mindful crafts for everyday life")
+      }
       @CollectionTile("/products?q=brass", "brass-elephant.webp", "Festive favourites", "Traditional craft, modern homes")
     </div></section>
     @components.ShoppingTrust(p)

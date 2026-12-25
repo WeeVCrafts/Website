@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -13,18 +14,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
 	"github.com/wecratfs/commerce/internal/ports"
+	"golang.org/x/sync/singleflight"
 )
 
 var (
-	publishedStorefrontMu      sync.RWMutex
-	publishedStorefrontCache   storefront.Revision
-	publishedStorefrontExpires time.Time
+	publishedStorefrontMu         sync.RWMutex
+	publishedStorefrontSource     storefrontReader
+	publishedStorefrontGeneration uint64
+	publishedStorefrontLoads      singleflight.Group
+	publishedStorefrontCache      storefront.Revision
+	publishedStorefrontExpires    time.Time
 )
 
 // InvalidatePublishedStorefrontCache clears the in-memory cache of the published storefront release.
 func InvalidatePublishedStorefrontCache() {
 	publishedStorefrontMu.Lock()
+	publishedStorefrontSource = nil
 	publishedStorefrontExpires = time.Time{}
+	publishedStorefrontGeneration++
 	publishedStorefrontMu.Unlock()
 }
 
@@ -93,24 +100,57 @@ func (r *StorefrontRepository) Bootstrap(ctx context.Context) error {
 		return e
 	})
 }
-func ReadPublishedStorefront(ctx context.Context, q interface {
+
+type storefrontReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}) (storefront.Revision, error) {
+}
+
+func ReadPublishedStorefront(ctx context.Context, q storefrontReader) (storefront.Revision, error) {
 	if rev, ok := storefront.Current(ctx); ok {
 		return rev, nil
 	}
-	// Bypass in-memory cache when running inside an explicit transaction
-	// so transactional callers observe their own changes immediately.
-	if _, isTx := q.(pgx.Tx); !isTx {
-		publishedStorefrontMu.RLock()
-		if time.Now().Before(publishedStorefrontExpires) {
-			cached := publishedStorefrontCache
-			publishedStorefrontMu.RUnlock()
-			return cached, nil
-		}
-		publishedStorefrontMu.RUnlock()
+	// Transactions must see their own changes and never populate the shared cache.
+	if _, tx := q.(pgx.Tx); tx || reflect.TypeOf(q).Kind() != reflect.Pointer {
+		return readStorefrontRelease(ctx, q)
 	}
+	publishedStorefrontMu.RLock()
+	if publishedStorefrontSource == q && time.Now().Before(publishedStorefrontExpires) {
+		cached := publishedStorefrontCache
+		publishedStorefrontMu.RUnlock()
+		return cached, nil
+	}
+	generation := publishedStorefrontGeneration
+	publishedStorefrontMu.RUnlock()
 
+	// Collapse simultaneous refreshes when a popular release expires. A publish
+	// starts a new generation even if a previous read is still in flight.
+	pending := publishedStorefrontLoads.DoChan(fmt.Sprintf("%T:%p:%d", q, q, generation), func() (any, error) {
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		rev, err := readStorefrontRelease(work, q)
+		if err == nil && rev.ID != 0 {
+			publishedStorefrontMu.Lock()
+			if generation == publishedStorefrontGeneration {
+				publishedStorefrontSource = q
+				publishedStorefrontCache = rev
+				publishedStorefrontExpires = time.Now().Add(15 * time.Second)
+			}
+			publishedStorefrontMu.Unlock()
+		}
+		return rev, err
+	})
+	select {
+	case <-ctx.Done():
+		return storefront.Revision{}, ctx.Err()
+	case result := <-pending:
+		if result.Err != nil {
+			return storefront.Revision{}, result.Err
+		}
+		return result.Val.(storefront.Revision), nil
+	}
+}
+
+func readStorefrontRelease(ctx context.Context, q storefrontReader) (storefront.Revision, error) {
 	var rev storefront.Revision
 	var data []byte
 	e := q.QueryRow(ctx, `SELECT r.id,r.config FROM storefront_head h JOIN storefront_releases r ON r.id=h.release_id WHERE h.singleton`).Scan(&rev.ID, &data)
@@ -121,12 +161,6 @@ func ReadPublishedStorefront(ctx context.Context, q interface {
 	if e == nil {
 		e = json.Unmarshal(data, &rev.Config)
 		rev.Config.ApplyCompatibleDefaults()
-		if _, isTx := q.(pgx.Tx); !isTx {
-			publishedStorefrontMu.Lock()
-			publishedStorefrontCache = rev
-			publishedStorefrontExpires = time.Now().Add(15 * time.Second)
-			publishedStorefrontMu.Unlock()
-		}
 	}
 	return rev, e
 }

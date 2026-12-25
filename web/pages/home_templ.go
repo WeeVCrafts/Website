@@ -92,7 +92,7 @@ func HomeIntro(p viewmodels.CustomerPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = HomeHero().Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = HomeHero(p).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

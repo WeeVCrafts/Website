@@ -6,15 +6,18 @@ import (
 )
 
 type WhatsAppJob struct {
-	ID, UserID                                                           int64
+	ProductSummary, ProductImage                                          string
+	ID, UserID                                                            int64
 	TemplateKey, Phone, Reference, Update, ActionPath, EventType, Details string
 }
 
 type WhatsAppResult struct {
+	RetryAfter                        time.Duration
 	Outcome, ProviderID, ProviderName string
 }
 
 type WhatsAppDeliveryEvent struct {
+	ProviderName                        string
 	ProviderMessageID, State, ErrorCode string
 	At                                  time.Time
 }

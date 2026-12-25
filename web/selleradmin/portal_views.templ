@@ -58,7 +58,7 @@ templ SellerOrderDetailRegion(p viewmodels.SellerAdminPage) {
 							<thead><tr><th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Qty</th><th scope="col">Unit price</th><th scope="col">Total</th></tr></thead>
 							<tbody>
 								for _, item := range p.OrderDetail.Items {
-									<tr><th scope="row">{ item.Name }</th><td data-label="SKU">{ item.SKU }</td><td data-label="Qty" class="numeric">{ item.Quantity }</td><td data-label="Unit price" class="numeric">{ item.UnitPrice }</td><td data-label="Total" class="numeric">{ item.LineTotal }</td></tr>
+									<tr><th scope="row"><img src={ item.Image } width="44" height="44" alt=""/> { item.Name }</th><td data-label="SKU">{ item.SKU }</td><td data-label="Qty" class="numeric">{ item.Quantity }</td><td data-label="Unit price" class="numeric">{ item.UnitPrice }</td><td data-label="Total" class="numeric">{ item.LineTotal }</td></tr>
 								}
 							</tbody>
 						</table>
@@ -78,14 +78,14 @@ templ SellerOrderDetailRegion(p viewmodels.SellerAdminPage) {
 			<div class="seller-print-document" data-print-document="packing-slip">
 				<h1>Packing slip · { p.OrderDetail.Number }</h1>
 				for _, item := range p.OrderDetail.Items {
-					<p>{ item.Quantity } × { item.Name } · SKU { item.SKU }</p>
+					<p><img src={ item.Image } width="44" height="44" alt=""/> { item.Quantity } × { item.Name } · SKU { item.SKU }</p>
 				}
 			</div>
 			<div class="seller-print-document" data-print-document="invoice">
 				<h1>Order summary · { p.OrderDetail.Number }</h1>
 				<p>Seller: { p.SellerName } · Customer: { p.OrderDetail.RecipientName }</p>
 				for _, item := range p.OrderDetail.Items {
-					<p>{ item.Name } · { item.Quantity } × { item.UnitPrice } · { item.LineTotal }</p>
+					<p><img src={ item.Image } width="44" height="44" alt=""/> { item.Name } · { item.Quantity } × { item.UnitPrice } · { item.LineTotal }</p>
 				}
 				<strong>Seller item subtotal: { p.OrderDetail.Subtotal }</strong>
 				<p>Basic order document based on stored order data.</p>

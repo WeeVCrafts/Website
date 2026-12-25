@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
 	applicationcatalog "github.com/wecratfs/commerce/internal/application/catalog"
 	applicationcommerce "github.com/wecratfs/commerce/internal/application/commerce"
@@ -25,6 +27,7 @@ import (
 )
 
 type Handler struct {
+	productLists    singleflight.Group
 	catalog         *applicationcatalog.Service
 	search          *applicationcatalog.SearchService
 	auth            *applicationauth.Service
@@ -120,7 +123,22 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/products")
 	if path == "" || path == "/" {
-		products, err := h.catalog.List(r.Context(), r.URL.Query().Get("category"), 24)
+		// Share concurrent public reads only. Do not retain inventory after the query.
+		category := strings.TrimSpace(r.URL.Query().Get("category"))
+		rev, _ := storefront.Current(r.Context())
+		ctx := r.Context()
+		pending := h.productLists.DoChan(fmt.Sprintf("%d:%s", rev.ID, category), func() (any, error) {
+			work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			return h.catalog.List(work, category, 24)
+		})
+		var result singleflight.Result
+		select {
+		case <-ctx.Done():
+			return
+		case result = <-pending:
+		}
+		products, err := result.Val, result.Err
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "PRODUCTS_UNAVAILABLE", "Products could not be loaded.")
 			return

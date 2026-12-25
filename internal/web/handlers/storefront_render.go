@@ -165,13 +165,13 @@ func (h *LiveStorefrontHandler) configureStorefrontPage(r *http.Request, p *view
 	p.StorefrontRevision = rev.ID
 	p.StorefrontPreview = rev.Preview
 	if len(rev.Config.Categories) > 0 {
-		counts := map[string]int{}
+		counts := map[string]viewmodels.Category{}
 		for _, c := range p.Categories {
-			counts[c.Slug] = c.Products
+			counts[c.Slug] = c
 		}
 		p.Categories = nil
 		for _, c := range rev.Config.OrderedCategories() {
-			p.Categories = append(p.Categories, viewmodels.Category{Slug: c.Slug, Name: c.Name, Description: c.Description, ImageURL: c.Image, DisplayOrder: c.Order, ShowInNavigation: c.Visible, Products: counts[c.Slug], ImagePosition: p.MediaPositions[c.Image]})
+			p.Categories = append(p.Categories, viewmodels.Category{Slug: c.Slug, Name: c.Name, Description: c.Description, ImageURL: c.Image, DisplayOrder: c.Order, ShowInNavigation: c.Visible, Products: counts[c.Slug].Products, InStock: counts[c.Slug].InStock, ImagePosition: p.MediaPositions[c.Image]})
 		}
 	}
 	if !rev.Config.Settings.Policy.PaymentEnabled(p.PaymentMode) {
@@ -241,8 +241,8 @@ func (h *LiveStorefrontHandler) loadConfiguredSections(r *http.Request, p *viewm
 		if sel.Mode == "category" && category == "" {
 			category = p.HomeSelectedCategory
 		}
-		options := ports.ProductSearchOptions{CategorySlug: category, DatabaseOnly: true, InStock: sel.Available, Limit: max(1, min(24, sel.Limit)), MinPriceCents: sel.MinPrice, MaxPriceCents: sel.MaxPrice, ProductIDs: sel.Products, SelectedOnly: sel.Mode == "selected", Featured: sel.Mode == "featured"}
-		if options.Featured {
+		options := ports.ProductSearchOptions{SkipFacets: true, CategorySlug: category, DatabaseOnly: true, InStock: sel.Available, Limit: max(1, min(24, sel.Limit)), MinPriceCents: sel.MinPrice, MaxPriceCents: sel.MaxPrice, ProductIDs: sel.Products, SelectedOnly: sel.Mode == "selected", Featured: sel.Mode == "featured"}
+		if options.Featured || p.Route == "/" {
 			options.InStock = true
 		}
 		if sel.Mode == "newest" {

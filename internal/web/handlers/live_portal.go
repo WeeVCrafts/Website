@@ -698,7 +698,7 @@ func (h *LivePortalHandler) renderSellerOrderDetail(w http.ResponseWriter, r *ht
 	detail := &viewmodels.SellerAdminOrderDetail{}
 	var created time.Time
 	var subtotal int64
-	err := h.queryRow(r, `SELECT s.id::text,o.order_number,o.created_at,u.display_name,o.status,COALESCE(sf.status,'pending'),COALESCE(pa.status,'created'),o.payment_review_required,COALESCE(sf.carrier,''),COALESCE(sf.tracking_number,''),COALESCE(sf.last_note,''),COALESCE(sf.revision,0)::text,COALESCE(o.address_snapshot->>'recipient_name',''),COALESCE(o.address_snapshot->>'line1',''),COALESCE(o.address_snapshot->>'line2',''),COALESCE(o.address_snapshot->>'city',''),COALESCE(o.address_snapshot->>'state',''),COALESCE(o.address_snapshot->>'postal_code',''),COALESCE(o.address_snapshot->>'country_code','IN'),COALESCE(SUM(oi.line_total_cents),0),o.currency FROM orders o JOIN users u ON u.id=o.user_id JOIN order_items oi ON oi.order_id=o.id JOIN product_variants v ON v.id=oi.variant_id JOIN products p ON p.id=v.product_id JOIN sellers s ON s.id=p.seller_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=s.id LEFT JOIN LATERAL (SELECT status FROM payment_attempts WHERE order_id=o.id ORDER BY id DESC LIMIT 1) pa ON TRUE WHERE o.order_number=$1 AND s.id=(SELECT ss.id FROM sellers ss  WHERE ss.owner_user_id=$2 ORDER BY CASE WHEN ss.owner_user_id=$2 THEN 0 ELSE 1 END,ss.id LIMIT 1) AND (s.owner_user_id=$2 ) GROUP BY s.id,o.id,u.display_name,sf.status,sf.carrier,sf.tracking_number,sf.last_note,sf.revision,pa.status`, number, userID).Scan(&detail.SellerID, &detail.Number, &created, &detail.Customer, &detail.OrderStatus, &detail.Status, &detail.Payment, &detail.PaymentReview, &detail.Carrier, &detail.TrackingNumber, &detail.Note, &detail.Revision, &detail.RecipientName, &detail.Line1, &detail.Line2, &detail.City, &detail.State, &detail.PostalCode, &detail.CountryCode, &subtotal, &detail.Currency)
+	err := h.queryRow(r, `SELECT s.id::text,o.order_number,o.created_at,u.display_name,o.status,COALESCE(sf.status,'pending'),COALESCE(pa.status,'created'),o.payment_review_required,COALESCE(sf.carrier,''),COALESCE(sf.tracking_number,''),COALESCE(sf.last_note,''),COALESCE(sf.revision,0)::text,COALESCE(o.address_snapshot->>'recipient_name',''),COALESCE(o.address_snapshot->>'line1',''),COALESCE(o.address_snapshot->>'line2',''),COALESCE(o.address_snapshot->>'city',''),COALESCE(o.address_snapshot->>'state',''),COALESCE(o.address_snapshot->>'postal_code',''),COALESCE(o.address_snapshot->>'country_code','IN'),COALESCE(SUM(oi.line_total_cents),0),o.currency FROM orders o JOIN users u ON u.id=o.user_id JOIN order_items oi ON oi.order_id=o.id JOIN sellers s ON s.id=oi.seller_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=s.id LEFT JOIN LATERAL (SELECT status FROM payment_attempts WHERE order_id=o.id ORDER BY id DESC LIMIT 1) pa ON TRUE WHERE o.order_number=$1 AND s.id=(SELECT ss.id FROM sellers ss  WHERE ss.owner_user_id=$2 ORDER BY CASE WHEN ss.owner_user_id=$2 THEN 0 ELSE 1 END,ss.id LIMIT 1) AND (s.owner_user_id=$2 ) GROUP BY s.id,o.id,u.display_name,sf.status,sf.carrier,sf.tracking_number,sf.last_note,sf.revision,pa.status`, number, userID).Scan(&detail.SellerID, &detail.Number, &created, &detail.Customer, &detail.OrderStatus, &detail.Status, &detail.Payment, &detail.PaymentReview, &detail.Carrier, &detail.TrackingNumber, &detail.Note, &detail.Revision, &detail.RecipientName, &detail.Line1, &detail.Line2, &detail.City, &detail.State, &detail.PostalCode, &detail.CountryCode, &subtotal, &detail.Currency)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
@@ -709,7 +709,7 @@ func (h *LivePortalHandler) renderSellerOrderDetail(w http.ResponseWriter, r *ht
 	}
 	detail.Date = created.Format("2 Jan 2006")
 	detail.Subtotal = money(subtotal)
-	rows, err := h.query(r, `SELECT oi.product_name,oi.sku,oi.quantity,oi.unit_price_cents,oi.line_total_cents FROM orders o JOIN order_items oi ON oi.order_id=o.id JOIN product_variants v ON v.id=oi.variant_id JOIN products p ON p.id=v.product_id JOIN sellers s ON s.id=p.seller_id WHERE o.order_number=$1 AND s.id=$2 AND (s.owner_user_id=$3 ) ORDER BY oi.id`, number, detail.SellerID, userID)
+	rows, err := h.query(r, `SELECT oi.name,oi.sku,oi.quantity,oi.unit_price_cents,oi.line_total_cents,oi.image FROM orders o JOIN order_product_display oi ON oi.order_id=o.id JOIN sellers s ON s.id=oi.seller_id WHERE o.order_number=$1 AND s.id=$2 AND (s.owner_user_id=$3 ) ORDER BY oi.id`, number, detail.SellerID, userID)
 	if err != nil {
 		http.Error(w, "order details unavailable", http.StatusServiceUnavailable)
 		return
@@ -719,7 +719,7 @@ func (h *LivePortalHandler) renderSellerOrderDetail(w http.ResponseWriter, r *ht
 		var item viewmodels.SellerAdminOrderItem
 		var qty int64
 		var unit, total int64
-		if rows.Scan(&item.Name, &item.SKU, &qty, &unit, &total) == nil {
+		if rows.Scan(&item.Name, &item.SKU, &qty, &unit, &total, &item.Image) == nil {
 			item.Quantity = strconv.FormatInt(qty, 10)
 			item.UnitPrice = money(unit)
 			item.LineTotal = money(total)
@@ -1206,6 +1206,9 @@ func (h *LivePortalHandler) adminData(r *http.Request, actorID int64, active, wo
 	if h.hasRole(r, actorID, "super_admin") {
 		page.AuditEntries = h.adminAudit(r)
 		page.Configs = h.runtimeConfigs(r)
+		if workspace == "system-health" {
+			h.orderDeliveryLog(r, &page)
+		}
 	}
 	page.Pagination = projectionPagination(r, adminProjectionKey(active, workspace))
 	page.DataWarning = projectionWarning(r, page.DataWarning)
@@ -2580,7 +2583,7 @@ func (h *LivePortalHandler) sellerOrders(r *http.Request, sellerID int64) []view
 
 		LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=$1
 		LEFT JOIN LATERAL (SELECT CASE WHEN refunded_amount_cents>0 AND refunded_amount_cents<amount_cents THEN 'partially_refunded' ELSE status END AS status FROM payment_attempts WHERE order_id=o.id ORDER BY id DESC LIMIT 1) pa ON TRUE
-		WHERE oi.seller_id=$1 AND (pa.status IN ('captured','partially_refunded','refunded') OR o.funding_status='funded') AND ((o.workflow_version=2 AND sf.order_id IS NOT NULL) OR (o.workflow_version<>2 AND o.status IN ('paid','processing','shipped','delivered','cancelled','refunded'))) AND ($2='' OR concat_ws(' ',o.order_number,u.display_name,CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END,COALESCE(pa.status,o.status)) ILIKE '%'||$2||'%' OR EXISTS(SELECT 1 FROM order_items search_item  WHERE search_item.order_id=o.id AND search_item.seller_id=$1 AND concat_ws(' ',search_item.product_name,search_item.sku) ILIKE '%'||$2||'%')) AND ($3='' OR CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END=$3) AND ($4='' OR ($4='today' AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date=(NOW() AT TIME ZONE 'Asia/Kolkata')::date) OR ($4='7d' AND o.created_at>=NOW()-INTERVAL '7 days') OR ($4='30d' AND o.created_at>=NOW()-INTERVAL '30 days'))
+		WHERE oi.seller_id=$1 AND (pa.status IN ('captured','partially_refunded','refunded') OR o.funding_status='funded') AND ((o.workflow_version=2 AND sf.order_id IS NOT NULL) OR (o.workflow_version<>2 AND o.status IN ('paid','processing','shipped','delivered','cancelled','refunded'))) AND ($2='' OR concat_ws(' ',o.order_number,u.display_name,CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END,COALESCE(pa.status,o.status)) ILIKE '%'||$2||'%' OR EXISTS(SELECT 1 FROM order_product_display search_item WHERE search_item.order_id=o.id AND search_item.seller_id=$1 AND concat_ws(' ',search_item.name,search_item.sku) ILIKE '%'||$2||'%')) AND ($3='' OR CASE WHEN o.workflow_version=2 THEN COALESCE(sf.lifecycle_status,'new') ELSE CASE COALESCE(sf.status,'pending') WHEN 'pending' THEN 'new' WHEN 'processing' THEN 'accepted' WHEN 'out_for_delivery' THEN 'shipped' ELSE sf.status END END=$3) AND ($4='' OR ($4='today' AND (o.created_at AT TIME ZONE 'Asia/Kolkata')::date=(NOW() AT TIME ZONE 'Asia/Kolkata')::date) OR ($4='7d' AND o.created_at>=NOW()-INTERVAL '7 days') OR ($4='30d' AND o.created_at>=NOW()-INTERVAL '30 days'))
 		GROUP BY o.id, u.display_name, sf.status,sf.lifecycle_status, sf.revision, pa.status
 		ORDER BY o.created_at DESC, o.id DESC`, sellerID, portalQuery(r.URL.Query().Get("q")), sellerOrderProjectionStatus(r), sellerOrderPeriod(r))
 	if err != nil {

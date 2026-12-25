@@ -187,7 +187,7 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 	if returnErr = errorsJoinRows(returnErr, returnRows); returnErr != nil {
 		return v, returnErr
 	}
-	rows, err := r.readSource().Query(ctx, `SELECT oi.id,COALESCE(oi.seller_id,0),oi.variant_id,oi.product_name,oi.sku,oi.quantity,oi.cancelled_quantity,oi.refunded_quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),
+	rows, err := r.readSource().Query(ctx, `SELECT oi.id,COALESCE(oi.seller_id,0),oi.variant_id,d.name,d.image,oi.sku,oi.quantity,oi.cancelled_quantity,oi.refunded_quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),
 		(($3<>'customer' OR NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND (sf.handover_at IS NOT NULL OR sf.lifecycle_status IN ('ready_to_ship','shipped','delivered','cancelled'))))
 		 AND NOT EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND (mp.status NOT IN ('created','pickup_scheduled','cancelled') OR mp.pending_action<>''))
 		 AND NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status IN ('shipped','out_for_delivery','delivered'))),
@@ -196,13 +196,13 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		(oi.opening_status='pending' AND oi.quantity>oi.cancelled_quantity+oi.refunded_quantity AND NOT EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected') AND (EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL) OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered'))),
 		EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected'),
 		COALESCE(mvp.shipping_weight_g,0),COALESCE(mvp.shipping_length_cm,0),COALESCE(mvp.shipping_width_cm,0),COALESCE(mvp.shipping_height_cm,0)
-		FROM order_items oi LEFT JOIN marketplace_variant_parcels mvp ON mvp.variant_id=oi.variant_id WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller, a.role)
+		FROM order_items oi JOIN order_product_display d ON d.id=oi.id LEFT JOIN marketplace_variant_parcels mvp ON mvp.variant_id=oi.variant_id WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller, a.role)
 	if err != nil {
 		return v, err
 	}
 	for rows.Next() {
 		var x ports.MarketplaceLine
-		if err = rows.Scan(&x.ID, &x.SellerID, &x.VariantID, &x.Name, &x.SKU, &x.Quantity, &x.Cancelled, &x.Refunded, &x.PaidCents, &x.CanCancel, &x.CanReturn, &x.Returnable, &x.ReturnWindowDays, &x.OpeningStatus, &x.OpeningConfirmedAt, &x.OpeningVideoName, &x.CanConfirmOpening, &x.HasActiveClaim, &x.ParcelHint.WeightGrams, &x.ParcelHint.LengthCM, &x.ParcelHint.WidthCM, &x.ParcelHint.HeightCM); err != nil {
+		if err = rows.Scan(&x.ID, &x.SellerID, &x.VariantID, &x.Name, &x.Image, &x.SKU, &x.Quantity, &x.Cancelled, &x.Refunded, &x.PaidCents, &x.CanCancel, &x.CanReturn, &x.Returnable, &x.ReturnWindowDays, &x.OpeningStatus, &x.OpeningConfirmedAt, &x.OpeningVideoName, &x.CanConfirmOpening, &x.HasActiveClaim, &x.ParcelHint.WeightGrams, &x.ParcelHint.LengthCM, &x.ParcelHint.WidthCM, &x.ParcelHint.HeightCM); err != nil {
 			break
 		}
 		v.Lines = append(v.Lines, x)
@@ -283,13 +283,13 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		return v, err
 	}
 	for i := range v.Packages {
-		contents, e := r.readSource().Query(ctx, `SELECT oi.id,oi.product_name,oi.sku,pi.quantity FROM marketplace_package_items pi JOIN order_items oi ON oi.id=pi.order_item_id WHERE pi.package_id=$1 ORDER BY oi.id`, v.Packages[i].ID)
+		contents, e := r.readSource().Query(ctx, `SELECT oi.id,oi.name,oi.image,oi.sku,pi.quantity FROM marketplace_package_items pi JOIN order_product_display oi ON oi.id=pi.order_item_id WHERE pi.package_id=$1 AND oi.order_id=$2 AND ($3=0 OR oi.seller_id=$3) ORDER BY oi.id`, v.Packages[i].ID, v.OrderID, seller)
 		if e != nil {
 			return v, e
 		}
 		for contents.Next() {
 			var item ports.MarketplacePackageItem
-			if e = contents.Scan(&item.OrderItemID, &item.Name, &item.SKU, &item.Quantity); e != nil {
+			if e = contents.Scan(&item.OrderItemID, &item.Name, &item.Image, &item.SKU, &item.Quantity); e != nil {
 				break
 			}
 			v.Packages[i].Items = append(v.Packages[i].Items, item)

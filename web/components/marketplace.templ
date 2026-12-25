@@ -46,7 +46,7 @@ templ MarketplacePackForm(p viewmodels.MarketplacePage, seller ports.Marketplace
 			<p class="commerce-muted">Adjust the quantities if you’re splitting the order into parcels.</p>
 			for _, line := range lines {
 				<label class="commerce-pack-item">
-					<span>{ line.Item.Name } <small>{ fmt.Sprintf("%s · %d remaining", line.Item.SKU, line.Remaining) }</small></span>
+					<span><img src={ line.Item.Image } width="44" height="44" alt=""/> { line.Item.Name } <small>{ fmt.Sprintf("%s · %d remaining", line.Item.SKU, line.Remaining) }</small></span>
 					<input type="number" inputmode="numeric" name={ fmt.Sprintf("item_%d", line.Item.ID) } min="0" max={ fmt.Sprint(line.Remaining) } value={ fmt.Sprint(line.Remaining) }/>
 				</label>
 			}
@@ -90,7 +90,7 @@ templ MarketplaceQuickPackForm(p viewmodels.MarketplacePage, seller ports.Market
 			<input type="hidden" name="revision" value={ fmt.Sprint(seller.Revision) }/>
 			<ul>
 				for _,line := range lines {
-					<li>{ line.Item.Name } × { fmt.Sprint(line.Remaining) }</li>
+					<li><img src={ line.Item.Image } width="44" height="44" alt=""/> { line.Item.Name } × { fmt.Sprint(line.Remaining) }</li>
 				}
 			</ul>
 			if seller.DeliveryMethod=="shiprocket" {
@@ -328,7 +328,7 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 				for _,item:=range p.Lines {
 					<article class="admin-panel">
 						<h3>
-							{ item.Name }
+							<img src={ item.Image } width="44" height="44" alt=""/> { item.Name }
 						</h3>
 						<p>{ fmt.Sprint(item.Quantity) } ordered · { fmt.Sprint(item.Cancelled) } cancelled · { fmt.Sprint(item.Refunded) } refunded</p>
 						if p.Role=="customer" || p.Role=="seller" || p.Role=="admin" || p.Role=="super_admin" {
@@ -435,7 +435,7 @@ templ MarketplaceOperations(p viewmodels.MarketplacePage) {
 						}
 						<ul>
 							for _,content:=range pkg.Items {
-								<li>{ content.Name } — { content.SKU } × { fmt.Sprint(content.Quantity) }</li>
+								<li><img src={ content.Image } width="44" height="44" alt=""/> { content.Name } — { content.SKU } × { fmt.Sprint(content.Quantity) }</li>
 							}
 						</ul>
 						if p.Role=="seller" && pkg.Parcel.Valid() {

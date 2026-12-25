@@ -51,6 +51,20 @@ func (h *LivePortalHandler) serveHomepageEditor(w http.ResponseWriter, r *http.R
 			return true
 		}
 	}
+	if id > 0 {
+		page := viewmodels.CustomerPage{Categories: (&LiveStorefrontHandler{pool: h.pool}).categories(r.Context())}
+		if page.Categories == nil {
+			m.CampaignWarnings = append(m.CampaignWarnings, "Stock could not be checked. Review campaign destinations before publishing.")
+		} else {
+			for _, slide := range m.Draft.Config.OrderedSlides() {
+				for _, link := range []storefront.Link{slide.Button, slide.Secondary} {
+					if !viewmodels.CollectionAvailable(page, link.URL) {
+						m.CampaignWarnings = append(m.CampaignWarnings, fmt.Sprintf("%s — %s has no available products. The storefront will use a fallback or hide this link until stock returns.", slide.Title, link.Label))
+					}
+				}
+			}
+		}
+	}
 	status := http.StatusOK
 	switch r.Method {
 	case http.MethodPost:

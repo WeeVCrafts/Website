@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
+	"golang.org/x/sync/singleflight"
 
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
 	applicationcatalog "github.com/wecratfs/commerce/internal/application/catalog"
@@ -41,6 +43,8 @@ import (
 // visual system while sourcing their state from the live application services.
 // The transport/web handler remains responsible for mutations and API routes.
 type LiveStorefrontHandler struct {
+	publicDirectory singleflight.Group
+	publicPages     browseCache
 	paymentRecovery interface {
 		Refresh(context.Context, int64, string) error
 	}
@@ -231,7 +235,10 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	page, err := h.page(r)
+	if !authenticated && h.serveBrowse(w, r, csrf) {
+		return
+	}
+	page, err := h.loadCustomerPage(r)
 	if err != nil {
 		if r.URL.Path == "/checkout" && r.URL.Query().Get("intent") != "" && errors.Is(err, ports.ErrCartNotFound) {
 			h.renderExpiredBuyNow(w, r)
@@ -256,56 +263,10 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	if !authenticated {
 		page.CSRFToken = csrf
 	}
-	for key, products := range page.SectionProducts {
-		for i := range products {
-			products[i].CSRFToken = page.CSRFToken
-		}
-		page.SectionProducts[key] = products
-	}
-	for _, products := range [][]viewmodels.Product{page.Products, page.HomeNewArrivals, page.HomeCategoryProducts, page.HomeGifts} {
-		for i := range products {
-			products[i].CSRFToken = page.CSRFToken
-		}
-	}
+	setProductTokens(&page)
 
 	if isAuthRoute(r.URL.Path) && !page.Authenticated {
 		page.CSRFToken = csrf
-	}
-	if strings.HasPrefix(r.URL.Path, "/products/") {
-		variants, variantsErr := h.customerProductVariants(r, page.Product.Slug)
-		if variantsErr != nil {
-			http.Error(w, "Product variants are temporarily unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		page.Product.Variants = variants
-		if len(variants) > 0 {
-			first := variants[0]
-			for _, variant := range variants {
-				if variant.ID == r.URL.Query().Get("variant_id") {
-					first = variant
-					break
-				}
-			}
-			page.ProductQuantity = 1
-			if n, err := strconv.Atoi(r.URL.Query().Get("quantity")); err == nil && n >= 1 && n <= 99 {
-				page.ProductQuantity = n
-			}
-
-			page.Product.VariantID, _ = strconv.ParseInt(first.ID, 10, 64)
-			page.Product.PriceCents, _ = strconv.ParseInt(first.PriceCents, 10, 64)
-			page.Product.Price, page.Product.CompareAt, page.Product.Discount = first.Price, first.CompareAt, first.Discount
-			page.Product.CompareAtCents, _ = strconv.ParseInt(first.CompareAtCents, 10, 64)
-			page.Product.HasCompareAt = first.HasCompareAt
-			page.Product.Available, _ = strconv.Atoi(first.Available)
-			page.Product.InStock = first.InStock
-			page.Product.Badge = map[bool]string{true: "In stock", false: "Sold out"}[first.InStock]
-		}
-		media, mediaErr := productMediaViews(r.Context(), h.pool, page.Product.ID)
-		if mediaErr != nil {
-			http.Error(w, "Product media are temporarily unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		page.Product.Media = media
 	}
 	if page.SelectedOrder.CanRequestRefund {
 		key := make([]byte, 24)
@@ -865,8 +826,8 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		}
 		searchSort := map[string]string{"price-asc": applicationcatalog.SearchSortPriceAsc, "price-desc": applicationcatalog.SearchSortPriceDesc, "newest": applicationcatalog.SearchSortNewest}[sortMode]
 		options := ports.ProductSearchOptions{
-			Featured: r.URL.Path == "/featured-products",
-			Query:    query, CategorySlug: category, CategorySlugs: categories, BrandSlugs: filters["brand"], Sort: searchSort,
+			SkipFacets: true, Featured: r.URL.Path == "/featured-products",
+			Query: query, CategorySlug: category, CategorySlugs: categories, BrandSlugs: filters["brand"], Sort: searchSort,
 			PriceRange: filters.Get("price"), InStock: r.URL.Path == "/featured-products" || hasQueryValue(filters["availability"], "in-stock"),
 			OffersOnly: offersOnly, DatabaseOnly: true, Limit: 24, Offset: (currentPage - 1) * 24,
 		}
@@ -927,7 +888,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			}
 		}
 		products = h.productViews(r.Context(), source)
-	} else if r.URL.Path != "/" {
+	} else if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/products/") {
 		products, err = h.products(r.Context(), r.URL.Path, query, category, sortMode)
 		if err != nil {
 			return viewmodels.CustomerPage{}, err
@@ -951,6 +912,11 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			return viewmodels.CustomerPage{}, err
 		}
 	}
+	customer := authenticated && h.customerRole(userID, r)
+	directory, err := h.storefrontDirectory(r.Context())
+	if err != nil {
+		return viewmodels.CustomerPage{}, err
+	}
 	page := viewmodels.CustomerPage{
 		Route: r.URL.Path, Title: liveTitle(r.URL.Path), Query: query, Category: category, Sort: sortMode,
 		CouponCode: strings.ToUpper(strings.TrimSpace(filters.Get("coupon"))),
@@ -958,10 +924,10 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		Tagline: identity.Tagline, Description: identity.Description,
 		LiveDeliveryRates: h.orders != nil && h.orders.LiveDeliveryRates(),
 		PaymentMode:       h.paymentMode, PaymentPublicKey: h.paymentPublicKey, PaymentReady: h.paymentReady, NoPaymentDemo: h.noPaymentDemo, PublicURL: h.publicURL,
-		Products: products, Categories: h.categories(r.Context()), Sellers: h.sellers(r.Context()), Brands: h.brands(r.Context()),
-		Authenticated: authenticated, CanCreateSupport: authenticated && h.customerRole(userID, r), CanFollowSeller: authenticated && h.customerRole(userID, r), CSRFToken: csrf, Now: time.Now(), Page: currentPage, Pages: totalPages, TotalResults: totalResults,
+		Products: products, Categories: directory.categories, Sellers: directory.sellers, Brands: directory.brands,
+		Authenticated: authenticated, CanCreateSupport: customer, CanFollowSeller: customer, CSRFToken: csrf, Now: time.Now(), Page: currentPage, Pages: totalPages, TotalResults: totalResults,
 	}
-	if authenticated && !h.customerRole(userID, r) {
+	if authenticated && !customer {
 		page.AccountURL = roleAccountDestination(h.userRoles(r, userID))
 	}
 	if r.URL.Path == "/featured-products" {
@@ -1013,14 +979,14 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		page.Title = brand.Name + " collection"
 		page.Description = "Discover the " + brand.Name + " collection on " + identity.Name + ". Browse products, prices and availability from independent Indian makers."
 	}
-	if len(page.Products) == 0 {
+	if len(page.Products) == 0 && !strings.HasPrefix(r.URL.Path, "/products/") {
 		var hasPublished bool
 		if err := h.pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM products WHERE status='approved')`).Scan(&hasPublished); err != nil {
 			return viewmodels.CustomerPage{}, err
 		}
 		page.CatalogueEmpty = !hasPublished
 	}
-	if authenticated && h.customerRole(userID, r) {
+	if customer {
 		var hasPhoto bool
 		if err := h.loadProfileSummary(r.Context(), userID, &page.UserName, &page.UserPhone, &hasPhoto); err != nil {
 			return viewmodels.CustomerPage{}, err
@@ -1070,7 +1036,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		page.Products = []viewmodels.Product{page.Product}
 		if h.search != nil && strings.TrimSpace(product.CategorySlug) != "" {
 			related, _, _, relatedErr := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{
-				CategorySlug: product.CategorySlug, Limit: 8, DatabaseOnly: true,
+				SkipFacets: true, CategorySlug: product.CategorySlug, Limit: 8, DatabaseOnly: true, InStock: true,
 			})
 			if relatedErr != nil {
 				return viewmodels.CustomerPage{}, relatedErr
@@ -1100,7 +1066,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		}
 		page.Cart, page.CartCount = cart, liveCartCount(cart)
 		if authenticated {
-			wishlist, wishlistErr := h.liveWishlist(r.Context(), userID, csrf)
+			wishlist, wishlistErr := h.liveWishlist(r.Context(), userID, csrf, r.URL.Path == "/wishlist" || strings.HasPrefix(r.URL.Path, "/ui/wishlist/"))
 			if wishlistErr != nil {
 				return viewmodels.CustomerPage{}, wishlistErr
 			}
@@ -1699,15 +1665,9 @@ func (h *LiveStorefrontHandler) customerOrderView(ctx context.Context, order dom
 	}
 	view.CanRequestRefund = view.ReturnStatus == "received" && view.RefundStatus == "" && order.PaymentStatus == "captured" && (order.Status == "paid" || order.Status == "processing" || order.Status == "shipped" || order.Status == "delivered")
 	rows, err := h.pool.Query(ctx, `
-		SELECT COALESCE(p.slug, ''), oi.product_name, oi.unit_price_cents, oi.quantity,oi.sku,oi.line_total_cents,
-		       COALESCE(NULLIF(NULLIF(p.image_url, ''), '/assets/images/product-unavailable.svg'),
-		                (SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.visibility='public' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1), ''),
-		       COALESCE(s.display_name, 'Independent maker')
-		FROM order_items oi
-		LEFT JOIN product_variants v ON v.id = oi.variant_id
-		LEFT JOIN products p ON p.id = v.product_id
-		LEFT JOIN sellers s ON s.id = p.seller_id
-		WHERE oi.order_id = $1
+		SELECT oi.slug,oi.name,oi.unit_price_cents,oi.quantity,oi.sku,oi.line_total_cents,oi.image,COALESCE(s.display_name,'Independent maker')
+        FROM order_product_display oi LEFT JOIN sellers s ON s.id=oi.seller_id
+        WHERE oi.order_id = $1
 		ORDER BY oi.id`, order.ID)
 	if err != nil {
 		return viewmodels.Order{}, err
@@ -2281,21 +2241,25 @@ func liveCartCount(items []viewmodels.CartItem) int {
 	return count
 }
 
-func (h *LiveStorefrontHandler) liveWishlist(ctx context.Context, userID int64, csrf string) ([]viewmodels.Product, error) {
+func (h *LiveStorefrontHandler) liveWishlist(ctx context.Context, userID int64, csrf string, renderGrid bool) ([]viewmodels.Product, error) {
 	items, err := h.cart.ListWishlist(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]viewmodels.Product, 0, len(items))
-	for _, item := range items {
+	// Hearts and counts only need the saved slugs. WishlistGrid renders six cards.
+	for index, item := range items {
+		if !renderGrid || index >= 6 {
+			result = append(result, viewmodels.Product{ID: item.ProductID, Slug: item.Slug})
+			continue
+		}
 		product, err := h.catalog.Get(ctx, item.Slug)
-		if err == nil {
-			productView := liveProduct(product, csrf)
-			productView.Seller = h.sellerName(ctx, product.Slug)
-			result = append(result, productView)
-		} else {
+		if err != nil {
 			return nil, err
 		}
+		productView := liveProduct(product, csrf)
+		productView.Seller = h.sellerName(ctx, product.Slug)
+		result = append(result, productView)
 	}
 	return result, nil
 }
@@ -2358,10 +2322,53 @@ func (h *LiveStorefrontHandler) userRoles(r *http.Request, userID int64) []domai
 	return roles
 }
 
+type publicStorefrontDirectory struct {
+	categories []viewmodels.Category
+	sellers    []viewmodels.Seller
+	brands     []viewmodels.Brand
+}
+
+// Share only overlapping public lookups. Never cache stock between requests or
+// let a shopper's follow state mutate the directory returned to another shopper.
+func (h *LiveStorefrontHandler) storefrontDirectory(ctx context.Context) (publicStorefrontDirectory, error) {
+	result := h.publicDirectory.DoChan("directory", func() (any, error) {
+		lookup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		data := publicStorefrontDirectory{h.categories(lookup), h.sellers(lookup), h.brands(lookup)}
+		return data, lookup.Err()
+	})
+	select {
+	case <-ctx.Done():
+		return publicStorefrontDirectory{}, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return publicStorefrontDirectory{}, r.Err
+		}
+		data := r.Val.(publicStorefrontDirectory)
+		if r.Shared {
+			data.categories = slices.Clone(data.categories)
+			data.sellers = slices.Clone(data.sellers)
+			data.brands = slices.Clone(data.brands)
+		}
+		return data, nil
+	}
+}
+
 func (h *LiveStorefrontHandler) categories(ctx context.Context) []viewmodels.Category {
 	rows, err := h.pool.Query(ctx, `SELECT c.slug,c.name,c.image_url,c.display_order,c.show_in_navigation,
- (SELECT COUNT(DISTINCT p.id) FROM product_categories pc JOIN products p ON p.id=pc.product_id JOIN sellers s ON s.id=p.seller_id AND s.status='active' WHERE pc.category_slug=c.slug AND p.status='approved')
- FROM categories c ORDER BY c.display_order,c.slug`)
+ COUNT(e.product_id), COUNT(e.product_id) FILTER (WHERE e.stocked)
+ FROM categories c LEFT JOIN (
+ SELECT pc.category_slug, p.id AS product_id, bool_or(i.available_quantity>0 AND sd.product_id IS NOT NULL) AS stocked
+ FROM product_categories pc
+ JOIN products p ON p.id=pc.product_id AND p.status='approved'
+ JOIN sellers s ON s.id=p.seller_id AND s.status='active'
+ LEFT JOIN product_search_documents sd ON sd.product_id=p.id
+ LEFT JOIN product_variants v ON v.product_id=p.id AND v.status='active'
+ LEFT JOIN inventory_stock i ON i.variant_id=v.id
+ GROUP BY pc.category_slug,p.id
+ ) e ON e.category_slug=c.slug
+ GROUP BY c.slug,c.name,c.image_url,c.display_order,c.show_in_navigation
+ ORDER BY c.display_order,c.slug`)
 	if err != nil {
 		return nil
 	}
@@ -2369,7 +2376,7 @@ func (h *LiveStorefrontHandler) categories(ctx context.Context) []viewmodels.Cat
 	result := []viewmodels.Category{}
 	for rows.Next() {
 		var c viewmodels.Category
-		if err := rows.Scan(&c.Slug, &c.Name, &c.ImageURL, &c.DisplayOrder, &c.ShowInNavigation, &c.Products); err != nil {
+		if err := rows.Scan(&c.Slug, &c.Name, &c.ImageURL, &c.DisplayOrder, &c.ShowInNavigation, &c.Products, &c.InStock); err != nil {
 			return nil
 		}
 		result = append(result, c)
@@ -2524,7 +2531,7 @@ func isPublicEarlyHintRoute(path string) bool {
 	return strings.HasPrefix(path, "/products/") || strings.HasPrefix(path, "/categories/") || strings.HasPrefix(path, "/brands/") || strings.HasPrefix(path, "/makers/")
 }
 
-func (h *LiveStorefrontHandler) render(w http.ResponseWriter, r *http.Request, component templ.Component) {
+func (h *LiveStorefrontHandler) renderHeaders(w http.ResponseWriter, r *http.Request) {
 	// Storefront HTML contains per-browser CSRF tokens, even before sign-in.
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -2536,6 +2543,10 @@ func (h *LiveStorefrontHandler) render(w http.ResponseWriter, r *http.Request, c
 			w.Header().Add("Link", "<"+assets.URL("fonts/playfair-display-600.woff2")+">; rel=preload; as=font; type=\"font/woff2\"; crossorigin")
 		}
 	}
+}
+
+func (h *LiveStorefrontHandler) render(w http.ResponseWriter, r *http.Request, component templ.Component) {
+	h.renderHeaders(w, r)
 	if err := component.Render(r.Context(), w); err != nil {
 		h.renderError(w, http.StatusInternalServerError, "The page could not be rendered.")
 	}
@@ -2750,4 +2761,60 @@ func liveSeller(path string, sellers []viewmodels.Seller) viewmodels.Seller {
 		}
 	}
 	return viewmodels.Seller{Slug: slug, Name: slug}
+}
+
+func (h *LiveStorefrontHandler) loadCustomerPage(r *http.Request) (viewmodels.CustomerPage, error) {
+	page, err := h.page(r)
+	if err != nil {
+		return page, err
+	}
+	if strings.HasPrefix(r.URL.Path, "/products/") {
+		variants, variantsErr := h.customerProductVariants(r, page.Product.Slug)
+		if variantsErr != nil {
+			return page, variantsErr
+		}
+		page.Product.Variants = variants
+		if len(variants) > 0 {
+			first := variants[0]
+			for _, variant := range variants {
+				if variant.ID == r.URL.Query().Get("variant_id") {
+					first = variant
+					break
+				}
+			}
+			page.ProductQuantity = 1
+			if n, err := strconv.Atoi(r.URL.Query().Get("quantity")); err == nil && n >= 1 && n <= 99 {
+				page.ProductQuantity = n
+			}
+
+			page.Product.VariantID, _ = strconv.ParseInt(first.ID, 10, 64)
+			page.Product.PriceCents, _ = strconv.ParseInt(first.PriceCents, 10, 64)
+			page.Product.Price, page.Product.CompareAt, page.Product.Discount = first.Price, first.CompareAt, first.Discount
+			page.Product.CompareAtCents, _ = strconv.ParseInt(first.CompareAtCents, 10, 64)
+			page.Product.HasCompareAt = first.HasCompareAt
+			page.Product.Available, _ = strconv.Atoi(first.Available)
+			page.Product.InStock = first.InStock
+			page.Product.Badge = map[bool]string{true: "In stock", false: "Sold out"}[first.InStock]
+		}
+		media, mediaErr := productMediaViews(r.Context(), h.pool, page.Product.ID)
+		if mediaErr != nil {
+			return page, mediaErr
+		}
+		page.Product.Media = media
+	}
+	return page, nil
+}
+
+func setProductTokens(page *viewmodels.CustomerPage) {
+	for key, products := range page.SectionProducts {
+		for i := range products {
+			products[i].CSRFToken = page.CSRFToken
+		}
+		page.SectionProducts[key] = products
+	}
+	for _, products := range [][]viewmodels.Product{page.Products, page.HomeNewArrivals, page.HomeCategoryProducts, page.HomeGifts} {
+		for i := range products {
+			products[i].CSRFToken = page.CSRFToken
+		}
+	}
 }

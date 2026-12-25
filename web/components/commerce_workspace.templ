@@ -195,7 +195,7 @@ if p.Summary.Financial.SellerScoped {
 </section>
  <section class="commerce-panel"><h2>Items</h2><div class="ui-table-region" tabindex="0" role="region" aria-label="Order item quantities"><table class="ui-table ui-table--records"><thead><tr><th scope="col">Item</th><th scope="col">Seller</th><th scope="col">Ordered</th><th scope="col">Cancelled</th><th scope="col">Refunded</th></tr></thead><tbody>
   for _,item:=range p.Summary.Items {
-<tr><th scope="row">{item.Name}<small>{item.SKU}</small></th><td data-label="Seller">{item.Seller}</td><td data-label="Ordered">{fmt.Sprint(item.Ordered)}</td><td data-label="Cancelled">{fmt.Sprint(item.Cancelled)}</td><td data-label="Refunded">{fmt.Sprint(item.Refunded)}</td></tr>
+<tr><th scope="row"><img src={ item.Image } width="44" height="44" alt=""/> {item.Name}<small>{item.SKU}</small></th><td data-label="Seller">{item.Seller}</td><td data-label="Ordered">{fmt.Sprint(item.Ordered)}</td><td data-label="Cancelled">{fmt.Sprint(item.Cancelled)}</td><td data-label="Refunded">{fmt.Sprint(item.Refunded)}</td></tr>
 }
 
  </tbody></table></div><p class="commerce-muted">Refunded quantities may include cancelled items. Original purchase records are retained.</p></section>

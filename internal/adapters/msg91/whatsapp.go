@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +77,7 @@ func (s *WhatsAppSender) resolveTemplate(job ports.WhatsAppJob) (WhatsAppTemplat
 	key := strings.TrimSpace(job.TemplateKey)
 	if key == "customer_order" || key == "seller_order" {
 		switch job.EventType {
-		case "order.paid", "order.paid_seller", "order.confirmed_by_seller",
+		case "fulfillment.shipped", "fulfillment.delivered", "fulfillment.delivered_seller", "order.paid", "order.paid_seller", "order.confirmed_by_seller",
 			"package.packed", "package.booked_seller", "package.shipped", "package.dispatched",
 			"package.out_for_delivery", "package.delivered", "package.delivered_seller",
 			"package.ndr", "package.rto", "cancellation.requested", "cancellation.completed",
@@ -127,6 +129,20 @@ func (s *WhatsAppSender) SendTransactionalWhatsApp(ctx context.Context, job port
 	components := map[string]any{
 		"body_1": map[string]string{"type": "text", "value": ref},
 		"body_2": map[string]string{"type": "text", "value": update},
+	}
+	if t.BodyParams == 3 && t.Name == "weevcrafts_"+job.TemplateKey+"_v2" && job.ProductSummary != "" {
+		photo := publicOrderPhoto(job.ProductImage)
+		if photo != "" {
+			// The original V2 bodies have no media header. Only a separately
+			// approved media mapping may receive a header component.
+			media := s.templates[job.TemplateKey+"_v2_image"]
+			if media.Name == "weevcrafts_"+job.TemplateKey+"_v2_image" && media.BodyParams == 3 && media.IncludeURLButton && media.URLButtonMode == "slug" && media.Language == lang {
+				t = media
+				components["header_1"] = map[string]string{"type": "image", "value": photo}
+				photo = ""
+			}
+		}
+		details = orderBody(job.ProductSummary, details, photo)
 	}
 	if t.BodyParams == 3 {
 		components["body_3"] = map[string]string{"type": "text", "value": details}
@@ -205,8 +221,61 @@ func (s *WhatsAppSender) SendTransactionalWhatsApp(ctx context.Context, job port
 		}
 		return ports.WhatsAppResult{Outcome: "accepted", ProviderID: reqID, ProviderName: "msg91"}, nil
 	}
+	if resp.StatusCode == http.StatusTooManyRequests && reqID == "" {
+		delay := time.Minute
+		if raw := resp.Header.Get("Retry-After"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n >= 0 && n <= 86400 {
+				delay = max(delay, time.Duration(n)*time.Second)
+			} else if at, err := http.ParseTime(raw); err == nil {
+				delay = max(delay, time.Until(at).Round(time.Second)+time.Second)
+			} else {
+				delay = 0
+			}
+		}
+		return ports.WhatsAppResult{Outcome: "rejected", ProviderName: "msg91", RetryAfter: delay}, errors.New("WhatsApp rate limited")
+	}
 	if (resp.StatusCode >= 400 && resp.StatusCode < 500) || (resp.StatusCode >= 200 && resp.StatusCode < 300 && (parsed.HasError || strings.EqualFold(parsed.Status, "fail"))) {
 		return ports.WhatsAppResult{Outcome: "rejected", ProviderName: "msg91"}, errors.New("WhatsApp request rejected by provider")
 	}
 	return uncertain, errors.New("WhatsApp submission uncertain")
+}
+
+// Never include signed URLs, private attachments or an arbitrary seller host.
+func publicOrderPhoto(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "\\") {
+		return ""
+	}
+	if u.Host != "" && (u.Host != "weevcrafts.com" || u.Scheme != "https") {
+		return ""
+	}
+	if !strings.HasPrefix(u.Path, "/assets/images/") && !strings.HasPrefix(u.Path, "/media/products/") {
+		return ""
+	}
+	if strings.HasSuffix(u.Path, ".svg") {
+		return ""
+	}
+	photo := "https://weevcrafts.com" + u.EscapedPath()
+	if len(photo) > 155 {
+		return ""
+	}
+	return photo
+}
+
+func orderBody(products, details, photo string) string {
+	products = strings.Join(strings.Fields(products), " ")
+	suffix := ""
+	if photo != "" {
+		suffix = " · Photo: " + photo
+	}
+	room := 300 - len([]rune(suffix))
+	shorten := func(s string, n int) string {
+		r := []rune(s)
+		if len(r) <= n {
+			return s
+		}
+		return string(r[:n-1]) + "…"
+	}
+	items := shorten(products, max(48, room-3-len([]rune(details))))
+	return items + " · " + shorten(details, room-3-len([]rune(items))) + suffix
 }

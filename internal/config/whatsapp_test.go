@@ -155,3 +155,18 @@ func TestMSG91WhatsAppValidationRequiresCompleteConfigAndBaseTemplates(t *testin
 		})
 	}
 }
+
+func TestWhatsAppUtilityOrderSwitch(t *testing.T) {
+	t.Setenv("MSG91_WHATSAPP_ORDER_V2", "true")
+	t.Setenv("MSG91_WHATSAPP_TEMPLATES", `{"seller_order":{"name":"old","namespace":"ns"}}`)
+	cfg := parseWhatsAppConfig()
+	for _, key := range []string{"seller_order_v2", "customer_order_v2"} {
+		v := cfg.Templates[key]
+		if v.Name != "weevcrafts_"+key || v.Language != "en" || v.BodyParams != 3 || !v.IncludeURLButton || v.URLButtonMode != "slug" {
+			t.Fatal(key)
+		}
+	}
+	if cfg.Templates["seller_order_v2"].Namespace != "ns" {
+		t.Fatal("namespace lost")
+	}
+}

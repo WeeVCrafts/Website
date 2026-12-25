@@ -72,18 +72,8 @@ templ StudioOrders(p viewmodels.SellerAdminPage) {
 											<small class="sr-sub-cell">{ order.Date }</small>
 										</th>
 										<td data-label="Product" class="sr-product-cell">
-											<img src={ order.Image } alt="" width="44" height="44"/>
-											<div>
-												<strong>
-													if order.ProductTitle != "" {
-														{ order.ProductTitle }
-													} else {
-														Handcrafted Order
-													}
-												</strong>
-												<small>{ order.Items } item(s)</small>
-											</div>
-										</td>
+											@OrderProducts(order)
+</td>
 										<td data-label="Customer">
 											<span>{ order.Customer }</span>
 											if order.Destination != "" {
@@ -574,4 +564,19 @@ templ StudioSettings(p viewmodels.SellerAdminPage) {
 			</div>
 		</div>
 	}
+}
+
+templ OrderProducts(order viewmodels.SellerAdminOrder) {
+ if len(order.Products)==0 {
+ <div>{ order.Items } item(s) · Open order for details</div>
+ } else {
+ <div>
+ for _, product := range order.Products {
+ <div class="sr-product-cell">
+ <img src={ product.Image } width="44" height="44" alt=""/>
+ <div><strong>{ product.Name }</strong><br/><small>{ product.SKU } · Qty { product.Quantity }</small></div>
+ </div>
+ }
+ </div>
+ }
 }

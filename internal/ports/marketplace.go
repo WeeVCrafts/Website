@@ -7,6 +7,7 @@ import (
 )
 
 type MarketplaceLine struct {
+	Image                         string `json:"-"`
 	ID, SellerID                  int64
 	Name, SKU                     string
 	VariantID                     int64
@@ -51,7 +52,8 @@ type MarketplaceCancellation struct {
 	CreatedAt      time.Time
 }
 type MarketplacePackageItem struct {
-	OrderItemID int64 `json:"-"`
+	Image       string `json:"-"`
+	OrderItemID int64  `json:"-"`
 	Name, SKU   string
 	Quantity    int
 }

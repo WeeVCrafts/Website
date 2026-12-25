@@ -7,6 +7,9 @@ import (
 
 templ HomepageEditor(m viewmodels.StorefrontEditor) {
 	@AdminDocument(m.Admin) {
+		for _,warning:=range m.CampaignWarnings {
+			<p class="admin-notice" role="status">{ warning }</p>
+		}
 		if m.Error != "" {
 			<p class="admin-notice sf-error" role="alert">{ m.Error }</p>
 		}

@@ -31,6 +31,7 @@ type ProductSearchFacetsRepository interface {
 }
 
 type ProductSearchOptions struct {
+	SkipFacets                   bool // Server-rendered sections only consume products and totals.
 	Featured                     bool
 	MinPriceCents, MaxPriceCents int64
 	ProductIDs                   []int64

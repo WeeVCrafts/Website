@@ -690,6 +690,9 @@ func main() {
 	if cfg.WhatsApp.Meta.WebhookVerifyToken != "" || metaAppSecret != "" {
 		mux.Handle(webhookTransport.MetaWhatsAppCallbackPath, webhookTransport.MetaWhatsAppCallback(cfg.WhatsApp.Meta.WebhookVerifyToken, metaAppSecret, whatsAppRepository.RecordWhatsAppDeliveryEvent))
 	}
+	if secret := strings.TrimSpace(cfg.WhatsApp.MSG91WebhookSecret); len(secret) >= 32 {
+		mux.Handle(webhookTransport.MSG91WhatsAppPath, webhookTransport.MSG91WhatsAppCallback(secret, whatsAppRepository.RecordWhatsAppDeliveryEvent))
+	}
 	mux.Handle("/go/", webHandlers.WhatsAppGoHandler())
 	if developmentPaymentHelpersEnabled(cfg) {
 		mux.HandleFunc("/dev/payments/", localPaymentHandler(pool, sessionService, paymentService, localGateway, paymentRepository))

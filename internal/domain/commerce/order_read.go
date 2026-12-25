@@ -18,6 +18,7 @@ type OrderItemProgress struct {
 	Name           string `json:"name"`
 	SKU            string `json:"sku"`
 	Seller         string `json:"seller"`
+	Image          string `json:"-"`
 	Ordered        int    `json:"ordered"`
 	Cancelled      int    `json:"cancelled"`
 	Refunded       int    `json:"refunded"`

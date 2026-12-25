@@ -1007,3 +1007,36 @@ button.primary-button.ui-busy::after { border-color: white; border-right-color: 
     grid-template-columns: 1fr;
   }
 }
+
+#connection-status:not([hidden]) {
+  position: fixed;
+  inset: 12px 12px auto;
+  max-width: 38rem;
+  margin: 0 auto;
+  z-index: 10000;
+  box-shadow: 0 4px 16px #0002;
+}
+#connection-status[data-online] {
+  background: var(--paper, white);
+  color: var(--forest, #20372c);
+  border-color: currentColor;
+  pointer-events: none;
+}
+
+#connection-status:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#connection-status button {
+  flex: 0 0 44px;
+  min-height: 44px;
+  font-size: 1.5rem;
+  color: inherit;
+  cursor: pointer;
+}
+.support-directory-toolbar > label.sr-only {
+  width: 1px;
+  max-width: 1px;
+  min-width: 0;
+}

@@ -13,7 +13,7 @@ templ HomepageBrandIntroduction() {
 // One responsive introduction shares playback and category state at every width.
 templ HomeIntro(p viewmodels.CustomerPage) {
  <div class="responsive-home-intro">
-  @HomeHero()
+  @HomeHero(p)
   @HomepageBrandIntroduction()
   @HomeCategoryRail(p)
  </div>

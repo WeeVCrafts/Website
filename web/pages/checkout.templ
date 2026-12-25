@@ -13,6 +13,9 @@ templ OrderConfirmation(p viewmodels.CustomerPage) {
  @Document(p) {
   <section class="container order-confirmation" data-payment-confirmation data-order-number={ p.SelectedOrder.Number } aria-labelledby="confirmation-title">
    @OrderConfirmationContent(p)
+   if len(p.SelectedOrder.Items)>0 {
+    <article class="order-card">@OrderDetailRows(p.SelectedOrder.Items)</article>
+   }
   </section>
  }
 }

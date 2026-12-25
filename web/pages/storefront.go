@@ -54,7 +54,7 @@ func storefrontProductURL(p viewmodels.CustomerPage, s storefront.Section) strin
 	}
 
 	if s.Button.URL != "" {
-		return s.Button.URL
+		return campaignURL(p, s.Button.URL)
 	}
 	q := url.Values{}
 	category := s.Selection.Category
@@ -67,7 +67,7 @@ func storefrontProductURL(p viewmodels.CustomerPage, s storefront.Section) strin
 	if s.Selection.Mode == "newest" {
 		q.Set("sort", "newest")
 	}
-	if s.Selection.Available {
+	if s.Selection.Available || p.Route == "/" {
 		q.Set("availability", "in-stock")
 	}
 	if s.Selection.MaxPrice == 149999 {
@@ -283,26 +283,33 @@ func inlineStyleAsset(asset, includes string) templ.Component {
 
 // Hide discovery links to category filters with no published products.
 func collectionAvailable(p viewmodels.CustomerPage, target string) bool {
-	if p.Mock || p.StorefrontPreview || len(p.Categories) == 0 {
+	return viewmodels.CollectionAvailable(p, target)
+}
+
+func campaignURL(p viewmodels.CustomerPage, target string) string {
+	if !collectionAvailable(p, target) {
+		return "/products?availability=in-stock"
+	}
+	return target
+}
+
+func displaySection(p viewmodels.CustomerPage, s storefront.Section) bool {
+	if s.Hidden {
+		return false
+	}
+	if p.Route != "/" || p.Mock || p.StorefrontPreview {
 		return true
 	}
-	link, err := url.Parse(target)
-	if err != nil || link.Host != "" || link.Scheme != "" {
-		return true
+	if s.Type == "products" && p.SectionProducts != nil && len(p.SectionProducts[s.ID]) == 0 && !(s.Selection.Mode == "category" && s.Selection.Category == "") {
+		return false
 	}
-	var category string
-	if link.Path == "/products" {
-		category = link.Query().Get("category")
-	} else if strings.HasPrefix(link.Path, "/categories/") {
-		category = strings.TrimPrefix(link.Path, "/categories/")
+	if s.Type == "collections" {
+		for _, item := range s.Items {
+			if collectionAvailable(p, item.URL) {
+				return true
+			}
+		}
+		return false
 	}
-	if category == "" || category == "offers" {
-		return true
-	}
-	if category == "sarees" {
-		category = "textiles"
-	}
-	return slices.ContainsFunc(p.Categories, func(c viewmodels.Category) bool {
-		return c.Slug == category && c.Products > 0
-	})
+	return true
 }

@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: WeevCrafts API
   version: 1.0.0
-  description: JSON-only v1 contract for the WeevCrafts marketplace.
+  description: JSON and binary upload v1 contract for the WeevCrafts marketplace.
 servers:
   - url: /
 paths:
@@ -2000,7 +2000,7 @@ paths:
   /api/v1/auth/logout:
     post:
       summary: Revoke the current session
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       responses: {'200': {description: Signed out}, '403': {description: Denied}}
   /api/v1/auth/password-reset/request:
     post:
@@ -2015,7 +2015,7 @@ paths:
   /api/v1/auth/email-verification/request:
     post:
       summary: Request an email-verification link for the current account
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       responses: {'202': {description: Request accepted}, '403': {description: Denied}, '503': {description: Delivery unavailable}}
   /api/v1/auth/email-verification/confirm:
     post:
@@ -2026,30 +2026,296 @@ paths:
     get:
       summary: Get the authenticated cart
       security: [{cookieSession: []}]
-      responses: {'200': {description: Cart}}
+      responses:
+        '200': {description: Cart, content: {application/json: {schema: {$ref: '#/components/schemas/WebCartResponse'}}}}
+        '401': {description: Sign-in required}
+        '500': {description: Cart unavailable}
   /api/v1/cart/add:
     post:
       summary: Add a variant to the authenticated cart
-      security: [{cookieSession: []}, {csrfHeader: []}]
-      responses: {'200': {description: Cart}, '422': {description: Invalid cart update}}
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variant_id, quantity]
+              properties:
+                variant_id: {type: integer, format: int64, minimum: 1}
+                quantity: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Cart, content: {application/json: {schema: {$ref: '#/components/schemas/WebCartResponse'}}}}
+        '403': {description: Sign-in and CSRF required}
+        '422': {description: Invalid cart update}
   /api/v1/wishlist:
     get:
       summary: List the authenticated customer's saved products
       security: [{cookieSession: []}]
-      responses: {'200': {description: Wishlist}}
+      responses:
+        '200': {description: Wishlist, content: {application/json: {schema: {$ref: '#/components/schemas/WebWishlistResponse'}}}}
+        '401': {description: Sign-in required}
+        '500': {description: Wishlist unavailable}
   /api/v1/wishlist/add:
     post:
       summary: Save an approved product for the authenticated customer
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WishlistRequest'}}}}
       responses: {'201': {description: Saved}, '422': {description: Invalid product}}
   /api/v1/wishlist/{productId}:
     delete:
       summary: Remove a saved product
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       parameters:
         - {name: productId, in: path, required: true, schema: {type: integer, format: int64}}
       responses: {'200': {description: Removed}, '422': {description: Invalid product}}
+  /api/v1/auth/session:
+    get:
+      summary: Check whether the browser session is active
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema: {type: object, required: [data], properties: {data: {type: boolean}}}
+  /api/v1/auth/otp/send:
+    post:
+      summary: Send a phone verification code
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                purpose: {type: string}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '429': {description: Retry later}
+        '503': {description: Verification unavailable}
+  /api/v1/auth/otp/verify:
+    post:
+      summary: Verify a phone verification code
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: {type: string}
+                purpose: {type: string}
+                code: {type: string}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '429': {description: Retry later}
+        '503': {description: Verification unavailable}
+  /api/v1/auth/firebase/session:
+    post:
+      summary: Exchange a Firebase ID token for a browser session
+      security: [{csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username: {type: string}
+                id_token: {type: string}
+                phone: {type: string}
+                accepted_terms: {type: boolean}
+                link_password: {type: string}
+                next: {type: string}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '409': {description: Account conflict}
+        '503': {description: Sign-in unavailable}
+  /api/v1/firebase/config:
+    get:
+      summary: Read public Firebase browser settings
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema: {type: object, properties: {enabled: {type: boolean}, config: {type: object}, vapidKey: {type: string}, recoveryReturnURL: {type: string}}}
+  /api/v1/customer/push:
+    get:
+      summary: Read session notification status
+      security: [{cookieSession: []}]
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+    post:
+      summary: Register a browser notification subscription
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token: {type: string}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '409': {description: Subscription belongs to another account}
+    delete:
+      summary: Disable notifications for this session
+      security: [{cookieSession: [], csrfHeader: []}]
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+  /api/v1/customer/push/test:
+    post:
+      summary: Send a test notification to this session
+      security: [{cookieSession: [], csrfHeader: []}]
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '404': {description: No active subscription}
+        '503': {description: Delivery unavailable}
+  /api/v1/products/{slug}/delivery:
+    get:
+      summary: Preview delivery for a product variant
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+        - {name: postal_code, in: query, required: true, schema: {type: string}}
+        - {name: variant_id, in: query, required: true, schema: {type: integer}}
+        - {name: quantity, in: query, required: true, schema: {type: integer, minimum: 1, maximum: 50000}}
+      responses:
+        '200':
+          description: Request completed
+          content:
+            application/json:
+              schema: {type: object, properties: {state: {type: string}, preparation_days: {type: integer}, transit_days: {type: integer}, rate_cents: {type: integer}, rate_expires_at: {type: string, format: date-time}}}
+        '400': {description: Invalid PIN or variant or quantity}
+  /api/v1/seller/categories/{slug}/attributes:
+    get:
+      summary: Read the craft attribute schema
+      security: [{cookieSession: []}]
+      parameters:
+        - {name: slug, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '401': {description: Sign-in required}
+  /api/v1/seller/products/media-upload/{mediaId}:
+    put:
+      summary: Upload reserved product media up to 25 MiB
+      security: [{cookieSession: [], csrfHeader: []}]
+      parameters:
+        - {name: mediaId, in: path, required: true, schema: {type: integer}}
+      requestBody:
+        required: true
+        content:
+          image/jpeg: {schema: {type: string, format: binary}}
+          image/png: {schema: {type: string, format: binary}}
+          image/webp: {schema: {type: string, format: binary}}
+          video/mp4: {schema: {type: string, format: binary}}
+          video/webm: {schema: {type: string, format: binary}}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+        '413': {description: Invalid media size}
+        '415': {description: Unsupported format}
+  /api/v1/seller/products/media-primary:
+    post:
+      summary: Choose primary listing media
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id: {type: integer, format: int64}
+                media_id: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+  /api/v1/seller/products/media-reorder:
+    post:
+      summary: Reorder listing media
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id: {type: integer, format: int64}
+                media_ids: {type: array, items: {type: integer, format: int64}}
+      responses:
+        '200':
+          description: Request completed
+        '403': {description: Access denied or CSRF check failed}
+  /api/v1/seller/products/autosave:
+    post:
+      summary: Save a seller listing draft
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                product_id: {type: integer, format: int64}
+                name: {type: string}
+                category_slug: {type: string}
+                product_type: {type: string}
+                craft_attributes: {type: object, additionalProperties: {type: string}}
+                description: {type: string}
+                sku: {type: string}
+                price_rupees: {type: string}
+                compare_at_rupees: {type: string}
+                cost_price_rupees: {type: string}
+                initial_stock: {type: string}
+                search_tags: {type: string}
+                delivery_label: {type: string}
+                preparation_days: {type: integer}
+                returnable: {type: boolean}
+                return_window_days: {type: integer}
+      responses:
+        '200':
+          description: Existing draft saved
+        '403': {description: Access denied or CSRF check failed}
+        '201': {description: Draft created}
+        '422': {description: Invalid listing}
+  /api/v1/checkout/no-payment:
+    post:
+      summary: Create a demo order when the no-payment feature is enabled
+      security: [{cookieSession: [], csrfHeader: []}]
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/CheckoutRequest'}}
+      responses:
+        '201': {description: Demo order created}
+        '403': {description: Access denied or CSRF check failed}
+        '404': {description: Demo disabled}
+        '422': {description: Checkout rejected}
   /api/v1/checkout/intents:
     post:
       summary: Start a selected-item checkout without changing the shopping cart
@@ -2076,6 +2342,8 @@ paths:
       summary: Preview current stock, prices, shipping and eligible coupon discount
       security: [{cookieSession: []}]
       parameters:
+        - {name: use_store_credit, in: query, schema: {type: boolean, default: false}}
+        - {name: delivery_speed, in: query, schema: {type: string, enum: [standard, faster]}, description: Faster excludes a requested delivery date}
         - {name: postal_code, in: query, schema: {type: string, pattern: "^[1-9][0-9]{5}$"}, description: Indian delivery PIN for serviceability and live shipping rates}
         - {name: expedited_makers, in: query, schema: {type: string, maxLength: 504}, description: Comma-separated representative variant IDs from offered seller shipments}
         - {name: delivery_by, in: query, schema: {type: string, format: date}, description: Optional requested arrival date in India. Requires live rates and a delivery PIN.}
@@ -2086,16 +2354,58 @@ paths:
           description: Shared delivery quote. Live quotes without a PIN return shipping_pending and a provisional total.
           content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutQuoteResponse'}}}
         '403': {description: Authentication required}
+        '404': {description: Buy Now context unavailable}
+        '409': {description: Cart or delivery option changed}
         '422': {description: Coupon or cart unavailable, invalid PIN, PIN_UNSERVICEABLE, PARCEL_UNAVAILABLE, DELIVERY_DATE_INVALID, or DELIVERY_DATE_UNAVAILABLE}
         '503': {description: A shipping price could not be retrieved or the checkout service is unavailable}
   /api/v1/checkout:
     post:
       summary: Create one pending-payment order idempotently
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       parameters:
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 16}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CheckoutRequest'}}}}
-      responses: {'201': {description: Pending order}, '409': {description: Idempotency key conflict or quote changed}, '422': {description: Checkout rejected}}
+      responses:
+        '201':
+          description: Created order or replay of the same order
+          content: {application/json: {schema: {$ref: '#/components/schemas/WebOrderResponse'}}}
+        '400': {description: Invalid request}
+        '403': {description: Authentication and CSRF required}
+        '404': {description: Checkout unavailable}
+        '409': {description: Idempotency conflict or changed quote}
+        '422': {description: Checkout rejected}
+        '503': {description: Shipping quote unavailable}
+  /api/v1/orders/{orderNumber}/payment/verify:
+    post:
+      summary: Verify a signed payment callback for the signed-in buyer
+      security: [{cookieSession: [], csrfHeader: []}]
+      parameters:
+        - {name: orderNumber, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_order_id, provider_payment_id, signature]
+              properties:
+                provider_order_id: {type: string}
+                provider_payment_id: {type: string}
+                signature: {type: string}
+      responses:
+        '200':
+          description: Authorized callback. Capture is verified separately.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {type: object, properties: {status: {type: string, enum: [authorized]}}}
+        '400': {description: Verification failed}
+        '401': {description: Session expired}
+        '403': {description: Invalid CSRF}
+        '404': {description: Order unavailable}
+        '500': {description: Verification unavailable}
   /api/v1/mobile/checkout/quote:
     post:
       summary: Preview the same authoritative quote used by web checkout
@@ -2173,7 +2483,7 @@ paths:
   /api/v1/orders/{orderNumber}/cancel:
     post:
       summary: Cancel a customer-owned pending-payment order and release its reservation
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       parameters:
         - {name: orderNumber, in: path, required: true, schema: {type: string}}
       responses:
@@ -2184,7 +2494,7 @@ paths:
     post:
       summary: Request one full refund for a customer-owned paid order
       description: The server derives the amount from PostgreSQL and uses the Idempotency-Key to prevent duplicate provider refunds.
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       parameters:
         - {name: orderNumber, in: path, required: true, schema: {type: string}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 16, maxLength: 200}}
@@ -2204,35 +2514,35 @@ paths:
   /api/v1/privacy/consent:
     post:
       summary: Record purpose-specific consent
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       responses: {'200': {description: Recorded}}
   /api/v1/privacy/requests:
     post:
       summary: Create an access/correction/deletion/grievance request
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       responses: {'201': {description: Request created}}
   /api/v1/privacy/delete:
     post:
       summary: Execute an authenticated deletion request for eligible account data
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [request_id], properties: {request_id: {type: integer, format: int64, minimum: 1}}}}}}
       responses: {'200': {description: Eligible data deleted}, '404': {description: Request not found}, '409': {description: Request is not executable}}
   /api/v1/seller/products/media-url:
     post:
       summary: Create a seller-owned presigned product media upload URL
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/MediaUploadRequest'}}}}
       responses: {'201': {description: Presigned upload}, '422': {description: Invalid media request}}
   /api/v1/seller/products/media-finalize:
     post:
       summary: Verify and finalize a seller-owned uploaded product image
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [media_id], properties: {media_id: {type: integer, format: int64, minimum: 1}}}}}}
       responses: {'200': {description: Finalized public media}, '409': {description: Upload is not finalizable}, '422': {description: Stored object failed validation}}
   /api/v1/seller/products/media-delete:
     post:
       summary: Delete a seller-owned pending product media upload
-      security: [{cookieSession: []}, {csrfHeader: []}]
+      security: [{cookieSession: [], csrfHeader: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [media_id], properties: {media_id: {type: integer, format: int64, minimum: 1}}}}}}
       responses: {'200': {description: Upload deleted}, '409': {description: Ready media cannot be deleted through this endpoint}}
   /admin/support/confirmations/create:
@@ -2492,6 +2802,70 @@ components:
         email: {type: string, description: Username or email address}
         password: {type: string}
         next: {type: string, description: Optional customer return path; unsafe or unauthorized destinations fall back to the assigned portal}
+    WebCartResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          properties:
+            id: {type: integer, format: int64}
+            subtotal_cents: {type: integer, format: int64}
+            item_count: {type: integer}
+            expires_at: {type: string, format: date-time}
+            items:
+              type: array
+              nullable: true
+              items:
+                type: object
+                properties:
+                  listing_unavailable: {type: boolean}
+                  checkout_blocked: {type: boolean}
+                  variant_id: {type: integer, format: int64}
+                  product_id: {type: integer, format: int64}
+                  product_slug: {type: string}
+                  product_name: {type: string}
+                  image_url: {type: string}
+                  variant_name: {type: string}
+                  sku: {type: string}
+                  quantity: {type: integer}
+                  unit_price_cents: {type: integer, format: int64}
+                  line_total_cents: {type: integer, format: int64}
+                  available: {type: integer}
+    WebWishlistResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              product_id: {type: integer, format: int64}
+              slug: {type: string}
+              name: {type: string}
+              brand: {type: string}
+              price_cents: {type: integer, format: int64}
+              available: {type: integer}
+    WebOrderResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [id, order_number, status, currency, total_cents]
+          properties:
+            id: {type: integer, format: int64}
+            order_number: {type: string}
+            status: {type: string}
+            currency: {type: string}
+            subtotal_cents: {type: integer, format: int64}
+            discount_cents: {type: integer, format: int64}
+            shipping_cents: {type: integer, format: int64}
+            credit_cents: {type: integer, format: int64}
+            total_cents: {type: integer, format: int64}
+            created_at: {type: string, format: date-time}
     CheckoutQuoteResponse:
       type: object
       required: [data]
@@ -2521,6 +2895,21 @@ components:
                   image_url: {type: string}
                   quantity: {type: integer}
                   line_total_cents: {type: integer, format: int64}
+            policy_revision: {type: integer, format: int64}
+            cart_items_key: {type: string}
+            credit_available_cents: {type: integer, format: int64}
+            credit_cents: {type: integer, format: int64}
+            ready_to_ship_by: {type: string}
+            delivery_state: {type: string}
+            delivery_transit_days: {type: integer}
+            delivery_options:
+              type: array
+              items:
+                type: object
+                properties:
+                  speed: {type: string}
+                  shipping_cents: {type: integer, format: int64}
+                  transit_days: {type: integer}
             shipping_pending: {type: boolean}
             shipping_support_cents: {type: integer, minimum: 0, maximum: 10000, description: Included in discount_cents. Shipping amounts are before support.}
             delivery_plan_key: {type: string}
@@ -2561,6 +2950,9 @@ components:
       properties:
         coupon_code: {type: string, maxLength: 40}
         checkout_intent_id: {type: string, minLength: 48, maxLength: 48, description: Optional owned Buy now context. Its cart must match cart_id when both are supplied.}
+        use_store_credit: {type: boolean, default: false}
+        expected_credit_cents: {type: integer, format: int64, minimum: 0, description: Required when applying store credit}
+        expected_cart_items_key: {type: string, description: Reviewed cart contents from the quote}
         expected_policy_revision: {type: integer, format: int64, minimum: 1, description: Policy revision returned by the reviewed quote; publication invalidates stale quotes even when the total is unchanged}
         expected_total_cents: {type: integer, format: int64, minimum: 0, description: Reviewed quote total; changed totals reject placement without reserving inventory}
         expected_shipping_cents: {type: integer, format: int64, minimum: 0, description: Reviewed Shiprocket shipping charge; changed charges reject placement even when a coupon absorbs the difference}
@@ -2574,6 +2966,7 @@ components:
           type: object
           required: [recipient_name, line1, city, state, postal_code]
           properties:
+            phone: {type: string}
             recipient_name: {type: string}
             line1: {type: string}
             line2: {type: string}

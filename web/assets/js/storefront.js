@@ -243,14 +243,30 @@
   }
 
   let cartRefresh = 0;
+  // A cached older adapter may still be active during an asset update.
+  function readStorefront(url, options, consume) {
+    if (global.weevcraftsRead) return global.weevcraftsRead(url, options, consume);
+    return fetch(url, {...options, signal: options.signal || AbortSignal.timeout(20000)}).then(consume);
+  }
+  async function readQuote(response) {
+    try { return {response, body: await response.json()}; }
+    catch (error) {
+      if (error instanceof SyntaxError) return {response, body:null};
+      throw error;
+    }
+  }
+  async function readMarkup(response) {
+    return {response, html: await response.text()};
+  }
+
   async function hydrateCart() {
     const request = ++cartRefresh;
-    const response = await fetch('/cart', { credentials: 'same-origin', cache: 'no-store' });
+    const {response, html} = await readStorefront('/cart', { credentials: 'same-origin', cache: 'no-store' }, readMarkup);
     if (response.redirected && new URL(response.url).pathname === '/login') {
       throw Object.assign(new Error('Sign in again to see your cart.'), { status: 401 });
     }
     if (!response.ok) throw new Error('Could not load the latest cart. Open your cart to review it.');
-    const latest = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const latest = new DOMParser().parseFromString(html, 'text/html');
     const nextCart = latest.querySelector('[data-backend-cart]');
     const count = latest.querySelector('#cart-count em')?.textContent;
     if (request !== cartRefresh) return;
@@ -687,11 +703,9 @@
     status.textContent = "Checking delivery for this cart.";
     try {
       const query = new URLSearchParams({ postal_code: pin });
-      const response = await fetch("/api/v1/checkout/quote?" + query, {
-        credentials: "same-origin", cache: "no-store",
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
-      });
-      const body = await response.json();
+      const {response, body} = await readStorefront("/api/v1/checkout/quote?" + query, {
+        credentials: "same-origin", cache: "no-store", signal: request.signal
+      }, readQuote);
       if (request.signal.aborted || !form.isConnected) return;
       const quote = unwrap(body);
       if (!response.ok || quote?.delivery_state !== "confirmed" || quote.shipping_pending) {
@@ -888,9 +902,9 @@
     if (checkoutIntent) query.set("intent", checkoutIntent);
     const key = query.toString();
     if (!pendingCheckoutQuotes.has(key)) {
-      const request = fetch("/api/v1/checkout/quote?" + key, {
-        credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000)
-      }).then(async response => ({ response, body: await response.json().catch(() => null) }))
+      const request = readStorefront("/api/v1/checkout/quote?" + key, {
+        credentials: "same-origin", cache: "no-store"
+      }, readQuote)
         .finally(() => pendingCheckoutQuotes.delete(key));
       pendingCheckoutQuotes.set(key, request);
     }
@@ -904,6 +918,7 @@
     }
     if (!response.ok || !body) {
       const error = new Error(body?.error?.message || "Could not preview checkout. Please try again.");
+      error.status = response.status;
       error.code = body?.error?.code;
       throw error;
     }
@@ -969,6 +984,11 @@
   }
 
   async function showCheckoutError(error, feedback) {
+    if (error.status === 401 || (error.status === 403 && !(await ensureBackend().currentUser().catch(() => true)))) {
+      authenticated = false;
+      promptLogin(global.location.pathname + global.location.search, document.activeElement);
+      return;
+    }
     if (["DELIVERY_DATE_INVALID", "DELIVERY_DATE_UNAVAILABLE"].includes(error.code)) {
       const field = deliveryByField();
       const status = document.querySelector("[data-checkout-date-status]");
@@ -1030,6 +1050,17 @@
     if (feedback) feedback.textContent = error.message;
     else notice(error.message, true);
   }
+
+  global.addEventListener("online", async () => {
+    const form = document.getElementById("checkout-address-form");
+    const action = document.querySelector('[data-backend-action="checkout"]');
+    if (!form || !action || action.disabled || action.dataset.orderCreated || !form.checkValidity()) return;
+    // Never replace an unresolved order’s reviewed quote or retry key.
+    try {
+      if (global.sessionStorage.getItem(CHECKOUT_KEY)) return;
+      await previewCheckoutQuote();
+    } catch (error) { await showCheckoutError(error); }
+  });
 
   async function checkout() {
     const button = document.querySelector('[data-backend-action="checkout"], [data-backend-action="checkout-no-payment"]');
@@ -1693,9 +1724,8 @@
       if (busy || paused || document.visibilityState !== "visible") return;
       busy = true;
       try {
-        const response = await fetch("/ui/orders/status?order=" + encodeURIComponent(region.dataset.orderNumber), { headers: { Accept: "text/html" }, credentials: "same-origin" });
+        const {response, html} = await readStorefront("/ui/orders/status?order=" + encodeURIComponent(region.dataset.orderNumber), { headers: { Accept: "text/html" }, credentials: "same-origin" }, readMarkup);
         if (!response.ok) throw new Error("refresh failed");
-        const html = await response.text();
         const parsed = document.createRange().createContextualFragment(html);
         const next = parsed.querySelector("[data-order-status-region]");
         if (next) {

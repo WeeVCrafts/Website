@@ -26,7 +26,7 @@ func (r *MarketplaceRepository) SendNotificationEmail(ctx context.Context, id in
 		WHERE n.id=$1 AND marketplace_package_notice_current(n)
 		AND (
 			n.event_type IN (
-				'order.paid_seller','package.packed','package.shipped','package.in_transit',
+				'fulfillment.shipped','fulfillment.delivered','fulfillment.delivered_seller','order.confirmed_by_seller','order.paid_seller','package.packed','package.shipped','package.in_transit',
 				'package.out_for_delivery','package.delivered','package.delivered_seller',
 				'package.ndr','package.rto','seller.acceptance_overdue','case.opened',
 				'cancellation.requested','cancellation.completed','cancellation.rejected',

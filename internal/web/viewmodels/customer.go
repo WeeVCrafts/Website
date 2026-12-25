@@ -77,6 +77,7 @@ type Brand struct {
 }
 
 type Category struct {
+	InStock *int
 	ImagePosition                     string
 	Assigned                          bool
 	DisplayOrder                      int

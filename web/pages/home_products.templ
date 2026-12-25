@@ -54,12 +54,10 @@ templ HomeCategoryAndGifts(p viewmodels.CustomerPage) {
    <div class="home-category-editorial" data-backend-products="category">@HomeProductCards(p.HomeCategoryProducts)</div>
   }
  </section>
+ if len(p.HomeGifts)>0 {
  <section class="home-gifts-band" aria-labelledby="home-gifts-title"><div class="container section">
   @HomeSectionHeader("home-gifts-title","Gifts under ₹1,500","Thoughtful pieces for the people you cherish.","/products?category=gifts&price=under-1500&availability=in-stock")
-  if len(p.HomeGifts)==0 {
-   @HomeSectionEmpty("Available gifts under ₹1,500 will appear here as the collection grows.")
-  } else {
    <div class="home-gift-grid" data-backend-products="gifts">@HomeProductCards(p.HomeGifts)</div>
-  }
  </div></section>
+ }
 }

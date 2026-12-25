@@ -41,14 +41,15 @@ type MetaCloudConfig struct {
 }
 
 type WhatsAppConfig struct {
-	Enabled             bool
-	Mode                string
-	Meta                MetaCloudConfig
-	KYCVerified         bool
+	MSG91WebhookSecret   string
+	Enabled              bool
+	Mode                 string
+	Meta                 MetaCloudConfig
+	KYCVerified          bool
 	AuthKey, AuthKeyFile string
-	IntegratedNumber    string
-	Templates           map[string]msg91adapter.WhatsAppTemplate
-	parseError          bool
+	IntegratedNumber     string
+	Templates            map[string]msg91adapter.WhatsAppTemplate
+	parseError           bool
 }
 
 func parseWhatsAppConfig() WhatsAppConfig {
@@ -73,16 +74,23 @@ func parseWhatsAppConfig() WhatsAppConfig {
 	meta.parseError = json.Unmarshal([]byte(env("META_WA_TEMPLATES", "{}")), &meta.Templates) != nil
 
 	c := WhatsAppConfig{
-		Enabled:          enabled,
-		Mode:             mode,
-		Meta:             meta,
-		KYCVerified:      boolEnv("MSG91_WHATSAPP_KYC_VERIFIED", false),
-		AuthKey:          env("MSG91_AUTHKEY", ""),
-		AuthKeyFile:      env("MSG91_AUTHKEY_FILE", ""),
-		IntegratedNumber: env("MSG91_WHATSAPP_NUMBER", ""),
+		MSG91WebhookSecret: env("MSG91_WHATSAPP_WEBHOOK_SECRET", ""),
+		Enabled:            enabled,
+		Mode:               mode,
+		Meta:               meta,
+		KYCVerified:        boolEnv("MSG91_WHATSAPP_KYC_VERIFIED", false),
+		AuthKey:            env("MSG91_AUTHKEY", ""),
+		AuthKeyFile:        env("MSG91_AUTHKEY_FILE", ""),
+		IntegratedNumber:   env("MSG91_WHATSAPP_NUMBER", ""),
 	}
 	c.parseError = json.Unmarshal([]byte(env("MSG91_WHATSAPP_TEMPLATES", "{}")), &c.Templates) != nil
 
+	// Local QA can exercise Utility routing without changing live mappings.
+	if boolEnv("MSG91_WHATSAPP_ORDER_V2", false) && c.Templates != nil {
+		for _, key := range []string{"customer_order", "seller_order"} {
+			c.Templates[key+"_v2"] = msg91adapter.WhatsAppTemplate{Name: "weevcrafts_" + key + "_v2", Namespace: c.Templates[key].Namespace, Language: "en", BodyParams: 3, IncludeURLButton: true, URLButtonMode: "slug"}
+		}
+	}
 	if c.Mode == "" {
 		if !c.Enabled {
 			c.Mode = "disabled"

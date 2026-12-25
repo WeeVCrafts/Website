@@ -87,7 +87,7 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 			JOIN users u ON u.id=m.user_id
 			LEFT JOIN notifications n ON n.id=m.notification_id
 			LEFT JOIN marketplace_packages p ON p.id=n.marketplace_package_id
-			WHERE m.status='queued' AND m.expires_at>now()
+			WHERE m.status='queued' AND m.expires_at>now() AND (m.retry_at IS NULL OR m.retry_at<=now())
 		      AND (m.event_type <> 'order.review_prompt' OR m.created_at <= now()-interval '12 hours')
 			ORDER BY m.id
 			FOR UPDATE OF m SKIP LOCKED
@@ -97,6 +97,9 @@ func (r *WhatsAppRepository) ClaimWhatsApp(ctx context.Context) (job ports.Whats
 		}
 		if e != nil {
 			return e
+		}
+		if err := loadOrderProducts(ctx, tx, &job); err != nil {
+			return err
 		}
 		_, e = tx.Exec(ctx, `UPDATE transactional_whatsapp SET status='submitting',submitted_at=now(),updated_at=now() WHERE id=$1`, job.ID)
 		claimed = e == nil
@@ -169,14 +172,19 @@ func (r *WhatsAppRepository) FinishWhatsApp(ctx context.Context, id int64, resul
 	if result.Outcome == "accepted" && result.ProviderID == "" {
 		return ports.ErrInvalidState
 	}
+	var delay int64
+	if result.ProviderName == "msg91" && result.Outcome == "rejected" && result.RetryAfter > 0 && result.ProviderID == "" {
+		delay = int64(result.RetryAfter / time.Second)
+	}
 	tag, err := r.pool.Exec(ctx, `
-		UPDATE transactional_whatsapp
-		SET status=$2,
+        UPDATE transactional_whatsapp
+		SET status=CASE WHEN $5::bigint>0 AND retry_at IS NULL AND expires_at>now()+$5*interval '1 second' THEN 'queued' ELSE $2 END,
+            retry_at=CASE WHEN $5>0 AND retry_at IS NULL THEN now()+$5*interval '1 second' ELSE retry_at END,
 		    provider_request_id=NULLIF($3,''),
 		    provider_name=COALESCE(NULLIF($4,''), provider_name),
 		    outcome_reason=$2,
 		    updated_at=now()
-		WHERE id=$1 AND status='submitting'`, id, result.Outcome, result.ProviderID, result.ProviderName)
+		WHERE id=$1 AND status='submitting'`, id, result.Outcome, result.ProviderID, result.ProviderName, delay)
 	if err != nil {
 		return err
 	}
@@ -202,7 +210,7 @@ func (r *WhatsAppRepository) RecordWhatsAppDeliveryEvent(ctx context.Context, ev
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
-	_, err := r.pool.Exec(ctx, `
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE transactional_whatsapp
 		SET delivery_status = CASE
 		        WHEN $2 = 'failed' AND delivery_status IN ('', 'sent') THEN 'failed'
@@ -226,7 +234,10 @@ func (r *WhatsAppRepository) RecordWhatsAppDeliveryEvent(ctx context.Context, ev
 		    END,
 		    last_webhook_at = GREATEST(COALESCE(last_webhook_at, $4), $4),
 		    updated_at = now()
-		WHERE provider_request_id = $1`, msgID, event.State, strings.TrimSpace(event.ErrorCode), at)
+		WHERE provider_request_id = $1 AND ($5='' OR provider_name=$5)`, msgID, event.State, strings.TrimSpace(event.ErrorCode), at, event.ProviderName)
+	if err == nil && tag.RowsAffected() == 0 && event.ProviderName == "msg91" {
+		return ports.ErrNotFound
+	}
 	return err
 }
 
@@ -246,4 +257,48 @@ func (r *WhatsAppRepository) SkipDisabledWhatsApp(ctx context.Context, limit int
 		return 0, err
 	}
 	return tag.RowsAffected(), nil
+}
+
+// Resolve ownership from the sale, never from a URL supplied by the browser.
+// Narrow acceptance, cancellation and parcel updates to the affected lines.
+func loadOrderProducts(ctx context.Context, tx pgx.Tx, job *ports.WhatsAppJob) error {
+	switch job.EventType {
+	case "order.paid", "order.paid_seller", "fulfillment.shipped", "fulfillment.delivered", "fulfillment.delivered_seller", "order.confirmed_by_seller", "package.shipped", "package.dispatched", "package.delivered", "package.delivered_seller", "cancellation.completed", "cancellation.requested":
+	default:
+		return nil
+	}
+	rows, err := tx.Query(ctx, `
+ SELECT i.name,i.image,COALESCE(c.quantity,pi.quantity,i.quantity)
+ FROM transactional_whatsapp m JOIN notifications n ON n.id=m.notification_id
+ JOIN orders o ON o.order_number=m.reference
+ JOIN order_product_display i ON i.order_id=o.id
+ JOIN sellers s ON s.id=i.seller_id
+ LEFT JOIN marketplace_package_items pi ON pi.package_id=n.marketplace_package_id AND pi.order_item_id=i.id
+ LEFT JOIN marketplace_cancellations c ON c.order_id=o.id AND c.order_item_id=i.id
+ AND n.source_key='marketplace-cancellation:'||c.id||':'||c.status
+ WHERE m.id=$1 AND n.user_id=m.user_id AND
+ ((m.role_slug='customer' AND o.user_id=m.user_id) OR (m.role_slug='seller' AND s.owner_user_id=m.user_id))
+ AND (n.marketplace_package_id IS NULL OR pi.order_item_id IS NOT NULL)
+ AND (m.event_type NOT LIKE 'cancellation.%' OR c.id IS NOT NULL)
+ AND (n.source_key NOT LIKE 'fulfillment:%' OR n.source_key IS NULL OR n.source_key LIKE 'fulfillment:'||o.id||':'||i.seller_id||':%')
+ AND (m.event_type<>'order.confirmed_by_seller' OR n.source_key='seller-accepted:'||o.id||':'||i.seller_id OR n.source_key LIKE 'fulfillment:'||o.id||':'||i.seller_id||':%')
+ ORDER BY i.id`, job.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		var name, image string
+		var quantity int
+		if err := rows.Scan(&name, &image, &quantity); err != nil {
+			return err
+		}
+		if len(lines) == 0 {
+			job.ProductImage = image
+		}
+		lines = append(lines, fmt.Sprintf("%d × %s", quantity, name))
+	}
+	job.ProductSummary = strings.Join(lines, ", ")
+	return rows.Err()
 }

@@ -27,3 +27,16 @@ func TestDiscoveryLinksUseCatalogueCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestCampaignStockRecovery(t *testing.T) {
+	stock := 0
+	page := viewmodels.CustomerPage{Route: "/", Categories: []viewmodels.Category{{Slug: "gifts", Products: 2, InStock: &stock}}}
+	const url = "/products?category=gifts"
+	if campaignURL(page, url) != "/products?availability=in-stock" {
+		t.Fatal("out of stock category promoted")
+	}
+	stock = 1
+	if campaignURL(page, url) != url {
+		t.Fatal("restocked category still hidden")
+	}
+}

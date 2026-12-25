@@ -2,6 +2,63 @@
 (function (global) {
   "use strict";
   const ROOT = "/api/v1";
+  // Retry one interrupted read only. A failed write may already have committed.
+  async function request(url, options = {}, consume = response => response) {
+    const read = (options.method || "GET") === "GET";
+    const deadline = AbortSignal.timeout(read ? 20000 : 45000);
+    let signal = deadline;
+    if (options.signal) {
+      if (AbortSignal.any) signal = AbortSignal.any([options.signal, deadline]);
+      else {
+        const combined = new AbortController();
+        for (const source of [options.signal, deadline]) {
+          if (source.aborted) combined.abort(source.reason);
+          else source.addEventListener("abort", () => combined.abort(source.reason), {once:true, signal:combined.signal});
+        }
+        signal = combined.signal;
+      }
+    }
+    for (let attempt = 0; ; attempt++) {
+      if (navigator.onLine === false) throw new TypeError("You’re offline. Reconnect and try again.");
+      let delay = 400 + Math.random() * 250;
+      try {
+        const response = await fetch(url, {...options, signal});
+        // A response can disconnect after headers arrive. Consume JSON within
+        // the same retry budget, including the original deadline.
+        if (!read || attempt || ![502, 503, 504].includes(response.status)) return await consume(response);
+        const retryAfter = response.headers.get("Retry-After");
+        if (retryAfter) {
+          const seconds = Number(retryAfter);
+          if (!Number.isFinite(seconds) || seconds > 3 || seconds < 0) return await consume(response);
+          delay = Math.max(delay, seconds * 1000) + Math.random() * 250;
+        }
+        await response.body?.cancel();
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        if (deadline.aborted || !(error instanceof TypeError) || !read || attempt) {
+          if (deadline.aborted || error instanceof TypeError) {
+            throw new TypeError(read ? "Connection interrupted. Please try again." :
+              "We couldn’t confirm the change. Check the current status before trying again.");
+          }
+          throw error;
+        }
+      }
+      await new Promise(resolve => {
+        if (signal.aborted) return resolve();
+        const finish = () => {
+          clearTimeout(timer);
+          signal.removeEventListener("abort", finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, delay);
+        signal.addEventListener("abort", finish, {once:true});
+      });
+      if (options.signal?.aborted) throw options.signal.reason || new DOMException("Cancelled", "AbortError");
+      if (deadline.aborted) throw new TypeError("Connection interrupted. Please try again.");
+    }
+  }
+  global.weevcraftsRequest = request;
+  global.weevcraftsRead = (url, options, consume) => request(url, {...options, method:"GET"}, consume);
   let firebaseLoader = null;
 
   function loadFirebaseClient() {
@@ -142,12 +199,11 @@
       }
       const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
       if (opts.authenticated) headers["X-CSRF-Token"] = this.csrf;
-      const response = await fetch(this.base + path, {
+      return request(this.base + path, {
         method: opts.method || "GET", headers, credentials: "include",
         signal: opts.signal || ((opts.method || 'GET') === 'GET' ? this.readController.signal : undefined),
         body: opts.body === undefined ? undefined : JSON.stringify(opts.body)
-      });
-      return readJSON(response);
+      }, readJSON);
     }
 
     async signIn(input) {
@@ -274,7 +330,7 @@
     }
 
     async changeCart(slug, delta, variantID) {
-      await fetch(this.base + "/ui/cart/" + encodeURIComponent(slug), {
+      await request(this.base + "/ui/cart/" + encodeURIComponent(slug), {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": this.csrf, "HX-Request": "true" },
         body: new URLSearchParams({ delta: String(delta), variant_id: String(variantID || "") }).toString()
@@ -282,7 +338,7 @@
     }
 
     async removeCart(slug, variantID) {
-      await fetch(this.base + "/ui/cart/" + encodeURIComponent(slug), {
+      await request(this.base + "/ui/cart/" + encodeURIComponent(slug), {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": this.csrf, "HX-Request": "true" },
         body: new URLSearchParams({ remove: "true", variant_id: String(variantID || "") }).toString()
@@ -298,7 +354,7 @@
       });
     }
     async moveCartToWishlist(slug, variantID) {
-      const response = await fetch(this.base + "/ui/wishlist/" + encodeURIComponent(slug), {
+      const response = await request(this.base + "/ui/wishlist/" + encodeURIComponent(slug), {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRF-Token": this.csrf, "HX-Request": "true" },
         body: new URLSearchParams({ source: "cart", variant_id: String(variantID || "") }).toString()
@@ -313,7 +369,9 @@
     async wishlist() {
       const payload = await this.wishlistSummary();
       const result = [];
-      for (const item of payload || []) result.push(await this.product(item.slug));
+      for (let i = 0; i < payload.length; i += 4) {
+        result.push(...await Promise.all(payload.slice(i, i + 4).map(item => this.product(item.slug))));
+      }
       return result;
     }
 
@@ -372,10 +430,9 @@
     async localPayment(orderNumber, action) {
       if (!["capture", "fail", "pending"].includes(action)) throw new Error("Unknown local payment action.");
       const path = action === "capture" ? "/api/v1/payments/demo-capture/" + encodeURIComponent(orderNumber) : "/dev/payments/" + encodeURIComponent(orderNumber) + "/" + action;
-      const response = await fetch(path, {
+      return request(path, {
         method: "POST", credentials: "include", headers: { "X-CSRF-Token": this.csrf }
-      });
-      return readJSON(response);
+      }, readJSON);
     }
 
     async orders() { return unwrap(await this.call(ROOT + "/orders")) || []; }

@@ -80,3 +80,27 @@ Example using synthetic data
 The Sentry 14-day Errors usage view showed one accepted event each for frontend and server, with no unresolved issues in the filtered feed. Source and production coverage are unverified. The owner authorized creation of the React Native project weevcrafts-mobile in the existing organization. No test event was sent. Mobile reporting requires explicit build-time configuration and verification on both devices. Existing mobile JS error filtering stays in place. Native crash capture remains off pending device privacy checks.
 
 Local base 32c899d plus working changes. Extended Docker suites passed on PostgreSQL 17 and 18. After adding the multi-seller suppression, four targeted integration tests passed again on each version, with 11-table restore comparisons. The MSG91 adapter and Sentry failure tests use local substitutes. Production delivery, live provider formatting, large-queue performance, full release Docker UI flows and physical-device checks remain unverified for this candidate. No release approval.
+
+## Local order communication check, December 25, 2026
+
+Base `79703b8` plus local changes. Migrations 0112–0114 add display data, retry scheduling, fallback jobs and first transit handling. The seller comes from the purchase line. A missing or variant-only title falls back to the current product from that seller. The title and image may reflect later catalog edits. Package and cancellation notices use the affected quantities.
+
+| Event | Customer | Seller |
+| --- | --- | --- |
+| Payment captured | Yes | Own lines only |
+| Seller accepts | Yes | No |
+| Shipped or first transit | Yes | No |
+| Delivered | Yes | Own package |
+| Pre-shipment cancellation completed | Yes | Affected seller |
+
+The local QA compose overlay enables `MSG91_WHATSAPP_ORDER_V2=true` with outbound messaging disabled. Tests use synthetic orders and provider responses. When separately authorized, confirm both English Utility templates, retain the base mappings and review any per-event overrides first. Explicit event mappings take precedence. The switch fills in the two V2 mappings shown above. The current text templates use a public product photo link when available and an authenticated order button. For inline images, separately approve and map `customer_order_v2_image` and `seller_order_v2_image` to their corresponding `weevcrafts_` names, using the same fields plus an approved image header. Never add a header to the text versions.
+
+For delivery tracking, set a unique secret of at least 32 characters in `MSG91_WHATSAPP_WEBHOOK_SECRET`. Configure [MSG91 outbound reports](https://msg91.com/help/webhook-new/how-to-receive-whatsapp-delivery-reports-via-webhook-new) to POST JSON with requestId, eventName and reason to `/webhooks/whatsapp/msg91`, using an Authorization bearer header. Verify request ID matching with an authorized test recipient before live activation. Super Admin → System health distinguishes API acceptance from delivery. Only an explicit rate limit without a receipt can schedule a single retry. Check uncertain outcomes and Meta failures before taking any manual action. Existing email job keys prevent duplicate fallback jobs.
+
+No live activation, customer resends, GitHub push or deployment. For rollback restore the previous mappings and switch, remove the callback configuration and restore the previous app image. Keep the additive schema and audit records. Physical devices unavailable. Native delivery and live provider behavior remain unverified.
+
+Local results for QA image `sha256:7eda9bc01a39bc0bdbd419de0d5735c9571d2e0476bd266d0236d9e45e748463` on the working tree
+
+- Passed the Go suite (48 packages with tests), six WhatsApp integration cases against isolated Docker PostgreSQL 17, and mock MSG91 request and callback tests. The lifecycle case exercises database events with synthetic fixtures, including two sellers, a partial cancellation, duplicate failure reports and one fallback email job. A separate case covers courier transit with and without a pickup scan.
+- Passed `scripts/phase0.sh verify` and eight Chromium order checks via `node scripts/verify-order-updates.cjs` at 360 and 1280 pixels, including keyboard navigation. Local synthetic screenshots in `.tmp/wa/{seller,detail,history,delivery}{360,1280}.png` are excluded from Git.
+- Passed Chromium and WebKit adaptive checkout with ceramic mugs, including a local assertion for a loaded order confirmation photo and product name, duplicate prevention and balanced earnings. No real provider delivery tested.

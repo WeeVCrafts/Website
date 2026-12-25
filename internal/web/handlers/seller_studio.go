@@ -789,10 +789,9 @@ func (h *LivePortalHandler) enrichOrdersMetadata(r *http.Request, orders []viewm
 	}
 	rows, err := h.pool.Query(r.Context(), `
 		SELECT o.order_number,
-		       COALESCE((SELECT oi.product_name FROM order_items oi WHERE oi.order_id=o.id AND oi.seller_id=$1 ORDER BY oi.id LIMIT 1), ''),
-		       COALESCE((SELECT p.image_url FROM order_items oi JOIN product_variants pv ON pv.id=oi.variant_id JOIN products p ON p.id=pv.product_id WHERE oi.order_id=o.id AND oi.seller_id=$1 ORDER BY oi.id LIMIT 1), ''),
-		       COALESCE((SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id AND oi.seller_id=$1), 0),
-		       COALESCE(sf.lifecycle_status, 'new'),
+		       (SELECT jsonb_agg(jsonb_build_object('Name',i.name,'Image',i.image,'Quantity',i.quantity::text,'SKU',i.sku) ORDER BY i.id)
+                  FROM order_product_display i WHERE i.order_id=o.id AND i.seller_id=$1),
+               COALESCE(sf.lifecycle_status, 'new'),
 		       sf.pickup_confirmed_at IS NOT NULL,
 		       COALESCE(sf.pickup_edited, false),
 		       sf.pickup_address_snapshot,
@@ -814,17 +813,18 @@ func (h *LivePortalHandler) enrichOrdersMetadata(r *http.Request, orders []viewm
 	}
 	defer rows.Close()
 	type metaRow struct {
-		title, image, rawStatus, courier, awb, pickupSummary, shiprocketPickup string
-		itemCount                                                              int
-		pkgID                                                                  int64
-		pickupConfirmed, pickupEdited, shipFailed                              bool
+		products                                                 []viewmodels.SellerAdminOrderItem
+		rawStatus, courier, awb, pickupSummary, shiprocketPickup string
+
+		pkgID                                     int64
+		pickupConfirmed, pickupEdited, shipFailed bool
 	}
 	byOrder := make(map[string]metaRow, len(numbers))
 	for rows.Next() {
 		var num string
 		var snapRaw []byte
 		var m metaRow
-		if rows.Scan(&num, &m.title, &m.image, &m.itemCount, &m.rawStatus, &m.pickupConfirmed, &m.pickupEdited, &snapRaw, &m.shiprocketPickup, &m.pkgID, &m.courier, &m.awb, &m.shipFailed) == nil {
+		if rows.Scan(&num, &m.products, &m.rawStatus, &m.pickupConfirmed, &m.pickupEdited, &snapRaw, &m.shiprocketPickup, &m.pkgID, &m.courier, &m.awb, &m.shipFailed) == nil {
 			if len(snapRaw) > 0 {
 				var snap map[string]string
 				if json.Unmarshal(snapRaw, &snap) == nil {
@@ -845,11 +845,12 @@ func (h *LivePortalHandler) enrichOrdersMetadata(r *http.Request, orders []viewm
 		if !ok {
 			continue
 		}
-		orders[i].ProductTitle = m.title
-		if orders[i].Image == "" && m.image != "" {
-			orders[i].Image = m.image
+		orders[i].Products = m.products
+		orders[i].ItemCount = len(m.products)
+		if len(m.products) > 0 {
+			orders[i].ProductTitle = m.products[0].Name
+			orders[i].Image = m.products[0].Image
 		}
-		orders[i].ItemCount = m.itemCount
 		orders[i].RawStatus = m.rawStatus
 		orders[i].PickupConfirmed = m.pickupConfirmed
 		orders[i].PickupEdited = m.pickupEdited

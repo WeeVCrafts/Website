@@ -85,3 +85,44 @@ func TestReadPublishedStorefront_MemoryCacheAndInvalidation(t *testing.T) {
 		t.Fatalf("expected queryer.calls = 2 after invalidation, got %d", queryer.calls)
 	}
 }
+
+type delayedStorefrontReader struct {
+	started chan struct{}
+	release chan struct{}
+	calls   int
+}
+
+func (q *delayedStorefrontReader) QueryRow(ctx context.Context, _ string, _ ...any) pgx.Row {
+	q.calls++
+	id := int64(q.calls)
+	if id == 1 {
+		close(q.started)
+		select {
+		case <-ctx.Done():
+		case <-q.release:
+		}
+	}
+	return &mockStorefrontRow{id: id, config: []byte(`{"version":1}`)}
+}
+
+func TestPublishedStorefrontInvalidationDuringLoad(t *testing.T) {
+	InvalidatePublishedStorefrontCache()
+	t.Cleanup(InvalidatePublishedStorefrontCache)
+	reader := &delayedStorefrontReader{started: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { _, err := ReadPublishedStorefront(t.Context(), reader); done <- err }()
+	<-reader.started
+	InvalidatePublishedStorefrontCache()
+	latest, err := ReadPublishedStorefront(t.Context(), reader)
+	close(reader.release)
+	if first := <-done; first != nil {
+		t.Fatal(first)
+	}
+	if err != nil || latest.ID != 2 {
+		t.Fatalf("expected new release, got %d, %v", latest.ID, err)
+	}
+	cached, err := ReadPublishedStorefront(t.Context(), reader)
+	if err != nil || cached.ID != 2 || reader.calls != 2 {
+		t.Fatal("late load replaced published revision")
+	}
+}

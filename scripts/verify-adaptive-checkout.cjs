@@ -7,6 +7,8 @@ fs.mkdirSync('.tmp/adaptive-implementation', { recursive: true });
 const {expect} = require('@playwright/test');
 const {chromium,webkit} = require('playwright');
 const origin='http://127.0.0.1:19080';
+const product=process.env.QA_PRODUCT || 'blue-tote';
+assert.match(product,/^[a-z0-9-]+$/);
 const password=fs.readFileSync('cmd/seed-demo/main.go','utf8').match(/const demoPassword = "([^"]+)"/)[1];
 (async()=>{
 for(const engine of [chromium,webkit]){
@@ -14,12 +16,22 @@ for(const engine of [chromium,webkit]){
  try {
  const page=await browser.newPage({baseURL:origin,viewport:{width:390,height:844}});
  await page.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
+ // Exercise a previously shipped browser client against the current Docker API.
+ const servedLegacy=new Set();
+ if(process.env.QA_LEGACY_WEB==='1'){
+   for(const name of ['backend','storefront']){
+     const body=execFileSync('git',['show','6fa0cef:web/assets/js/'+name+'.min.js']);
+     await page.route(origin+'/assets/js/'+name+'.min.js*',route=>{servedLegacy.add(name);return route.fulfill({contentType:'application/javascript',body})});
+   }
+   console.log('Cached storefront compatibility run at 6fa0cef');
+ }
  page.setDefaultNavigationTimeout(90000);
  page.setDefaultTimeout(30000);
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
- const login=await page.request.post('/api/v1/auth/login',{data:{email:'demo.customer08@weevcrafts.local',password}});
+ const email=process.env.QA_LEGACY_WEB==='1'?'demo.customer06@weevcrafts.local':'demo.customer04@weevcrafts.local';
+ const login=await page.request.post('/api/v1/auth/login',{data:{email,password},maxRedirects:0});
  assert.equal(login.status(),200);
- await page.goto('/products/blue-tote',{waitUntil:'domcontentloaded'});
+ await page.goto('/products/'+product,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.weevcraftsBackend);
  await page.locator('.mobile-buy-bar button').first().click();
  await page.waitForURL('**/cart');
@@ -29,7 +41,7 @@ for(const engine of [chromium,webkit]){
  await page.screenshot({path:'.tmp/adaptive-implementation/'+engine.name()+'-cart-390.png'});
  await page.reload({waitUntil:'domcontentloaded'});
  await expect(page.locator('[data-cart-add-confirmation]')).toBeHidden();
- await page.goto('/products/blue-tote',{waitUntil:'domcontentloaded'});
+ await page.goto('/products/'+product,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.weevcraftsBackend);
  await page.locator('.mobile-buy-bar button').last().click();
  await page.waitForURL('**/checkout?intent=*');
@@ -37,13 +49,33 @@ for(const engine of [chromium,webkit]){
  const address=page.locator('#checkout-address-form');
  const review=page.locator('[data-checkout-review]');
  const edit=page.getByRole('button',{name:'Edit address'});
- if(await page.locator('[data-checkout-returning]').count()){
+ const validSavedAddress=async()=>await page.locator('[data-checkout-returning]').count() && await address.evaluate(form=>form.checkValidity()) && await page.locator('[data-checkout-address-select]').inputValue();
+ if(await validSavedAddress()){
    await expect(edit).toBeVisible({timeout:25000});
    await edit.click();
  }
  await expect(address).toBeVisible();
  for(const [name,value] of Object.entries({recipient_name:'Adaptive QA Customer',phone:'9999999999',line1:'24 Sample Craft Road',city:'Bengaluru',state:'Karnataka',postal_code:'560034'})){
     await address.locator('[name='+name+']').fill(value);
+ }
+ if(process.env.QA_LEGACY_WEB==='1'){
+   assert.equal(servedLegacy.size,2);
+ }else{
+   const destination=page.url();
+   await page.context().clearCookies();
+   await review.click();
+   const dialog=page.locator('#guest-login-dialog');
+   await expect(dialog).toBeVisible();
+   await expect(address.locator('[name=line1]')).toHaveValue('24 Sample Craft Road');
+   await dialog.locator('[name=email]').fill(email);
+   await dialog.locator('[name=password]').fill(password);
+   await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),dialog.getByRole('button',{name:'Sign in',exact:true}).click()]);
+   assert.equal(page.url(),destination);
+   await page.waitForFunction(()=>window.weevcraftsBackend);
+   if(await validSavedAddress()) await edit.click();
+   for(const [name,value] of Object.entries({recipient_name:'Adaptive QA Customer',phone:'9999999999',line1:'24 Sample Craft Road',city:'Bengaluru',state:'Karnataka',postal_code:'560034'})){
+      await address.locator('[name='+name+']').fill(value);
+   }
  }
  await page.route('**/api/v1/checkout/quote?**',route=>route.fulfill({status:422,contentType:'application/json',body:JSON.stringify({error:{code:'PIN_UNSERVICEABLE',message:'Delivery unavailable to this PIN.'}})}),{times:1});
  await review.click();
@@ -57,7 +89,11 @@ for(const engine of [chromium,webkit]){
  await page.reload({waitUntil:'domcontentloaded'});
  await expect(edit).toBeVisible({timeout:25000});
  await expect(page.locator('[data-checkout-address-summary]')).toContainText('Adaptive QA Customer');
+ let quoteCalls=0;
  const deliveryRoute = async route => {
+   if (++quoteCalls===1 && process.env.QA_LEGACY_WEB!=='1') {
+     return route.fulfill({status:503,headers:{'Retry-After':'1'},body:'busy'});
+   }
    const response = await route.fetch();
    const payload = await response.json();
    if (response.ok()) payload.data.delivery_options = [
@@ -71,6 +107,7 @@ for(const engine of [chromium,webkit]){
  const standard = page.getByRole('radio',{name:/Standard delivery/});
  await expect(standard).toBeChecked({timeout:20000});
  await expect(page.getByRole('radio',{name:/Faster delivery/})).toBeVisible();
+ if(process.env.QA_LEGACY_WEB!=='1') assert(quoteCalls>=2,'Recover from temporary quote failure');
  await standard.focus();
  await expect(standard).toBeFocused();
  await standard.blur();
@@ -111,6 +148,11 @@ for(const engine of [chromium,webkit]){
    assert.equal(writes,1);
  }
  await expect(page.getByRole('heading',{name:'Order confirmed',exact:true})).toBeVisible({timeout:25000});
+ const number=await page.locator('.order-confirmation').getAttribute('data-order-number');
+ assert.match(number,/^[A-Za-z0-9_.-]+$/);
+ const ledger=execFileSync('docker',['exec','weevqa-postgres-1','psql','-U','wecratfs','-Atc',
+   "select count(*)>0 and bool_and(l.gross_cents-l.commission_cents-l.other_deductions_cents=l.net_cents) from seller_ledger l join orders o on o.id=l.order_id where o.status='paid' and o.order_number='"+number+"' and l.entry_type='sale'"],{encoding:'utf8'}).trim();
+ assert.equal(ledger,'t','Paid checkout must produce balanced seller earnings');
  assert.deepEqual(errors,[]);
  console.log(engine.name(),'adaptive first-entry, saved-address fast path, PIN and coupon recovery, responsive dock and duplicate prevention passed');
  }finally{await browser.close()}

@@ -415,7 +415,24 @@ templ PortalMarketing(p viewmodels.AdminPage) {
 }
 
 templ PortalAnalytics(p viewmodels.AdminPage) {
-	@AdminDocument(p) {
+ @AdminDocument(p) {
+ if p.CanSecurity && (p.WhatsAppLog!=nil || p.WhatsAppUnavailable) {
+ <article class="admin-panel"><h2>WhatsApp order delivery</h2>
+ <p>Latest 50 updates · India time. Awaiting receipt means the provider accepted the request.</p>
+ if p.WhatsAppUnavailable {
+ <p role="status">Delivery history temporarily unavailable.</p>
+ } else if len(p.WhatsAppLog)==0 {
+ <p>No order updates yet.</p>
+ } else {
+ <div class="ui-table-region" role="region" tabindex="0" aria-label="Order delivery history">
+ <table class="ui-table ui-table--records"><thead><tr><th>Updated</th><th>Order</th><th>Recipient</th><th>Update</th><th>Delivery</th></tr></thead><tbody>
+ for _,entry:=range p.WhatsAppLog {
+ <tr><td data-label="Updated">{ entry.Time }</td><th scope="row">{ entry.Reference }</th><td data-label="Recipient">{ entry.Recipient }</td><td data-label="Update">{ entry.Event }</td><td data-label="Delivery"><strong>{ entry.Status }</strong> <span>{ entry.Reason }</span></td></tr>
+ }
+ </tbody></table></div>
+ }
+ </article>
+ }
 		if p.CanSecurity {
 		 @StatGrid(p)
 		 if !userManagementActive(p) {

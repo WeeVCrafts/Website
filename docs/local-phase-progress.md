@@ -171,3 +171,15 @@ The customer surface now follows the approved Customer concept at `/Users/techmi
 Local visual evidence is under `.tmp/customer-audit-after/`: `home-390.png`, `explore-390.png`, `filters-390.png`, `saved-390.png`, `orders-tab-390.png`, plus the corresponding `home-320.png`, `explore-320.png` and `orders-tab-320.png`. The accepted concept and the latest 390 px Home screenshot were inspected side by side. The Playwright fallback was used because the Browser/IAB preview was unavailable. The browser journey passed all five roles, customer bag quantity/quote recovery, order tracking, role isolation and role revocation at 390 px and 320 px with no page exceptions or horizontal overflow. Expo typecheck, lint, `git diff --check` and all 19 mobile unit/contract tests passed. Axe removed the customer search label mismatch; two remaining region findings belong to Expo Router’s generated header/tab containers and need a framework-level landmark treatment in a separate accessibility slice.
 
 No backend or schema change was made. The disposable Docker stack was subsequently rebuilt from the current Go checkout (`SOURCE_COMMIT=6fa0cef898959354a86faa0db000a417f20e88ee`, app image `sha256:0543079b910962b21009fcf63b1d2628b3f6e524043e93fa736211297d11aeea`) and `bash scripts/phase0.sh verify` passed on Chromium and WebKit, including readiness, storage restore/checksum, cart parity, role boundaries, search/mail health and sanitized monitoring. The mobile browser journey was then rerun with the current Expo bundle at 390 px and 320 px and passed all five roles, customer bag quantity/quote recovery, order tracking, role isolation and role revocation. Android/iOS physical checks, live Sentry delivery, provider calls, production writes, GitHub push, Coolify deployment and store submission remain deferred and unchanged.
+
+### 24 December 2026 · Web reliability and commerce follow-up
+
+Local implementation and measurements for connectivity, catalogue performance, web API contracts, seller finance and inventory-aware discovery are recorded in [web verification](web-reliability-verification.md). The changes share only public catalogue data during overlapping reads. The account, cart, pricing, financial permissions and checkout results remain request specific. No GitHub push, provider change, deployment, native build or store action is authorized by this record.
+
+### 25 December 2026 · Web load and recovery retest
+
+[Local Docker results](web-reliability-verification.md#25-december-2026--local-performance-and-network-follow-up) cover anonymous fragment reuse, API request sharing, interrupted reads, order status polling and payment recovery. Browser and checkout tests passed. Peak latency and repeatability remain open. Local only. No promotion.
+
+### 25 December 2026 · Docker restart and retest
+
+[Peak traffic retest](web-reliability-verification.md#measurements-after-restart) records the image, anonymous compression, cache invalidation, recovery results and remaining peak latency failures. No request failures in the final mixed load runs. Keep promotion on hold pending consistent 500-user latency.

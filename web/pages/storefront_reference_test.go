@@ -14,7 +14,7 @@ import (
 
 func TestHeroNavigationUsesSelectorsAndArrows(t *testing.T) {
 	for name, hero := range map[string]templ.Component{
-		"default":    HomeHero(),
+		"default":    HomeHero(viewmodels.CustomerPage{}),
 		"configured": StorefrontHero(viewmodels.CustomerPage{}, []storefront.Slide{{ID: "craft", Title: "Craft", Image: "/craft.webp"}}),
 	} {
 		t.Run(name, func(t *testing.T) {
