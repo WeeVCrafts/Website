@@ -174,7 +174,7 @@ templ Document(p viewmodels.CustomerPage) {
               if (stock) stock.textContent = option.dataset.stockMessage || "Currently unavailable";
               if (badge) badge.textContent = available ? "In stock" : "Sold out";
               if (sku) sku.textContent = option.dataset.sku || "";
-              if dimensions && option.dataset.dimensions { dimensions.textContent = option.dataset.dimensions; }
+              if (dimensions && option.dataset.dimensions) { dimensions.textContent = option.dataset.dimensions; }
               if (weight && option.dataset.weight) weight.textContent = option.dataset.weight;
               if (option.dataset.mediaId) {
                 var thumb = document.querySelector('[data-ui-gallery] [data-gallery-select][data-media-id="' + option.dataset.mediaId + '"]');
@@ -746,7 +746,7 @@ templ ProductDetail(p viewmodels.CustomerPage) {
           <div class="thumbs">
             <button type="button" data-gallery-select data-media-id={ primaryProductMediaID(p.Product) } aria-label={ "Show " + p.Product.Name + " primary image" } aria-pressed="true"><img src={ components.ProductImage(p.Product.ImageURL) } srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet) } sizes="64px" alt="" width="180" height="198" loading="lazy"/></button>
             for i, media := range p.Product.Media {
-              if media.URL != p.Product.ImageURL {
+              if media.ID != primaryProductMediaID(p.Product) && media.URL != p.Product.ImageURL {
                 <button type="button" data-gallery-select data-media-id={ media.ID } aria-label={ "Show product media " + fmt.Sprint(i+1) } aria-pressed="false">
                   if media.IsVideo {
                     <span class="gallery-video-thumb"><img src={components.ProductImage(p.Product.ImageURL)} srcset={components.ResponsiveImageSrcSet(p.Product.ImageURL,p.Product.ImageSrcSet)} sizes="64px" alt="" loading="lazy" width="64" height="64"/><video data-video-thumbnail data-content-type={media.ContentType} data-src={ media.URL+"#t=0.1" } muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video>@components.Icon("play_circle")</span>
@@ -773,7 +773,7 @@ templ ProductDetail(p viewmodels.CustomerPage) {
           <div class="gallery-main">
             <img data-gallery-media src={ components.ProductImage(p.Product.ImageURL) } alt={ p.Product.Name } width="800" height="1000" srcset={ components.ResponsiveImageSrcSet(p.Product.ImageURL, p.Product.ImageSrcSet) } sizes="(max-width:720px) calc(100vw - 32px), (max-width:1288px) calc((100vw - 90px) / 1.85 - 82px), 566px" loading="eager" fetchpriority="high"/>
             for i, media := range p.Product.Media {
-              if media.URL != p.Product.ImageURL {
+              if media.ID != primaryProductMediaID(p.Product) && media.URL != p.Product.ImageURL {
                 if media.IsVideo {
                   <video data-gallery-media hidden controls playsinline preload="none" poster={components.ProductImagePreview(p.Product.ImageURL)} aria-label={ "Product video " + fmt.Sprint(i+1) }><source data-src={ media.URL } type={ media.ContentType }/>Your browser cannot play this product video.</video>
                 } else {
