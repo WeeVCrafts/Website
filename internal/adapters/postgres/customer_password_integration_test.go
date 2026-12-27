@@ -44,3 +44,26 @@ func TestPasswordChangeGuardsHashAndInvalidatesSessionsAndRecovery(t *testing.T)
 		t.Fatalf("old recovery token error=%v", err)
 	}
 }
+
+func TestSetPasswordInsertsCredentialsOnlyWhenMissing(t *testing.T) {
+	pool := openIntegrationPool(t)
+	f := newCommerceFixture(t, pool, 1, 2)
+	ctx := context.Background()
+	id := f.userIDs[0]
+	repo := NewUserRepository(pool)
+
+	has, err := repo.HasPassword(ctx, id)
+	if err != nil || has {
+		t.Fatalf("expected HasPassword=false before setup, got %v err=%v", has, err)
+	}
+	if err := repo.SetPassword(ctx, id, "initial-hash"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	has, err = repo.HasPassword(ctx, id)
+	if err != nil || !has {
+		t.Fatalf("expected HasPassword=true after setup, got %v err=%v", has, err)
+	}
+	if err := repo.SetPassword(ctx, id, "duplicate-hash"); !errors.Is(err, ports.ErrPasswordAlreadySet) {
+		t.Fatalf("expected ErrPasswordAlreadySet on second setup, got %v", err)
+	}
+}

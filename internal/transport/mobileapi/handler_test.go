@@ -11,8 +11,11 @@ import (
 	"time"
 
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
+	applicationcatalog "github.com/wecratfs/commerce/internal/application/catalog"
 	applicationcommerce "github.com/wecratfs/commerce/internal/application/commerce"
+	domaincatalog "github.com/wecratfs/commerce/internal/domain/catalog"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
+	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 	"github.com/wecratfs/commerce/internal/ports"
 	webapi "github.com/wecratfs/commerce/internal/transport/api"
 )
@@ -123,6 +126,12 @@ func TestRoleIsolationAndCSVSafety(t *testing.T) {
 		// shipping_support passes role gate for dashboard/support/confirmations (503 due to nil pool/service in unit fixture)
 		{"shipping_support allowed dashboard", "tok-support", http.MethodGet, "/api/v1/mobile/ops/dashboard", 503},
 		{"shipping_support allowed support", "tok-support", http.MethodGet, "/api/v1/mobile/ops/support", 503},
+		{"shipping_support allowed ops profile", "tok-support", http.MethodGet, "/api/v1/mobile/ops/profile", 503},
+		{"shipping_support allowed ops avatar", "tok-support", http.MethodPost, "/api/v1/mobile/ops/profile/avatar", 503},
+		{"customer denied ops profile", "tok-customer", http.MethodGet, "/api/v1/mobile/ops/profile", 403},
+		{"seller denied ops avatar", "tok-seller", http.MethodPost, "/api/v1/mobile/ops/profile/avatar", 403},
+		{"customer denied seller pickup addresses", "tok-customer", http.MethodGet, "/api/v1/mobile/seller/pickup-addresses", 403},
+		{"seller allowed pickup addresses past guard", "tok-seller", http.MethodGet, "/api/v1/mobile/seller/pickup-addresses", 503},
 		// admin cannot hit super_admin exclusive endpoints
 		{"admin denied users", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/users", 403},
 		{"admin denied categories", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/categories", 403},
@@ -230,5 +239,127 @@ func TestMobileWorkspaceMonitoring(t *testing.T) {
 		if rec.Code != tc.code {
 			t.Fatal(tc, rec.Code)
 		}
+	}
+}
+
+type mobilePasswordUserRepo struct {
+	hasPassword bool
+	setHash     string
+}
+
+func (r *mobilePasswordUserRepo) CreateCustomer(context.Context, string, string, string, string, string) (domainidentity.User, error) {
+	return domainidentity.User{}, nil
+}
+func (r *mobilePasswordUserRepo) GetCredentialsByEmail(context.Context, string) (domainidentity.Credentials, error) {
+	return domainidentity.Credentials{}, ports.ErrCredentialsNotFound
+}
+func (r *mobilePasswordUserRepo) RecordFailedLogin(context.Context, int64) error { return nil }
+func (r *mobilePasswordUserRepo) ResetFailedLogin(context.Context, int64) error  { return nil }
+func (r *mobilePasswordUserRepo) HasPassword(context.Context, int64) (bool, error) {
+	return r.hasPassword, nil
+}
+func (r *mobilePasswordUserRepo) SetPassword(_ context.Context, _ int64, hash string) error {
+	r.hasPassword = true
+	r.setHash = hash
+	return nil
+}
+func (r *mobilePasswordUserRepo) GetCredentialsByID(_ context.Context, id int64) (domainidentity.Credentials, error) {
+	return domainidentity.Credentials{User: domainidentity.User{ID: id, Status: "active"}, PasswordHash: "mh:old-password-1234"}, nil
+}
+func (r *mobilePasswordUserRepo) ChangePassword(context.Context, int64, string, string) error {
+	return nil
+}
+
+type mobileTestHasher struct{}
+
+func (mobileTestHasher) Hash(pw string) (string, error) { return "mh:" + pw, nil }
+func (mobileTestHasher) Compare(hash, pw string) bool   { return hash == "mh:"+pw }
+
+type mobileFirebaseLinks struct {
+	confirmedOOB string
+	confirmedPW  string
+}
+
+func (m *mobileFirebaseLinks) PasswordResetLink(context.Context, ports.FirebaseIdentity, string) (string, error) {
+	return "", nil
+}
+func (m *mobileFirebaseLinks) EmailVerificationLink(context.Context, ports.FirebaseIdentity, string) (string, error) {
+	return "", nil
+}
+func (m *mobileFirebaseLinks) ConfirmPasswordReset(_ context.Context, oobCode, newPassword string) (string, error) {
+	m.confirmedOOB = oobCode
+	m.confirmedPW = newPassword
+	return "user@example.com", nil
+}
+
+func TestMobileChangePasswordAllowsInitialSetupAndOOBConfirm(t *testing.T) {
+	h := testHandler()
+	userRepo := &mobilePasswordUserRepo{hasPassword: false}
+	h.deps.Auth = applicationauth.NewService(userRepo, mobileTestHasher{})
+	links := &mobileFirebaseLinks{}
+	h.deps.Recovery = applicationauth.NewRecoveryService(nil, mobileTestHasher{}, nil, "https://example.invalid").WithFirebaseEmails(links, nil, "https://example.invalid/login")
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/auth/password", strings.NewReader(`{"new_password":"MobileCraft2026!","confirm_password":"MobileCraft2026!"}`))
+	req.Header.Set("Authorization", "Bearer tok-customer")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on initial password set, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if !userRepo.hasPassword || userRepo.setHash != "mh:MobileCraft2026!" {
+		t.Fatalf("expected mobile initial password set, got %+v", userRepo)
+	}
+
+	reqConfirm := httptest.NewRequest(http.MethodPost, "/api/v1/mobile/auth/password-reset/confirm", strings.NewReader(`{"oob_code":"firebase-oob-1","password":"MobileCraft2026!"}`))
+	recConfirm := httptest.NewRecorder()
+	h.ServeHTTP(recConfirm, reqConfirm)
+	if recConfirm.Code != http.StatusOK {
+		t.Fatalf("expected 200 on Firebase oob confirm, got %d (%s)", recConfirm.Code, recConfirm.Body.String())
+	}
+	if links.confirmedOOB != "firebase-oob-1" || links.confirmedPW != "MobileCraft2026!" {
+		t.Fatalf("expected oob confirm call, got %+v", links)
+	}
+}
+
+type testCatalogRepo struct{}
+
+func (testCatalogRepo) ListApproved(context.Context, string, int) ([]domaincatalog.Product, error) {
+	return nil, nil
+}
+func (testCatalogRepo) GetApprovedBySlug(_ context.Context, slug string) (domaincatalog.Product, error) {
+	return domaincatalog.Product{ID: 9, Slug: slug, Name: "Handloom Brass Bowl", PriceCents: 120000, Available: 3}, nil
+}
+
+type testDeliveryChecker struct {
+	gotSlug, gotPIN string
+	gotVar          int64
+	gotQty          int
+}
+
+func (c *testDeliveryChecker) ProductDelivery(_ context.Context, slug string, variant int64, quantity int, pin string) (ports.ProductDeliveryResult, error) {
+	c.gotSlug, c.gotVar, c.gotQty, c.gotPIN = slug, variant, quantity, pin
+	prep := 2
+	return ports.ProductDeliveryResult{
+		State: "available", PreparationDays: &prep, TransitDays: 4, RateCents: 8900,
+	}, nil
+}
+
+func TestPublicProductDetailChecksDeliveryPIN(t *testing.T) {
+	h := testHandler()
+	checker := &testDeliveryChecker{}
+	h.deps.Catalog = applicationcatalog.NewService(testCatalogRepo{})
+	h.deps.DeliveryChecker = checker
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/mobile/public/products/brass-bowl?pin=411001&variant_id=55&quantity=2", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if checker.gotSlug != "brass-bowl" || checker.gotPIN != "411001" || checker.gotVar != 55 || checker.gotQty != 2 {
+		t.Fatalf("delivery checker called with unexpected args: %+v", checker)
+	}
+	if !strings.Contains(rec.Body.String(), `"state":"available"`) || !strings.Contains(rec.Body.String(), `"rate_cents":8900`) {
+		t.Fatalf("expected live delivery estimate in response, got %s", rec.Body.String())
 	}
 }

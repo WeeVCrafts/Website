@@ -2,6 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -20,6 +21,28 @@ import { hapticLight, hapticSelection } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 
 export const StudioContext = createContext(false);
+
+export function upcomingDeliveryDates(count = 4): { label: string; value: string }[] {
+  const istNowMs = Date.now() + 330 * 60_000;
+  const result: { label: string; value: string }[] = [];
+  for (let offset = 1; result.length < count && offset <= 14; offset++) {
+    const dt = new Date(istNowMs + offset * 86_400_000);
+    if (dt.getUTCDay() === 0) continue; // Shiprocket skips Sunday
+    const iso = dt.toISOString().slice(0, 10);
+    const label = offset === 1 ? `Tomorrow (${iso.slice(5)})` : iso;
+    result.push({ label, value: iso });
+  }
+  return result;
+}
+
+export function nextSaturdayDate(): string {
+  const istNowMs = Date.now() + 330 * 60_000;
+  for (let offset = 1; offset <= 7; offset++) {
+    const dt = new Date(istNowMs + offset * 86_400_000);
+    if (dt.getUTCDay() === 6) return dt.toISOString().slice(0, 10);
+  }
+  return '';
+}
 
 export function WorkspacePage({
   children,
@@ -530,6 +553,60 @@ export function SiteAction({ label, path }: { label: string; path: string }) {
 
 export function Loading({ label }: { label: string }) {
   return <ActivityIndicator color={colors.forest} style={styles.loading} accessibilityLabel={label} />;
+}
+
+function avatarPathForRole(role?: string): string {
+  if (role === 'seller') return '/seller/account/avatar';
+  if (role === 'customer') return '/customer/profile/avatar';
+  return '/ops/profile/avatar';
+}
+
+export function AccountAvatar({
+  role,
+  hasAvatar,
+  displayName,
+  avatarVersion = 0,
+  token,
+  size = 44,
+}: {
+  role?: string;
+  hasAvatar?: boolean;
+  displayName?: string;
+  avatarVersion?: number;
+  token?: string;
+  size?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  const initial = (displayName?.trim() || 'W')[0].toUpperCase();
+  const radius = size / 2;
+  if (hasAvatar && token && !failed && Platform.OS !== 'web') {
+    return (
+      <Image
+        key={`${avatarVersion}:${hasAvatar ? 1 : 0}`}
+        source={{
+          uri: `${catalogOrigin()}/api/v1/mobile${avatarPathForRole(role)}?v=${avatarVersion}`,
+          headers: { Authorization: `Bearer ${token}` },
+        }}
+        style={{ width: size, height: size, borderRadius: radius, backgroundColor: colors.forest }}
+        accessibilityLabel={`${displayName || 'Account'} profile photo`}
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: radius,
+        backgroundColor: colors.forest,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Text style={{ fontFamily: fonts.strong, fontSize: Math.round(size * 0.4), color: '#FFFFFF' }}>{initial}</Text>
+    </View>
+  );
 }
 
 export function ReadResult<T>({

@@ -283,13 +283,26 @@ export function AddressesScreen() {
 export function ReturnsScreen() {
   const query = useWorkspaceQuery<{
     legacy_returns: { id: number; order_number: string; status: string; reason: string; amount_cents: number }[];
-    claims_and_requests?: { Items?: { ID: number; OrderNumber: string; Kind: string; Status: string; Reason: string }[] } | null;
+    claims_and_requests?: {
+      Rows?: {
+        ID: number;
+        OrderID?: number;
+        Number?: string;
+        Kind?: string;
+        Item?: string;
+        Seller?: string;
+        Status: string;
+        Reason: string;
+        AmountCents?: number;
+        AmountKnown?: boolean;
+      }[];
+    } | null;
   }>('/customer/returns');
 
   return (
     <ReadResult query={query}>
       {({ legacy_returns, claims_and_requests }) => {
-        const claims = claims_and_requests?.Items ?? [];
+        const claims = claims_and_requests?.Rows ?? [];
         if (!legacy_returns.length && !claims.length) {
           return (
             <Card>
@@ -310,12 +323,14 @@ export function ReturnsScreen() {
               </Card>
             ))}
             {claims.map((c) => (
-              <Card key={`c-${c.ID}`}>
+              <Card key={`c-${c.Kind ?? 'req'}-${c.ID}`}>
                 <View style={workspaceStyles.between}>
-                  <Text style={workspaceStyles.emphasis}>{c.OrderNumber}</Text>
+                  <Text style={workspaceStyles.emphasis}>{c.Number || `Request #${c.ID}`}</Text>
                   <StatusBadge status={c.Status} />
                 </View>
-                <Copy>{c.Kind} · {c.Reason}</Copy>
+                {c.Item ? <Copy>{c.Item}{c.Seller ? ` · ${c.Seller}` : ''}</Copy> : null}
+                <Copy>{c.Kind ? `${c.Kind.replace(/_/g, ' ')} · ` : ''}{c.Reason}</Copy>
+                {c.AmountKnown && c.AmountCents ? <Text style={workspaceStyles.muted}>{money(c.AmountCents)}</Text> : null}
               </Card>
             ))}
           </>

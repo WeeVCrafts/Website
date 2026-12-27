@@ -49,6 +49,16 @@ function routeIncomingURL(rawUrl: string) {
       router.push('/bag');
       return;
     }
+    if (p === '/reset-password') {
+      const token = url.searchParams.get('token') || '';
+      const oobCode = url.searchParams.get('oobCode') || '';
+      router.push({ pathname: '/account', params: { ...(token ? { resetToken: token } : {}), ...(oobCode ? { oobCode } : {}) } });
+      return;
+    }
+    if (p === '/account/reviews' || p === '/account/reviews/') {
+      router.push({ pathname: '/workspace/[section]', params: { section: 'reviews' } });
+      return;
+    }
     if (p.startsWith('/policies') || p.startsWith('/support')) {
       router.push('/policies');
       return;

@@ -63,14 +63,16 @@ func (h *Handler) sessionPayload(r *http.Request, user domainidentity.User, sess
 		role = session.RoleSlugs[0]
 	}
 	hasAvatar := false
+	hasPassword := false
 	unreadCount := int64(0)
 	var phone string
 	var phoneVerified bool
 	if h.deps.Pool != nil {
 		_ = h.deps.Pool.QueryRow(r.Context(), `SELECT COALESCE(phone,''), phone_verified_at IS NOT NULL,
       EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1),
+      EXISTS(SELECT 1 FROM credentials WHERE user_id=$1),
       (SELECT COUNT(*) FROM notifications WHERE user_id=$1 AND read_at IS NULL)
-      FROM users WHERE id=$1`, user.ID).Scan(&phone, &phoneVerified, &hasAvatar, &unreadCount)
+      FROM users WHERE id=$1`, user.ID).Scan(&phone, &phoneVerified, &hasAvatar, &hasPassword, &unreadCount)
 	}
 	return map[string]any{
 		"token":          session.ID,
@@ -80,6 +82,7 @@ func (h *Handler) sessionPayload(r *http.Request, user domainidentity.User, sess
 		"phone":          phone,
 		"phone_verified": phoneVerified,
 		"has_avatar":     hasAvatar,
+		"has_password":   hasPassword,
 		"unread_count":   unreadCount,
 		"capabilities":   capabilitiesForRole(role),
 		"authenticated":  true,
@@ -371,9 +374,18 @@ func (h *Handler) authPasswordResetConfirm(w http.ResponseWriter, r *http.Reques
 	}
 	var in struct {
 		Token    string `json:"token"`
+		OOBCode  string `json:"oob_code"`
 		Password string `json:"password"`
 	}
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if code := strings.TrimSpace(in.OOBCode); code != "" && strings.TrimSpace(in.Token) == "" {
+		if err := h.deps.Recovery.ConfirmFirebasePasswordReset(r.Context(), code, in.Password); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, "RESET_INVALID", "Reset code or password is invalid.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "password_reset"}})
 		return
 	}
 	userID, err := h.deps.Recovery.ResetPassword(r.Context(), strings.TrimSpace(in.Token), in.Password)
@@ -491,7 +503,18 @@ func (h *Handler) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.deps.Auth.ChangePassword(r.Context(), s.UserID, in.CurrentPassword, in.NewPassword, in.ConfirmPassword); err != nil {
+	hasPassword, checkErr := h.deps.Auth.HasPassword(r.Context(), s.UserID)
+	if checkErr != nil {
+		writeError(w, http.StatusServiceUnavailable, "PASSWORD_CHANGE_UNAVAILABLE", "Password settings are temporarily unavailable.")
+		return
+	}
+	var err error
+	if !hasPassword && in.CurrentPassword == "" {
+		err = h.deps.Auth.SetInitialPassword(r.Context(), s.UserID, in.NewPassword, in.ConfirmPassword)
+	} else {
+		err = h.deps.Auth.ChangePassword(r.Context(), s.UserID, in.CurrentPassword, in.NewPassword, in.ConfirmPassword)
+	}
+	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "PASSWORD_CHANGE_FAILED", err.Error())
 		return
 	}

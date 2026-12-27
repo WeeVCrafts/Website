@@ -779,11 +779,15 @@ func main() {
 	}
 	portalHandler.SetRuntimeProbes(cfg.PaymentMode, runtimeProbes)
 	portalHandler.SetRoleAdminService(roleAdminService)
+	portalHandler.SetAuthService(authService)
 	portalHandler.SetSupportAttachmentService(supportAttachmentService)
 	storefrontHandler := webHandlers.NewLiveStorefrontHandler(catalogService, searchService, cartService, orderService, sessionService, pool, cfg.PaymentMode, cfg.RazorpayKeyID, cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "", webHandler, cfg.NoPaymentDemo, cfg.PublicURL, supportAttachmentService)
 	storefrontHandler.SetCheckoutAvailability(cfg.Environment == "production", cfg.CheckoutEnabled)
 	storefrontHandler.SetCloudflareAnalyticsToken(cfg.CloudflareAnalyticsToken)
 	storefrontHandler.SetProfileStorage(mediaStorage)
+	if firebaseService != nil {
+		firebaseService.WithAvatarSync(storefrontHandler.SyncGoogleAvatar)
+	}
 	storefrontHandler.SetPaymentRecovery(paymentOrderService)
 	portalHandler.SetStorefrontPreview(storefrontHandler)
 	go worker.RunPeriodic(workerContext, time.Minute, func(ctx context.Context) error {

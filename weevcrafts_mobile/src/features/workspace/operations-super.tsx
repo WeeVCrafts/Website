@@ -1,3 +1,4 @@
+import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
@@ -938,7 +939,7 @@ export function FulfillmentSetupScreen() {
   const [postalCode, setPostalCode] = useState('');
   const [hsn, setHsn] = useState('');
   const [rateBP, setRateBP] = useState('500');
-  const [returnClass, setReturnClass] = useState('returnable');
+  const [returnClass, setReturnClass] = useState('textile_craft');
   const [weightG, setWeightG] = useState('500');
   const [lengthCM, setLengthCM] = useState('20');
   const [widthCM, setWidthCM] = useState('15');
@@ -1152,8 +1153,8 @@ export function FulfillmentSetupScreen() {
               value={returnClass}
               onChange={setReturnClass}
               options={[
-                { label: 'Returnable', value: 'returnable' },
-                { label: 'Non-returnable', value: 'non_returnable' },
+                { label: 'Textile craft (7d returnable)', value: 'textile_craft' },
+                { label: 'Fragile art (48h claim only)', value: 'fragile_art' },
               ]}
             />
           </>
@@ -1262,7 +1263,23 @@ function FreightReview({ data, refresh }: { data: FreightOverview; refresh: () =
       {data.Review?.map(row => (
         <Action key={row.AWB} secondary label={`${row.Courier} · ${row.AWB} · ${row.Invoiced ? money(row.Billed) : 'Awaiting invoice'}`} onPress={() => setAwb(row.AWB)} />
       ))}
-      <Copy>Paste CSV with header awb,reference,kind,amount_inr. Up to 500 lines. Use invoice, weight, rto or credit and positive amounts.</Copy>
+      <Copy>Paste or import CSV with header awb,reference,kind,amount_inr. Up to 500 lines. Use invoice, weight, rto or credit and positive amounts.</Copy>
+      <Action
+        compact
+        secondary
+        label="Import CSV file"
+        disabled={busy}
+        onPress={() => {
+          void DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/plain', '*/*'], copyToCacheDirectory: true })
+            .then(async (res) => {
+              if (res.canceled || !res.assets[0]) return;
+              const file = new File(res.assets[0].uri);
+              const text = await file.text();
+              setStatement(text);
+            })
+            .catch(() => setMessage('Could not read selected CSV file.'));
+        }}
+      />
       <Field multiline autoCapitalize="none" autoCorrect={false} label="Freight statement CSV" value={statement} onChangeText={setStatement} />
       <Action label="Match statement" disabled={busy || !statement.trim()} onPress={() => setImporting(true)} />
       <ConfirmActionModal visible={importing} title="Verify statement" busy={busy} confirmLabel="Import"
@@ -1429,8 +1446,8 @@ export function ReadinessScreen() {
                   <Action
                     compact
                     danger
-                    label="Pause checkout"
-                    onPress={() => setPolicyModal({ action: 'pause_checkout', label: 'Emergency pause checkout', danger: true })}
+                    label="Pause shipping"
+                    onPress={() => setPolicyModal({ action: 'pause_shipping', label: 'Emergency pause shipping', danger: true })}
                   />
                 )}
               </View>

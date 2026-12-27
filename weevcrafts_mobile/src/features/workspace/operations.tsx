@@ -31,6 +31,7 @@ import {
   StatusBadge,
   Subheading,
   statusLabel,
+  upcomingDeliveryDates,
   workspaceStyles,
 } from './ui';
 
@@ -807,6 +808,9 @@ function OpsOrderDetail({ orderNumber }: { orderNumber: string }) {
   const [actionModal, setActionModal] = useState<OrderActionModalState>(null);
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
+  const ndrDates = upcomingDeliveryDates(4);
+  const [ndrDate, setNdrDate] = useState<string>(ndrDates[0]?.value ?? '');
+  const [rtoPassed, setRtoPassed] = useState<boolean>(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -1057,6 +1061,17 @@ function OpsOrderDetail({ orderNumber }: { orderNumber: string }) {
               <Field label="Carrier" value={carrier} onChangeText={setCarrier} />
               <Field label="Tracking / reference" value={tracking} onChangeText={setTracking} />
             </>
+          ) : actionModal?.action === 'ndr_reattempt' && ndrDates.length ? (
+            <ChipBar value={ndrDate} onChange={setNdrDate} options={ndrDates} />
+          ) : actionModal?.action === 'inspect_rto' ? (
+            <ChipBar
+              value={rtoPassed ? 'pass' : 'fail'}
+              onChange={(v) => setRtoPassed(v === 'pass')}
+              options={[
+                { label: 'Passed · Restockable', value: 'pass' },
+                { label: 'Failed · Damaged', value: 'fail' },
+              ]}
+            />
           ) : undefined
         }
         onCancel={() => setActionModal(null)}
@@ -1073,7 +1088,8 @@ function OpsOrderDetail({ orderNumber }: { orderNumber: string }) {
               RefundID: actionModal.refundId ?? 0,
               Carrier: carrier.trim(),
               Tracking: tracking.trim(),
-              InspectionPassed: actionModal.action === 'inspect_rto',
+              ...(actionModal.action === 'ndr_reattempt' ? { PreferredDate: ndrDate } : {}),
+              InspectionPassed: actionModal.action === 'inspect_rto' ? rtoPassed : false,
               Reason: reason,
               Key: makeIdempotencyKey('ops-ord'),
             },

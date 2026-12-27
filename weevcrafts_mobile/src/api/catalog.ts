@@ -116,10 +116,28 @@ export type PublicProductVariant = {
   attributes?: Record<string, string> | null;
   media_id?: number | null;
   image_url?: string;
+  shipping_weight_g?: number;
+  shipping_length_cm?: number;
+  shipping_width_cm?: number;
+  shipping_height_cm?: number;
+  return_class?: string;
+};
+
+export type ProductDeliveryCheck = {
+  state: string;
+  preparation_days?: number;
+  transit_days?: number;
+  rate_cents?: number;
+  rate_expires_at?: string;
 };
 
 export type ProductDetailBundle = {
   product: Product;
+  preparation_days?: number;
+  returnable?: boolean;
+  return_window_days?: number;
+  return_class?: string;
+  delivery?: ProductDeliveryCheck | null;
   variants?: PublicProductVariant[];
   seller: {
     id: number;
@@ -265,17 +283,32 @@ export async function getPublicProductDetail(
   slug: string,
   signal: AbortSignal,
   token?: string,
+  opts?: { pin?: string; variantId?: number; quantity?: number },
 ): Promise<ProductDetailBundle> {
   if (!slug.trim() || /[/\\]/.test(slug) || slug === '.' || slug === '..') {
     throw new CatalogError('This product is no longer available.', 404);
   }
-  const result = await fetchJSON('/api/v1/mobile/public/products/' + encodeURIComponent(slug), signal, token);
+  const params = new URLSearchParams();
+  if (opts?.pin?.trim()) params.set('pin', opts.pin.trim());
+  if (opts?.variantId) params.set('variant_id', String(opts.variantId));
+  if (opts?.quantity && opts.quantity > 0) params.set('quantity', String(opts.quantity));
+  const qs = params.toString();
+  const result = await fetchJSON(
+    '/api/v1/mobile/public/products/' + encodeURIComponent(slug) + (qs ? '?' + qs : ''),
+    signal,
+    token,
+  );
   if (!isRecord(result) || !isRecord(result.data) || !isRecord(result.data.product)) {
     throw new CatalogError('The marketplace returned an unexpected product response.');
   }
   const data = result.data as unknown as ProductDetailBundle;
   return {
     product: data.product,
+    preparation_days: data.preparation_days,
+    returnable: data.returnable,
+    return_window_days: data.return_window_days,
+    return_class: data.return_class,
+    delivery: data.delivery ?? null,
     variants: Array.isArray(data.variants) ? data.variants : [],
     seller: data.seller ?? null,
     reviews: Array.isArray(data.reviews) ? data.reviews : [],

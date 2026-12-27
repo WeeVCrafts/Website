@@ -272,6 +272,100 @@
       const update = () => { menu.open = !mobile.matches; };
       update(); mobile.addEventListener('change', update);
     });
+    root.querySelectorAll('[data-photo-input]').forEach(input => {
+      if (input.dataset.photoBound) return;
+      input.dataset.photoBound = "true";
+      const form = input.closest("form");
+      const preview = form?.querySelector("[data-photo-preview]") || document.querySelector("[data-photo-preview]");
+      const initialPreview = preview ? preview.innerHTML : "";
+      const removal = form?.querySelector('[name="remove_photo"]');
+      let previewURL = "";
+      const clearPhotoError = () => {
+        if (form) form.querySelector(".ui-photo-error")?.remove();
+      };
+      const showPhotoError = msg => {
+        clearPhotoError();
+        if (!form) return;
+        const p = document.createElement("p");
+        p.className = "ui-form-error ui-photo-error"; p.setAttribute("role", "alert");
+        p.textContent = msg;
+        (preview || input).insertAdjacentElement("afterend", p);
+      };
+      if (removal) {
+        removal.addEventListener("change", () => {
+          if (!removal.checked) return;
+          clearPhotoError();
+          if (previewURL) { URL.revokeObjectURL(previewURL); previewURL = ""; }
+          input.value = "";
+          if (preview) preview.innerHTML = initialPreview;
+        });
+      }
+      input.addEventListener("change", async () => {
+        clearPhotoError();
+        if (previewURL) { URL.revokeObjectURL(previewURL); previewURL = ""; }
+        const file = input.files?.[0];
+        if (!file) {
+          if (preview) preview.innerHTML = initialPreview;
+          return;
+        }
+        const imageType = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type);
+        const unknownType = !file.type || file.type === "application/octet-stream";
+        const imageName = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name);
+        if (!imageType && !(unknownType && imageName)) {
+          input.value = "";
+          if (preview) preview.innerHTML = initialPreview;
+          showPhotoError("Choose a JPEG, PNG or WebP photo.");
+          return;
+        }
+        let chosen = file;
+        const needsCanvas = file.size > 2 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type);
+        if (needsCanvas) {
+          try {
+            const bitmap = await createImageBitmap(file);
+            const maxDim = 512;
+            let w = bitmap.width, h = bitmap.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) { h = Math.max(1, Math.round(h * maxDim / w)); w = maxDim; }
+              else { w = Math.max(1, Math.round(w * maxDim / h)); h = maxDim; }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = w; canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(bitmap, 0, 0, w, h);
+            if (bitmap.close) bitmap.close();
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.85));
+            if (blob && blob.size <= 5 * 1024 * 1024 && typeof DataTransfer === "function") {
+              chosen = new File([blob], "avatar.jpg", { type: "image/jpeg" });
+              const dt = new DataTransfer();
+              dt.items.add(chosen);
+              input.files = dt.files;
+            }
+          } catch {
+            // Fallback to original file check below if browser cannot decode bitmap
+          }
+        }
+        if (chosen.size > 5 * 1024 * 1024 || !(["image/jpeg", "image/png", "image/webp"].includes(chosen.type) || (!chosen.type && /\.(jpe?g|png|webp)$/i.test(chosen.name)))) {
+          input.value = "";
+          if (preview) preview.innerHTML = initialPreview;
+          showPhotoError("Choose a JPEG, PNG or WebP photo up to 5 MiB.");
+          return;
+        }
+        if (removal) removal.checked = false;
+        if (preview) {
+          previewURL = URL.createObjectURL(chosen);
+          const img = document.createElement("img");
+          img.className = form?.classList.contains("seller-form-grid") ? "sr-account-avatar" : "customer-avatar";
+          img.alt = "Selected photo preview";
+          img.src = previewURL;
+          img.width = 80; img.height = 80;
+          img.style.borderRadius = "9999px";
+          img.style.objectFit = "cover";
+          preview.replaceChildren(img);
+        }
+      });
+    });
     root.querySelectorAll('.role-user-edit-form input[type="password"], .role-user-create-form input[type="password"], [data-customer-password] input[type="password"]').forEach(field => {
       if (field.dataset.visibilityBound) return;
       field.dataset.visibilityBound = "true";

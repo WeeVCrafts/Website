@@ -41,6 +41,8 @@ export type SellerOrderView = {
     EstimatedDeliveryAt?: string;
     Courier?: string;
     AWB?: string;
+    LabelURL?: string;
+    ManifestURL?: string;
     DeliveryMethod?: string;
   }[] | null;
 };

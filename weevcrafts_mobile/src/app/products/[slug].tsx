@@ -2,14 +2,14 @@ import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { catalogOrigin, getProduct, getPublicProductDetail, productImageURL } from '@/api/catalog';
+import { catalogOrigin, getProduct, getPublicProductDetail, productImageURL, type ProductDeliveryCheck } from '@/api/catalog';
 import type { Cart } from '@/api/customer';
 import { makeIdempotencyKey } from '@/api/workspace';
 import { CatalogMessage, money } from '@/features/catalog/catalog-grid';
 import { ProductMedia } from '@/features/catalog/product-media';
-import { useAccount } from '@/features/workspace/session';
+import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
 import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 
@@ -26,6 +26,11 @@ export default function ProductDetailScreen() {
   const [actionErr, setActionErr] = useState('');
   const [buyNowBusy, setBuyNowBusy] = useState(false);
   const [wishBusy, setWishBusy] = useState(false);
+  const [pin, setPin] = useState('');
+  const [checkedPin, setCheckedPin] = useState('');
+  const [deliveryResult, setDeliveryResult] = useState<ProductDeliveryCheck | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliveryErr, setDeliveryErr] = useState('');
 
   const detail = useQuery({
     queryKey: ['product-detail', slug, account?.userId ?? 'guest'],
@@ -43,6 +48,10 @@ export default function ProductDetailScreen() {
   });
 
   const isStaff = !!account && account.role !== 'customer';
+  const reviewsEligibility = useWorkspaceQuery<{ eligible?: { product_id: number }[] }>(
+    '/customer/reviews',
+    account?.role === 'customer',
+  );
 
   const addBag = useMutation({
     mutationFn: (item: { variant_id: number; quantity: number }) =>
@@ -319,6 +328,86 @@ export default function ProductDetailScreen() {
           <Text style={styles.description}>
             {product.description || 'Handcrafted in small studio batches using authentic regional materials.'}
           </Text>
+          {detail.data?.preparation_days !== undefined || detail.data?.returnable !== undefined ? (
+            <Text style={[styles.mutedText, { marginTop: 8 }]}>
+              {detail.data?.preparation_days ? `Ready to ship in ${detail.data.preparation_days} days` : 'Ready to ship'}
+              {' · '}
+              {detail.data?.returnable
+                ? `Returnable within ${detail.data.return_window_days || 7} days`
+                : 'Non-returnable · 48h damage claim'}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionHeading}>Check delivery by PIN</Text>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 }}>
+            <TextInput
+              value={pin}
+              onChangeText={(t) => {
+                setPin(t.replace(/\D/g, '').slice(0, 6));
+                setDeliveryErr('');
+              }}
+              placeholder="6-digit PIN (e.g. 560001)"
+              placeholderTextColor={colors.muted}
+              keyboardType="number-pad"
+              maxLength={6}
+              accessibilityLabel="Delivery PIN code"
+              style={{
+                flex: 1,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                height: 44,
+                fontFamily: fonts.body,
+                color: colors.ink,
+                backgroundColor: colors.surface,
+              }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Check PIN delivery"
+              disabled={deliveryBusy || !/^[1-9][0-9]{5}$/.test(pin)}
+              onPress={() => {
+                const targetPin = pin.trim();
+                if (!/^[1-9][0-9]{5}$/.test(targetPin)) {
+                  setDeliveryErr('Enter a valid 6-digit Indian PIN code.');
+                  return;
+                }
+                setDeliveryBusy(true);
+                setDeliveryErr('');
+                const controller = new AbortController();
+                const currentVar = detail.data?.variants?.find((v) => v.id === selectedVariantId) ?? detail.data?.variants?.[0];
+                void getPublicProductDetail(slug, controller.signal, account?.token, {
+                  pin: targetPin,
+                  variantId: currentVar?.id,
+                  quantity: qty,
+                })
+                  .then((bundle) => {
+                    setCheckedPin(targetPin);
+                    setDeliveryResult(bundle.delivery ?? { state: 'unavailable' });
+                  })
+                  .catch((e: Error) => setDeliveryErr(e.message || 'Could not check delivery for this PIN.'))
+                  .finally(() => setDeliveryBusy(false));
+              }}
+              style={[
+                styles.buyBtn,
+                { flex: 0, paddingHorizontal: 16 },
+                (deliveryBusy || !/^[1-9][0-9]{5}$/.test(pin)) && { opacity: 0.5 },
+              ]}
+            >
+              <Text style={styles.buyBtnText}>{deliveryBusy ? 'Checking…' : 'Check'}</Text>
+            </Pressable>
+          </View>
+          {deliveryErr ? <Text style={styles.errText}>{deliveryErr}</Text> : null}
+          {deliveryResult && checkedPin ? (
+            <Text style={[styles.mutedText, { marginTop: 6 }]} accessibilityLiveRegion="polite">
+              {deliveryResult.state === 'available'
+                ? `PIN ${checkedPin}: Delivery ${deliveryResult.rate_cents ? money(deliveryResult.rate_cents) : 'calculated at checkout'}${deliveryResult.transit_days ? ` · ~${deliveryResult.transit_days} days in transit` : ''}${deliveryResult.preparation_days ? ` · Ready in ${deliveryResult.preparation_days}d` : ''}`
+                : `Delivery is currently unavailable to PIN ${checkedPin}.`}
+            </Text>
+          ) : null}
         </View>
 
         {seller ? (
@@ -346,7 +435,20 @@ export default function ProductDetailScreen() {
         ) : null}
 
         <View style={styles.section}>
-          <Text style={styles.sectionHeading}>Customer Reviews ({reviews.length})</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <Text style={styles.sectionHeading}>Customer Reviews ({reviews.length})</Text>
+            {reviewsEligibility.data?.eligible?.some((e) => e.product_id === product.id) ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  hapticLight();
+                  router.push({ pathname: '/workspace/[section]', params: { section: 'reviews' } });
+                }}
+              >
+                <Text style={{ fontFamily: fonts.strong, fontSize: 13, color: colors.forest }}>Write a review</Text>
+              </Pressable>
+            ) : null}
+          </View>
           {reviews.length ? (
             reviews.slice(0, 4).map((rev) => (
               <View key={rev.id} style={styles.reviewRow}>

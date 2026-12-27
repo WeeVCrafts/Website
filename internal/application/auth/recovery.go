@@ -22,6 +22,7 @@ const (
 	PasswordResetTTL         = 30 * time.Minute
 	EmailVerificationTTL     = 24 * time.Hour
 	PasswordResetSubject     = "Reset your Weevcrafts password"
+	PasswordSetupSubject     = "Set your WeevCrafts password"
 	EmailVerificationSubject = "Verify your Weevcrafts email"
 )
 
@@ -61,13 +62,55 @@ type recoveryAccountLookup interface {
 	RecoveryEmailExists(context.Context, string) (bool, error)
 }
 
+type passwordSetupIssuer interface {
+	IssuePasswordSetupByEmail(context.Context, string, string, time.Time) (ports.EmailRecipient, bool, error)
+}
+
+type firebasePasswordResetConfirmer interface {
+	ConfirmPasswordReset(context.Context, string, string) (string, error)
+}
+
 func recoveryUnavailable(ctx context.Context, stage string) error {
 	slog.WarnContext(ctx, "password recovery failed", "stage", stage, "request_id", ports.RequestID(ctx))
 	return ErrRecoveryUnavailable
 }
 
+func (s *RecoveryService) sendGooglePasswordSetup(ctx context.Context, email string) (bool, error) {
+	issuer, ok := s.repository.(passwordSetupIssuer)
+	if !ok {
+		return false, nil
+	}
+	rawToken, tokenHash, err := s.newActionToken()
+	if err != nil {
+		return false, recoveryUnavailable(ctx, "setup_token")
+	}
+	recipient, found, err := issuer.IssuePasswordSetupByEmail(ctx, email, tokenHash, s.now().UTC().Add(PasswordResetTTL))
+	if err != nil {
+		return false, recoveryUnavailable(ctx, "setup_lookup_or_issue")
+	}
+	if !found {
+		return false, nil
+	}
+	msg := ports.EmailMessage{
+		To:          recipient.Email,
+		DisplayName: recipient.DisplayName,
+		Subject:     PasswordSetupSubject,
+		ActionURL:   s.actionURL("/reset-password", rawToken),
+		Body:        "You signed up with Google Sign-In. You can continue using Continue with Google, or use the secure link below to set a WeevCrafts password for email sign-in as well.",
+	}
+	if err := s.sender.Send(ctx, msg); err != nil {
+		_ = s.repository.RevokeAuthToken(ctx, tokenHash)
+		return true, recoveryUnavailable(ctx, "setup_send")
+	}
+	return true, nil
+}
+
 func (s *RecoveryService) sendFirebaseReset(ctx context.Context, proof ports.FirebaseIdentity) error {
 	link, err := s.firebaseLinks.PasswordResetLink(ctx, proof, s.baseURL+"/login")
+	if errors.Is(err, ports.ErrFirebaseGoogleOnly) {
+		_, setupErr := s.sendGooglePasswordSetup(ctx, proof.Email)
+		return setupErr
+	}
 	if errors.Is(err, ports.ErrCredentialsNotFound) {
 		return nil
 	}
@@ -149,6 +192,10 @@ func (s *RecoveryService) RequestPasswordReset(ctx context.Context, email string
 		return recoveryUnavailable(ctx, "native_lookup_or_issue")
 	}
 	if !found {
+		sent, setupErr := s.sendGooglePasswordSetup(ctx, email)
+		if setupErr != nil || sent {
+			return setupErr
+		}
 		return s.recoverUnfinishedSignup(ctx, email)
 	}
 	if err := s.sender.Send(ctx, ports.EmailMessage{To: recipient.Email, DisplayName: recipient.DisplayName, Subject: PasswordResetSubject, ActionURL: s.actionURL("/reset-password", rawToken)}); err != nil {
@@ -182,6 +229,18 @@ func (s *RecoveryService) ResetPassword(ctx context.Context, rawToken, password 
 		return 0, err
 	}
 	return s.repository.ResetPassword(ctx, hashActionToken(rawToken), passwordHash)
+}
+
+func (s *RecoveryService) ConfirmFirebasePasswordReset(ctx context.Context, oobCode, password string) error {
+	if strings.TrimSpace(oobCode) == "" || len(password) < 12 || len(password) > 1024 {
+		return ErrRecoveryInvalidRequest
+	}
+	confirmer, ok := s.firebaseLinks.(firebasePasswordResetConfirmer)
+	if !ok {
+		return ErrRecoveryUnavailable
+	}
+	_, err := confirmer.ConfirmPasswordReset(ctx, oobCode, password)
+	return err
 }
 
 func (s *RecoveryService) RequestEmailVerification(ctx context.Context, userID int64) error {

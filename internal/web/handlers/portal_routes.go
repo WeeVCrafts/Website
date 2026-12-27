@@ -15,7 +15,7 @@ func roleAllowsPortalPath(role domainidentity.Role, path string) bool {
 		return role == domainidentity.RoleSuperAdmin
 	}
 	if pathUnder(path, "/admin") {
-		if pathUnder(path, "/admin/profile") || pathUnder(path, "/admin/addresses") {
+		if pathUnder(path, "/admin/profile") || pathUnder(path, "/admin/addresses") || pathUnder(path, "/admin/password") {
 			return domainidentity.CompanyRole(role) || role == domainidentity.RoleShippingSupport
 		}
 		if role == domainidentity.RoleShippingSupport {
@@ -43,7 +43,7 @@ func sellerPortalAllowed(path string, isOwner bool, permissions []string) bool {
 	}
 	relative := strings.Trim(strings.TrimPrefix(path, "/seller-admin"), "/")
 	switch relative {
-	case "", "products", "products/new", "inventory", "orders", "returns", "earnings", "analytics", "storefront", "settings", "profile", "account", "onboarding", "support", "terms", "addresses", "earnings/export.csv", "analytics/export.csv":
+	case "", "products", "products/new", "inventory", "orders", "returns", "reviews", "earnings", "analytics", "storefront", "settings", "profile", "account", "onboarding", "support", "terms", "addresses", "earnings/export.csv", "analytics/export.csv":
 		return true
 	}
 	return isSellerProductEditPath(relative) || sellerOrderDetailPath(relative)

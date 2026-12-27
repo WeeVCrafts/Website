@@ -168,7 +168,7 @@ type CustomerPage struct {
 	HomeSelectedCategory                             string
 	CatalogueEmpty                                   bool
 	UserPhone, AvatarURL, ProfileError               string
-	IsCustomer, ProfileIncomplete                    bool
+	IsCustomer, ProfileIncomplete, HasPassword       bool
 	SocialLinks                                      []ports.SocialLink
 	SupportEmail, ShippingInformation                string
 	Sessions                                         []CustomerSession

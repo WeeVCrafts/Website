@@ -42,7 +42,9 @@ import {
   StatusBadge,
   StepHeader,
   Subheading,
+  nextSaturdayDate,
   statusLabel,
+  upcomingDeliveryDates,
   WorkspacePage,
   workspaceStyles,
 } from './ui';
@@ -830,22 +832,43 @@ export function CheckoutScreen() {
             value={speed}
             onChange={(next) => {
               if (busy) return;
-              const nextDate = next === 'faster' ? '' : deliveryBy;
-              void fetchQuote(selectedAddress.postal_code, next, useStoreCredit, nextDate, []);
+              const mode: 'standard' | 'faster' = next === 'faster' ? 'faster' : 'standard';
+              const nextDate = mode === 'faster' ? '' : deliveryBy;
+              void fetchQuote(selectedAddress.postal_code, mode, useStoreCredit, nextDate, []);
             }}
-            options={[
-              { label: 'Standard delivery', value: 'standard' },
-              { label: 'Faster delivery', value: 'faster' },
-            ]}
+            options={
+              quoteData.delivery_options?.length
+                ? quoteData.delivery_options.map((opt) => ({
+                    label: `${opt.speed === 'faster' ? 'Faster' : 'Standard'} · ${money(opt.shipping_cents)}${opt.transit_days ? ` (${opt.transit_days}d)` : ''}`,
+                    value: opt.speed === 'faster' ? ('faster' as const) : ('standard' as const),
+                  }))
+                : [
+                    { label: 'Standard delivery', value: 'standard' as const },
+                    { label: 'Faster delivery', value: 'faster' as const },
+                  ]
+            }
           />
           {speed === 'standard' ? (
-            <Field
-              label="Requested delivery date (optional YYYY-MM-DD)"
-              editable={!busy}
-              value={deliveryBy}
-              onChangeText={setDeliveryBy}
-              placeholder="YYYY-MM-DD"
-            />
+            <View style={{ gap: 8 }}>
+              <ChipBar
+                value={deliveryBy}
+                onChange={(next) => {
+                  setDeliveryBy(next);
+                  if (!busy) void fetchQuote(selectedAddress.postal_code, 'standard', useStoreCredit, next, []);
+                }}
+                options={[
+                  { label: 'Regular', value: '' },
+                  ...(nextSaturdayDate() ? [{ label: 'This Saturday', value: nextSaturdayDate() }] : []),
+                ]}
+              />
+              <Field
+                label="Or enter delivery date (YYYY-MM-DD)"
+                editable={!busy}
+                value={deliveryBy}
+                onChangeText={setDeliveryBy}
+                placeholder="YYYY-MM-DD"
+              />
+            </View>
           ) : null}
           {bootstrapQuery.data?.config?.no_payment_demo ? (
             <View style={workspaceStyles.between}>
@@ -1028,10 +1051,13 @@ function CustomerOrderDetail({ number }: { number: string }) {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [claimModal, setClaimModal] = useState(false);
-  const [claimKind, setClaimKind] = useState<'damaged' | 'wrong_item' | 'missing_item'>('damaged');
+  const [claimKind, setClaimKind] = useState<'damage' | 'defect' | 'wrong_item' | 'change_of_mind'>('damage');
   const [claimItemId, setClaimItemId] = useState<number>(0);
+  const [claimPackageId, setClaimPackageId] = useState<number>(0);
   const [claimReason, setClaimReason] = useState('');
   const [ndrPkgId, setNdrPkgId] = useState<number | null>(null);
+  const ndrDateOptions = upcomingDeliveryDates(4);
+  const [ndrDate, setNdrDate] = useState<string>(ndrDateOptions[0]?.value ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -1310,7 +1336,8 @@ function CustomerOrderDetail({ number }: { number: string }) {
                       compact
                       onPress={() => {
                         setClaimItemId(detail.items?.[0]?.id ?? 0);
-                        setClaimKind('damaged');
+                        setClaimPackageId(packages[0]?.ID ?? 0);
+                        setClaimKind('damage');
                         setClaimReason('');
                         setClaimModal(true);
                       }}
@@ -1319,6 +1346,16 @@ function CustomerOrderDetail({ number }: { number: string }) {
                 ) : null}
                 {!newPolicy && paidOrShipped && !returnReq ? (
                   <Action label="Request return / refund" secondary onPress={() => setReturnOpen(true)} />
+                ) : null}
+                {detail.status === 'delivered' || packages.some((pkg) => pkg.Status === 'delivered') ? (
+                  <Action
+                    label="Write a review"
+                    compact
+                    secondary
+                    onPress={() =>
+                      router.push({ pathname: '/workspace/[section]', params: { section: 'reviews' } })
+                    }
+                  />
                 ) : null}
                 <Action
                   label="Get order help"
@@ -1341,9 +1378,10 @@ function CustomerOrderDetail({ number }: { number: string }) {
           value={claimKind}
           onChange={setClaimKind}
           options={[
-            { label: 'Damaged', value: 'damaged' },
+            { label: 'Damage', value: 'damage' },
+            { label: 'Defect', value: 'defect' },
             { label: 'Wrong item', value: 'wrong_item' },
-            { label: 'Missing item', value: 'missing_item' },
+            { label: 'Change of mind', value: 'change_of_mind' },
           ]}
         />
         <Field label="Describe the issue (min 10 chars)" value={claimReason} onChangeText={setClaimReason} multiline />
@@ -1354,9 +1392,9 @@ function CustomerOrderDetail({ number }: { number: string }) {
             setClaimModal(false);
             void runFulfillmentAction('submit_claim', {
               ItemID: claimItemId,
+              PackageID: claimPackageId,
               Quantity: 1,
               Kind: claimKind,
-              Resolution: 'refund',
               Reason: claimReason.trim(),
             });
           }}
@@ -1366,17 +1404,26 @@ function CustomerOrderDetail({ number }: { number: string }) {
       <ConfirmActionModal
         visible={ndrPkgId !== null}
         title={`Reschedule delivery · Package #${ndrPkgId ?? ''}`}
-        message="Confirm a convenient delivery instruction or note (min 4 characters)."
+        message="Choose a preferred non-Sunday redelivery date and confirm delivery instructions (min 4 characters)."
         confirmLabel="Request reattempt"
         requireReason
         minReasonLength={4}
         busy={busy}
+        extraContent={
+          ndrDateOptions.length ? (
+            <ChipBar value={ndrDate} onChange={setNdrDate} options={ndrDateOptions} />
+          ) : undefined
+        }
         onCancel={() => setNdrPkgId(null)}
         onConfirm={(reason) => {
           if (!ndrPkgId) return;
           const pid = ndrPkgId;
           setNdrPkgId(null);
-          void runFulfillmentAction('customer_ndr_reattempt', { PackageID: pid, Reason: reason });
+          void runFulfillmentAction('customer_ndr_reattempt', {
+            PackageID: pid,
+            PreferredDate: ndrDate,
+            Reason: reason,
+          });
         }}
       />
 

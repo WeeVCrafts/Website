@@ -26,13 +26,46 @@ func TestAvatarValidationAndNormalization(t *testing.T) {
 		}
 	}
 }
-func TestProfileCompletionRequiresNameAndPhone(t *testing.T) {
+func TestProfileCompletionRequiresNameAndOptionalPhone(t *testing.T) {
 	for _, tc := range []struct {
 		name, phone string
 		want        bool
-	}{{"Ananya Sharma", "+91 98765 43210", true}, {"A", "9876543210", false}, {"Ananya", "", false}, {"Ananya", "123<script>", false}, {"Ananya", "1234567890123456", false}} {
+	}{
+		{"Ananya Sharma", "+91 98765 43210", true},
+		{"Ananya", "", true},
+		{"A", "9876543210", false},
+		{"Ananya", "123", false},
+		{"Ananya", "123<script>", false},
+		{"Ananya", "1234567890123456", false},
+	} {
 		if validProfile(tc.name, tc.phone) != tc.want {
-			t.Fatalf("incorrect completion for %q", tc.name)
+			t.Fatalf("incorrect completion for %q (%q)", tc.name, tc.phone)
+		}
+	}
+}
+
+func TestGooglePhotoHostAllowlist(t *testing.T) {
+	allowed := []string{
+		"lh3.googleusercontent.com",
+		"lh4.googleusercontent.com",
+		"yt3.ggpht.com",
+	}
+	for _, host := range allowed {
+		if !isAllowedGooglePhotoHost(host) {
+			t.Fatalf("expected %q to be allowed", host)
+		}
+	}
+	denied := []string{
+		"",
+		"localhost",
+		"127.0.0.1",
+		"169.254.169.254",
+		"evilgoogleusercontent.com",
+		"example.com",
+	}
+	for _, host := range denied {
+		if isAllowedGooglePhotoHost(host) {
+			t.Fatalf("expected %q to be rejected", host)
 		}
 	}
 }

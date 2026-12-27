@@ -26,18 +26,20 @@ templ AdminProfilePage(p viewmodels.AdminPage) {
 				<input type="hidden" name="return_to" value={ p.PortalRoot + "/profile" }/>
 				
 				<div style="display:flex;align-items:center;gap:1.5rem;margin-bottom:1.5rem;padding:1rem;background:#faf8f5;border-radius:8px;">
-					if p.HasAvatar {
-						<img src={ p.PortalRoot + "/profile/photo" } alt={ p.DisplayName } width="80" height="80" style="border-radius:9999px;object-fit:cover;border:2px solid #deddd7;"/>
-					} else {
-						<div style="width:80px;height:80px;border-radius:9999px;background:#075238;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:bold;">
-							{ displayInitials(p.DisplayName) }
-						</div>
-					}
+					<div data-photo-preview>
+						if p.HasAvatar {
+							<img src={ p.PortalRoot + "/profile/photo" } alt={ p.DisplayName } width="80" height="80" style="border-radius:9999px;object-fit:cover;border:2px solid #deddd7;"/>
+						} else {
+							<div style="width:80px;height:80px;border-radius:9999px;background:#075238;color:#fff;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:bold;">
+								{ displayInitials(p.DisplayName) }
+							</div>
+						}
+					</div>
 					<div style="flex:1;">
 						<label style="margin-bottom:0.5rem;">
 							<span>Profile photo</span>
-							<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/>
-							<small style="color:var(--admin-muted);">JPEG, PNG or WebP · up to 5 MiB</small>
+							<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-photo-input/>
+							<small style="color:var(--admin-muted);">JPEG, PNG or WebP · large photos resize automatically</small>
 						</label>
 						if p.HasAvatar {
 							<label style="display:inline-flex;align-items:center;gap:0.5rem;font-weight:normal;cursor:pointer;margin-top:0.5rem;">
@@ -54,9 +56,9 @@ templ AdminProfilePage(p viewmodels.AdminPage) {
 						<input name="name" value={ p.DisplayName } minlength="2" maxlength="100" autocomplete="name" required/>
 					</label>
 					<label>
-						<span>Phone number <strong style="color:#d32f2f;">*</strong></span>
-						<input name="phone" value={ p.UserPhone } type="tel" inputmode="tel" autocomplete="tel" maxlength="24" required placeholder="+91 98765 43210"/>
-						<small style="color:var(--admin-muted);">Include country code, e.g. +91.</small>
+						<span>Phone number (Optional)</span>
+						<input name="phone" value={ p.UserPhone } type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"/>
+						<small style="color:var(--admin-muted);">Optional — phone is only required on saved addresses.</small>
 					</label>
 					<label>
 						<span>Email address</span>
@@ -71,6 +73,54 @@ templ AdminProfilePage(p viewmodels.AdminPage) {
 
 				<div style="margin-top:1.5rem;">
 					<button class="admin-button primary" type="submit">Save profile</button>
+				</div>
+			</form>
+		</div>
+
+		<div class="admin-panel" style="margin-top:2rem;">
+			<div class="panel-heading">
+				<h2>
+					if p.HasPassword {
+						Change your password
+					} else {
+						Set a password
+					}
+				</h2>
+				<p>
+					if p.HasPassword {
+						Use at least 12 characters. After changing it, sign in again on your devices.
+					} else {
+						You signed in with Google. Add a password of at least 12 characters so you can also sign in with your email address.
+					}
+				</p>
+			</div>
+			<form method="post" action={ templ.SafeURL(p.PortalRoot + "/password") } class="admin-product-editor-form">
+				<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+				<div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));gap:1rem;">
+					if p.HasPassword {
+						<label>
+							<span>Current password <strong style="color:#d32f2f;">*</strong></span>
+							<input type="password" name="current_password" autocomplete="current-password" required maxlength="1024"/>
+						</label>
+					}
+					<label>
+						<span>New password <strong style="color:#d32f2f;">*</strong></span>
+						<input type="password" name="new_password" autocomplete="new-password" required minlength="12" maxlength="1024"/>
+						<small style="color:var(--admin-muted);">Use at least 12 characters.</small>
+					</label>
+					<label>
+						<span>Confirm new password <strong style="color:#d32f2f;">*</strong></span>
+						<input type="password" name="confirm_password" autocomplete="new-password" required minlength="12" maxlength="1024"/>
+					</label>
+				</div>
+				<div style="margin-top:1.5rem;">
+					<button class="admin-button primary" type="submit">
+						if p.HasPassword {
+							Change password
+						} else {
+							Set password
+						}
+					</button>
 				</div>
 			</form>
 		</div>

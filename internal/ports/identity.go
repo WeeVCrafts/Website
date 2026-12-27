@@ -14,6 +14,8 @@ var (
 	ErrUserAlreadyExists       = errors.New("user already exists")
 	ErrUserHasProtectedRecords = errors.New("user has protected records")
 	ErrAuthTokenInvalid        = errors.New("authentication token is invalid or expired")
+	ErrFirebaseGoogleOnly      = errors.New("account uses Google sign-in without a password provider")
+	ErrPasswordAlreadySet      = errors.New("account already has a password")
 	ErrEmailUnavailable        = errors.New("email delivery is unavailable")
 	ErrRoleState               = errors.New("role assignment state is invalid")
 	ErrSellerPendingWork       = errors.New("seller has unfinished orders or returns")

@@ -67,6 +67,9 @@ func (s *Resend) send(ctx context.Context, message ports.EmailMessage, receipt b
 	if strings.Contains(strings.ToLower(message.Subject), "reset") {
 		label = "Reset password"
 		intro = "We received a request to reset your Weevcrafts password. Use the secure link below to choose a new password."
+	} else if strings.Contains(strings.ToLower(message.Subject), "set your") && strings.Contains(strings.ToLower(message.Subject), "password") {
+		label = "Set password"
+		intro = "Use the secure link below to set a password for your WeevCrafts account."
 	}
 	if strings.Contains(strings.ToLower(message.Subject), "verify") {
 		label = "Verify email"

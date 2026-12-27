@@ -18,6 +18,44 @@ type PasswordChangeRepository interface {
 	ChangePassword(context.Context, int64, string, string) error
 }
 
+type PasswordSetupRepository interface {
+	HasPassword(context.Context, int64) (bool, error)
+	SetPassword(context.Context, int64, string) error
+}
+
+func (s *Service) HasPassword(ctx context.Context, userID int64) (bool, error) {
+	if userID <= 0 {
+		return false, nil
+	}
+	repo, ok := s.repository.(PasswordSetupRepository)
+	if !ok {
+		return true, nil
+	}
+	return repo.HasPassword(ctx, userID)
+}
+
+func (s *Service) SetInitialPassword(ctx context.Context, userID int64, next, confirmation string) error {
+	repo, ok := s.repository.(PasswordSetupRepository)
+	if !ok || userID <= 0 {
+		return ports.ErrForbidden
+	}
+	if utf8.RuneCountInString(next) < 12 || len(next) > 1024 || next != confirmation {
+		return ErrInvalidPasswordChange
+	}
+	has, err := repo.HasPassword(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if has {
+		return ports.ErrPasswordAlreadySet
+	}
+	encoded, err := s.hasher.Hash(next)
+	if err != nil {
+		return err
+	}
+	return repo.SetPassword(ctx, userID, encoded)
+}
+
 func (s *Service) ChangePassword(ctx context.Context, userID int64, current, next, confirmation string) error {
 	repo, ok := s.repository.(PasswordChangeRepository)
 	if !ok || userID <= 0 {

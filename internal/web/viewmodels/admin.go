@@ -18,7 +18,7 @@ type AdminPage struct {
 	StatusFilter, RoleFilter                                                         string
 	PortalRoot, PortalLabel, RoleLabel, DisplayName                                  string
 	UserEmail, UserPhone, ProfileError                                               string
-	HasAvatar                                                                        bool
+	HasAvatar, HasPassword                                                           bool
 	Addresses                                                                        []Address
 	SettlementRoot                                                                   string
 	OrderStage                                                                       string
@@ -217,7 +217,7 @@ type SellerAdminPage struct {
 	Active, Workspace, Title, Subtitle, Query, Range, Tab, Notice, DataWarning                  string
 	DisplayName, UserEmail, UserPhone, SellerName, SellerStatus, RoleLabel, Initials, CSRFToken string
 	ProfileError                                                                                string
-	HasAvatar                                                                                   bool
+	HasAvatar, HasPassword                                                                      bool
 	Addresses                                                                                   []Address
 	RangeLabel                                                                                  string
 	PublicLocation, PublicStory, PublicTechnique, PublicPortrait                                string
@@ -234,6 +234,7 @@ type SellerAdminPage struct {
 	Returns                                                                                     []SellerAdminReturn
 	Ledger                                                                                      []SellerAdminLedger
 	Settlements                                                                                 []SellerAdminSettlement
+	Reviews                                                                                     []AdminReview
 	AnalyticsBars                                                                               []SellerAdminBar
 	Team                                                                                        []SellerTeamMember
 

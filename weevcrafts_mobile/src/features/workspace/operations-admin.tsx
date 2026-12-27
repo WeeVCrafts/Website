@@ -719,9 +719,9 @@ export function CatalogModerationScreen() {
 
 export function ReviewsModerationScreen() {
   const { request } = useAccount();
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'hidden'>('pending');
+  const [filter, setFilter] = useState<'all' | 'pending' | 'published' | 'rejected' | 'hidden'>('published');
   const [search, setSearch] = useState('');
-  const [modal, setModal] = useState<{ row: OpsReviewRow; status: 'approved' | 'rejected' | 'hidden' } | null>(null);
+  const [modal, setModal] = useState<{ row: OpsReviewRow; status: 'published' | 'rejected' | 'hidden' } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
@@ -757,8 +757,8 @@ export function ReviewsModerationScreen() {
         value={filter}
         onChange={setFilter}
         options={[
+          { label: 'Published', value: 'published' },
           { label: 'Pending', value: 'pending' },
-          { label: 'Approved', value: 'approved' },
           { label: 'Hidden', value: 'hidden' },
           { label: 'Rejected', value: 'rejected' },
           { label: 'All', value: 'all' },
@@ -802,8 +802,8 @@ export function ReviewsModerationScreen() {
                 {r.title ? <Text style={workspaceStyles.emphasis}>{r.title}</Text> : null}
                 <Copy>{r.body}</Copy>
                 <View style={workspaceStyles.row}>
-                  {st !== 'approved' ? (
-                    <Action compact label="Approve" onPress={() => setModal({ row: r, status: 'approved' })} />
+                  {st !== 'published' ? (
+                    <Action compact label="Publish" onPress={() => setModal({ row: r, status: 'published' })} />
                   ) : null}
                   {st !== 'hidden' ? (
                     <Action compact secondary label="Hide" onPress={() => setModal({ row: r, status: 'hidden' })} />

@@ -3132,66 +3132,179 @@ func Workspace(p viewmodels.SellerAdminPage) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else if p.Workspace == "reviews" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 229, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">star</span><span><h2>Customer Reviews</h2><p>Feedback that helps improve products, packaging and fulfilment.</p></span></div><a class=\"seller-button outline\" href=\"/seller-admin/reviews?notice=Review+filters+applied\">Filter reviews</a></div><div class=\"seller-review-list\"><div><strong>★★★★★</strong><p>“The weave and colour are beautiful. Packaging arrived safely.”</p><small>Priya Sharma · Chanderi Silk Cotton Saree · 2 days ago</small></div><div><strong>★★★★☆</strong><p>“Lovely mugs; please add a care card for first-time buyers.”</p><small>Rohit Mehta · Handpainted Ceramic Mugs · 5 days ago</small></div></div></article>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 229, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">star</span><span><h2>Customer Reviews</h2><p>Published customer feedback on your products.</p></span></div></div>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				if len(p.Reviews) == 0 {
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 230, "<p style=\"color:#667085;\">No published customer reviews yet. Verified buyers can review delivered purchases.</p>")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				} else {
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 231, "<div class=\"seller-review-list\">")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+					for _, review := range p.Reviews {
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 232, "<div><strong>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var191 string
+						templ_7745c5c3_Var191, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d/5 ★", review.Rating))
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 69}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var191))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 233, "</strong><p><strong>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var192 string
+						templ_7745c5c3_Var192, templ_7745c5c3_Err = templ.JoinStringErrs(review.Title)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 105}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var192))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 234, "</strong> — “")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var193 string
+						templ_7745c5c3_Var193, templ_7745c5c3_Err = templ.JoinStringErrs(review.Body)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 137}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var193))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 235, "”</p><small>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var194 string
+						templ_7745c5c3_Var194, templ_7745c5c3_Err = templ.JoinStringErrs(review.Customer)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 170}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var194))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 236, " · ")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var195 string
+						templ_7745c5c3_Var195, templ_7745c5c3_Err = templ.JoinStringErrs(review.Product)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 192}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var195))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 237, " · ")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						var templ_7745c5c3_Var196 string
+						templ_7745c5c3_Var196, templ_7745c5c3_Err = templ.JoinStringErrs(review.Date)
+						if templ_7745c5c3_Err != nil {
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 211}
+						}
+						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var196))
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 238, " ")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+						if review.VerifiedPurchase {
+							templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 239, "<span>· Verified buyer</span>")
+							if templ_7745c5c3_Err != nil {
+								return templ_7745c5c3_Err
+							}
+						}
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 240, "</small></div>")
+						if templ_7745c5c3_Err != nil {
+							return templ_7745c5c3_Err
+						}
+					}
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 241, "</div>")
+					if templ_7745c5c3_Err != nil {
+						return templ_7745c5c3_Err
+					}
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 242, "</article>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else if p.Workspace == "messages" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 230, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">chat</span><span><h2>Messages</h2><p>Reply with order context and keep customer conversations respectful.</p></span></div><a class=\"seller-button primary\" href=\"/seller-admin/messages?notice=New+message+opened\">New message</a></div><div class=\"seller-message-list\"><a href=\"/seller-admin/messages?notice=Conversation+opened\"><strong>Priya Sharma</strong><span>Question about saree care instructions</span><small>Updated 12 minutes ago · Order #WC2504267819</small></a><a href=\"/seller-admin/messages?notice=Conversation+opened\"><strong>Weevcrafts Support</strong><span>Export documentation reminder</span><small>Updated yesterday · Case #WCS30426012</small></a></div></article>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 243, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">chat</span><span><h2>Messages</h2><p>Reply with order context and keep customer conversations respectful.</p></span></div><a class=\"seller-button primary\" href=\"/seller-admin/messages?notice=New+message+opened\">New message</a></div><div class=\"seller-message-list\"><a href=\"/seller-admin/messages?notice=Conversation+opened\"><strong>Priya Sharma</strong><span>Question about saree care instructions</span><small>Updated 12 minutes ago · Order #WC2504267819</small></a><a href=\"/seller-admin/messages?notice=Conversation+opened\"><strong>Weevcrafts Support</strong><span>Export documentation reminder</span><small>Updated yesterday · Case #WCS30426012</small></a></div></article>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else if p.Workspace == "support" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 231, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">support_agent</span><span><h2>Help &amp; Support</h2><p>Get help with orders, catalog, payments or fulfilment.</p></span></div><a class=\"seller-button primary\" href=\"/seller-admin/support?notice=Support+case+form+opened\">Open support case</a></div><div class=\"seller-support-options\"><a href=\"/seller-admin/support?notice=Order+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">local_shipping</span><strong>Order &amp; shipping</strong><small>Tracking, pickup and fulfilment questions</small></a><a href=\"/seller-admin/support?notice=Payment+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">payments</span><strong>Payments</strong><small>Commission, settlement and payout questions</small></a><a href=\"/seller-admin/support?notice=Catalog+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">inventory_2</span><strong>Catalog</strong><small>Approval, content and product quality help</small></a></div></article>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 244, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">support_agent</span><span><h2>Help &amp; Support</h2><p>Get help with orders, catalog, payments or fulfilment.</p></span></div><a class=\"seller-button primary\" href=\"/seller-admin/support?notice=Support+case+form+opened\">Open support case</a></div><div class=\"seller-support-options\"><a href=\"/seller-admin/support?notice=Order+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">local_shipping</span><strong>Order &amp; shipping</strong><small>Tracking, pickup and fulfilment questions</small></a><a href=\"/seller-admin/support?notice=Payment+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">payments</span><strong>Payments</strong><small>Commission, settlement and payout questions</small></a><a href=\"/seller-admin/support?notice=Catalog+support+opened\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">inventory_2</span><strong>Catalog</strong><small>Approval, content and product quality help</small></a></div></article>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 232, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">dashboard_customize</span><span><h2>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 245, "<article class=\"seller-panel seller-workspace-panel\"><div class=\"seller-panel-heading\"><div><span class=\"material-symbols-outlined\" aria-hidden=\"true\">dashboard_customize</span><span><h2>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var191 string
-				templ_7745c5c3_Var191, templ_7745c5c3_Err = templ.JoinStringErrs(p.Title)
+				var templ_7745c5c3_Var197 string
+				templ_7745c5c3_Var197, templ_7745c5c3_Err = templ.JoinStringErrs(p.Title)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 204}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 353, Col: 204}
 				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var191))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 233, "</h2><p>")
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var197))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var192 string
-				templ_7745c5c3_Var192, templ_7745c5c3_Err = templ.JoinStringErrs(p.Subtitle)
-				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 226}
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var192))
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 246, "</h2><p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 234, "</p></span></div><a class=\"seller-button secondary\" href=\"")
+				var templ_7745c5c3_Var198 string
+				templ_7745c5c3_Var198, templ_7745c5c3_Err = templ.JoinStringErrs(p.Subtitle)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 353, Col: 226}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var198))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var193 templ.SafeURL
-				templ_7745c5c3_Var193, templ_7745c5c3_Err = templ.JoinURLErrs("/seller-admin/" + p.Workspace + "?notice=Workspace+action+opened")
-				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 339, Col: 353}
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var193))
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 247, "</p></span></div><a class=\"seller-button secondary\" href=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 235, "\">Open workflow</a></div><div class=\"workspace-callout seller-callout\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">verified_user</span><p><strong>Seller-scoped operational workspace</strong><small>This preview keeps the seller boundary, permission context and audit expectation visible while the corresponding live service is connected.</small></p></div><div class=\"seller-offer-grid\"><a href=\"/seller-admin/products\"><strong>Open catalogue</strong><small>Review products, variants and approval state.</small></a><a href=\"/seller-admin/inventory\"><strong>Open inventory</strong><small>Review stock, reservations and transactions.</small></a><a href=\"/seller-admin/team\"><strong>Open permissions</strong><small>Review staff access for this seller only.</small></a></div></article>")
+				var templ_7745c5c3_Var199 templ.SafeURL
+				templ_7745c5c3_Var199, templ_7745c5c3_Err = templ.JoinURLErrs("/seller-admin/" + p.Workspace + "?notice=Workspace+action+opened")
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/selleradmin/seller_admin.templ`, Line: 353, Col: 353}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var199))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 248, "\">Open workflow</a></div><div class=\"workspace-callout seller-callout\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">verified_user</span><p><strong>Seller-scoped operational workspace</strong><small>This preview keeps the seller boundary, permission context and audit expectation visible while the corresponding live service is connected.</small></p></div><div class=\"seller-offer-grid\"><a href=\"/seller-admin/products\"><strong>Open catalogue</strong><small>Review products, variants and approval state.</small></a><a href=\"/seller-admin/inventory\"><strong>Open inventory</strong><small>Review stock, reservations and transactions.</small></a><a href=\"/seller-admin/team\"><strong>Open permissions</strong><small>Review staff access for this seller only.</small></a></div></article>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 236, "</section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 249, "</section>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -3221,12 +3334,12 @@ func SellerFooter() templ.Component {
 			}()
 		}
 		ctx = templ.InitializeContext(ctx)
-		templ_7745c5c3_Var194 := templ.GetChildren(ctx)
-		if templ_7745c5c3_Var194 == nil {
-			templ_7745c5c3_Var194 = templ.NopComponent
+		templ_7745c5c3_Var200 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var200 == nil {
+			templ_7745c5c3_Var200 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 237, "<footer class=\"seller-footer\"><div class=\"seller-trust\"><span><b>Crafted in India</b><small>Independent maker marketplace</small></span><span><b>Customer reviews</b><small>Read published product reviews</small></span><span><b>Artisan craft</b><small>Made by independent sellers</small></span><span><b>Secure Payments</b><small>Wednesday settlements &amp; verified payouts</small></span><span><b>Clear Returns</b><small>Product-level return settings</small></span><span><b>India Delivery</b><small>Serviceable PIN codes</small></span></div><div class=\"seller-footer-main\"><div><a class=\"seller-wordmark inverse\" href=\"/seller-admin\"><img class=\"seller-mark\" src=\"/assets/images/brand/weevcrafts-logo.png\" alt=\"\" width=\"36\" height=\"36\"><span><strong>Weevcrafts</strong><small>Crafted in India. Made to be cherished.</small></span></a><p>A marketplace for India's arts, crafts and sarees.<br>Supporting artisans. Preserving traditions. Building a<br>brighter, more inclusive tomorrow.</p></div><div><h3>Seller Portal</h3><a href=\"/seller-admin\">Dashboard</a><a href=\"/seller-admin/products\">Products</a><a href=\"/seller-admin/orders\">Orders</a><a href=\"/seller-admin/earnings\">Payments &amp; Settlements</a><a href=\"/seller-admin/analytics\">Analytics</a></div><div><h3>Help</h3><a href=\"/seller-admin/terms\">Seller Terms</a><a href=\"/seller-admin/setup\">Fulfilment Setup</a><a href=\"/seller-admin/products\">Product Approvals</a><a href=\"/seller-admin/settings?tab=payments#seller-bank-form\">Bank &amp; Payout Setup</a><a href=\"/seller-admin/support\">Seller Support</a></div><div><h3>About</h3><a href=\"/about\">About Weevcrafts</a><a href=\"/our-story\">Our Story</a><a href=\"/makers\">Makers</a><a href=\"/sustainability\">Sustainability</a><a href=\"/contact\">Contact Us</a></div><div><h3>Settlements &amp; Support</h3><p>Matured payouts batch every Wednesday IST for verified seller bank accounts (15% standard fee).</p><a class=\"seller-button outline\" href=\"/seller-admin/settings\">Manage Shop Settings →</a></div></div><div class=\"seller-footer-bottom\"><span>© 2026 Weevcrafts. All rights reserved.</span><span><a href=\"/terms\">Terms &amp; Conditions</a> &nbsp;|&nbsp; <a href=\"/privacy\">Privacy Policy</a></span><span>Made with <em>♥</em> in India &nbsp;|&nbsp; A more handmade tomorrow</span></div></footer>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 250, "<footer class=\"seller-footer\"><div class=\"seller-trust\"><span><b>Crafted in India</b><small>Independent maker marketplace</small></span><span><b>Customer reviews</b><small>Read published product reviews</small></span><span><b>Artisan craft</b><small>Made by independent sellers</small></span><span><b>Secure Payments</b><small>Wednesday settlements &amp; verified payouts</small></span><span><b>Clear Returns</b><small>Product-level return settings</small></span><span><b>India Delivery</b><small>Serviceable PIN codes</small></span></div><div class=\"seller-footer-main\"><div><a class=\"seller-wordmark inverse\" href=\"/seller-admin\"><img class=\"seller-mark\" src=\"/assets/images/brand/weevcrafts-logo.png\" alt=\"\" width=\"36\" height=\"36\"><span><strong>Weevcrafts</strong><small>Crafted in India. Made to be cherished.</small></span></a><p>A marketplace for India's arts, crafts and sarees.<br>Supporting artisans. Preserving traditions. Building a<br>brighter, more inclusive tomorrow.</p></div><div><h3>Seller Portal</h3><a href=\"/seller-admin\">Dashboard</a><a href=\"/seller-admin/products\">Products</a><a href=\"/seller-admin/orders\">Orders</a><a href=\"/seller-admin/earnings\">Payments &amp; Settlements</a><a href=\"/seller-admin/analytics\">Analytics</a></div><div><h3>Help</h3><a href=\"/seller-admin/terms\">Seller Terms</a><a href=\"/seller-admin/setup\">Fulfilment Setup</a><a href=\"/seller-admin/products\">Product Approvals</a><a href=\"/seller-admin/settings?tab=payments#seller-bank-form\">Bank &amp; Payout Setup</a><a href=\"/seller-admin/support\">Seller Support</a></div><div><h3>About</h3><a href=\"/about\">About Weevcrafts</a><a href=\"/our-story\">Our Story</a><a href=\"/makers\">Makers</a><a href=\"/sustainability\">Sustainability</a><a href=\"/contact\">Contact Us</a></div><div><h3>Settlements &amp; Support</h3><p>Matured payouts batch every Wednesday IST for verified seller bank accounts (15% standard fee).</p><a class=\"seller-button outline\" href=\"/seller-admin/settings\">Manage Shop Settings →</a></div></div><div class=\"seller-footer-bottom\"><span>© 2026 Weevcrafts. All rights reserved.</span><span><a href=\"/terms\">Terms &amp; Conditions</a> &nbsp;|&nbsp; <a href=\"/privacy\">Privacy Policy</a></span><span>Made with <em>♥</em> in India &nbsp;|&nbsp; A more handmade tomorrow</span></div></footer>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

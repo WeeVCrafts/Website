@@ -992,7 +992,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			return viewmodels.CustomerPage{}, err
 		}
 		page.IsCustomer = true
-		page.ProfileIncomplete = !validProfile(page.UserName, page.UserPhone)
+		page.ProfileIncomplete = !validProfile(page.UserName, "")
 		if !needsAccountData(r.URL.Path) {
 			var addressID int64
 			addressErr := h.pool.QueryRow(r.Context(), `SELECT id, city, state, postal_code FROM addresses WHERE user_id=$1 AND country_code='IN' ORDER BY id DESC LIMIT 1`, userID).Scan(&addressID, &page.Address.City, &page.Address.State, &page.Address.PostalCode)
@@ -1178,7 +1178,7 @@ func (h *LiveStorefrontHandler) loadCustomerData(ctx context.Context, userID int
 	var createdAt time.Time
 	var err error
 	var roleSlugs []string
-	if err := h.pool.QueryRow(ctx, `SELECT display_name, email, created_at, COALESCE(ARRAY(SELECT role_slug FROM user_roles WHERE user_id = $1 ORDER BY role_slug), ARRAY[]::text[]) FROM users WHERE id = $1 AND status = 'active'`, userID).Scan(&page.UserName, &page.UserEmail, &createdAt, &roleSlugs); err != nil {
+	if err := h.pool.QueryRow(ctx, `SELECT display_name, email, created_at, EXISTS(SELECT 1 FROM credentials WHERE user_id = $1), COALESCE(ARRAY(SELECT role_slug FROM user_roles WHERE user_id = $1 ORDER BY role_slug), ARRAY[]::text[]) FROM users WHERE id = $1 AND status = 'active'`, userID).Scan(&page.UserName, &page.UserEmail, &createdAt, &page.HasPassword, &roleSlugs); err != nil {
 		return err
 	}
 	if strings.TrimSpace(page.UserName) == "" {
@@ -1378,7 +1378,8 @@ func (h *LiveStorefrontHandler) loadCustomerReviews(ctx context.Context, userID 
 	page.WrittenReviews = make([]viewmodels.ProductReview, 0)
 	rows, err = h.pool.Query(ctx, `
 		SELECT pr.id, pr.product_id, COALESCE(pr.order_id,0), p.name, p.slug, COALESCE(s.display_name,''),
-		       pr.rating, pr.title, pr.body, pr.status, pr.verified_purchase, pr.created_at
+		       pr.rating, pr.title, pr.body, pr.status, pr.verified_purchase, pr.created_at,
+		       COALESCE((SELECT array_agg(rp.photo_url ORDER BY rp.id) FROM review_photos rp WHERE rp.review_id=pr.id), ARRAY[]::text[])
 		FROM product_reviews pr JOIN products p ON p.id=pr.product_id
 		LEFT JOIN sellers s ON s.id=p.seller_id
 		WHERE pr.user_id=$1 ORDER BY pr.created_at DESC, pr.id DESC`, userID)
@@ -1389,7 +1390,7 @@ func (h *LiveStorefrontHandler) loadCustomerReviews(ctx context.Context, userID 
 	for rows.Next() {
 		var review viewmodels.ProductReview
 		var created time.Time
-		if err := rows.Scan(&review.ID, &review.ProductID, &review.OrderID, &review.ProductName, &review.ProductSlug, &review.SellerName, &review.Rating, &review.Title, &review.Body, &review.Status, &review.VerifiedPurchase, &created); err != nil {
+		if err := rows.Scan(&review.ID, &review.ProductID, &review.OrderID, &review.ProductName, &review.ProductSlug, &review.SellerName, &review.Rating, &review.Title, &review.Body, &review.Status, &review.VerifiedPurchase, &created, &review.Photos); err != nil {
 			return err
 		}
 		review.Created = created.Format("2 Jan 2006")
@@ -1470,29 +1471,116 @@ func (h *LiveStorefrontHandler) saveNotificationPreferences(w http.ResponseWrite
 }
 
 func (h *LiveStorefrontHandler) submitProductReview(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.customerMutationActor(w, r)
-	if !ok {
+	userID, csrf, authenticated := h.session(r)
+	if !authenticated {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 		return
 	}
-	productID, productErr := strconv.ParseInt(strings.TrimSpace(r.Form.Get("product_id")), 10, 64)
-	orderID, orderErr := strconv.ParseInt(strings.TrimSpace(r.Form.Get("order_id")), 10, 64)
-	rating, ratingErr := strconv.Atoi(strings.TrimSpace(r.Form.Get("rating")))
-	title, body := strings.TrimSpace(r.Form.Get("title")), strings.TrimSpace(r.Form.Get("body"))
+	if !h.customerRole(userID, r) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var uploadedURLs []string
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, 4*maxAvatarBytes+(1<<20))
+		if err := r.ParseMultipartForm(4*maxAvatarBytes + (1 << 20)); err != nil {
+			http.Error(w, "review photos must be up to 5 MiB each (max 4 photos)", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if r.MultipartForm != nil {
+			defer r.MultipartForm.RemoveAll()
+		}
+	} else if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	providedToken := r.Header.Get("X-CSRF-Token")
+	if providedToken == "" {
+		providedToken = r.FormValue("csrf_token")
+	}
+	if subtle.ConstantTimeCompare([]byte(csrf), []byte(providedToken)) != 1 {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	productID, productErr := strconv.ParseInt(strings.TrimSpace(r.FormValue("product_id")), 10, 64)
+	orderID, orderErr := strconv.ParseInt(strings.TrimSpace(r.FormValue("order_id")), 10, 64)
+	rating, ratingErr := strconv.Atoi(strings.TrimSpace(r.FormValue("rating")))
+	title, body := strings.TrimSpace(r.FormValue("title")), strings.TrimSpace(r.FormValue("body"))
 	if productErr != nil || orderErr != nil || productID <= 0 || orderID <= 0 || ratingErr != nil || rating < 1 || rating > 5 || len([]rune(title)) < 2 || len([]rune(title)) > 120 || len([]rune(body)) < 10 || len([]rune(body)) > 2000 {
 		http.Error(w, "provide a rating from 1 to 5, a title, and a review of 10 to 2000 characters", http.StatusUnprocessableEntity)
 		return
 	}
+	if r.MultipartForm != nil && len(r.MultipartForm.File["photos"]) > 0 {
+		writer, wOK := h.profileStorage.(ports.ObjectStorageWriter)
+		if !wOK {
+			http.Error(w, "review photo storage unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		files := r.MultipartForm.File["photos"]
+		if len(files) > 4 {
+			files = files[:4]
+		}
+		for _, fh := range files {
+			f, fErr := fh.Open()
+			if fErr != nil {
+				continue
+			}
+			norm, nErr := readAndNormalizeReviewPhoto(f)
+			_ = f.Close()
+			if nErr != nil {
+				http.Error(w, nErr.Error(), http.StatusUnprocessableEntity)
+				return
+			}
+			key, sErr := storeReviewPhoto(r.Context(), writer, userID, norm)
+			if sErr != nil {
+				http.Error(w, "review photo upload failed", http.StatusServiceUnavailable)
+				return
+			}
+			uploadedURLs = append(uploadedURLs, "/api/v1/mobile/customer/reviews/photo?key="+url.QueryEscape(key))
+		}
+	}
+	for _, photoURL := range r.Form["photos"] {
+		photoURL = strings.TrimSpace(photoURL)
+		if photoURL != "" && len(photoURL) < 500 {
+			uploadedURLs = append(uploadedURLs, photoURL)
+		}
+	}
+	if len(uploadedURLs) > 4 {
+		uploadedURLs = uploadedURLs[:4]
+	}
+
 	var reviewID int64
-	err := h.pool.QueryRow(r.Context(), `
-		INSERT INTO product_reviews (product_id,user_id,order_id,rating,title,body,status,verified_purchase)
-		SELECT $1,$2,$3,$4,$5,$6,'pending',TRUE
-		FROM orders o
-		JOIN order_items oi ON oi.order_id=o.id
-		JOIN product_variants pv ON pv.id=oi.variant_id
-		JOIN products p ON p.id=pv.product_id
-		JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=p.seller_id AND sf.status='delivered'
-		WHERE o.id=$3 AND o.user_id=$2 AND pv.product_id=$1
-		ON CONFLICT DO NOTHING RETURNING id`, productID, userID, orderID, rating, title, body).Scan(&reviewID)
+	err := postgres.WithinTransaction(r.Context(), h.pool, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			INSERT INTO product_reviews (product_id,user_id,order_id,rating,title,body,status,verified_purchase)
+			SELECT $1,$2,$3,$4,$5,$6,'published',TRUE
+			FROM orders o
+			JOIN order_items oi ON oi.order_id=o.id
+			JOIN product_variants pv ON pv.id=oi.variant_id
+			JOIN products p ON p.id=pv.product_id
+			JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=p.seller_id AND sf.status='delivered'
+			WHERE o.id=$3 AND o.user_id=$2 AND pv.product_id=$1
+			ON CONFLICT DO NOTHING RETURNING id`, productID, userID, orderID, rating, title, body).Scan(&reviewID)
+		if err != nil {
+			return err
+		}
+		for _, photoURL := range uploadedURLs {
+			if _, err := tx.Exec(ctx, `INSERT INTO review_photos (review_id, product_id, user_id, photo_url) VALUES ($1,$2,$3,$4)`, reviewID, productID, userID, photoURL); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE products p SET rating=COALESCE(review_stats.average_rating,0),
+				review_count=COALESCE(review_stats.review_count,0), updated_at=NOW()
+			FROM (SELECT ROUND(AVG(rating),1)::numeric(2,1) AS average_rating, COUNT(*)::integer AS review_count
+			      FROM product_reviews WHERE product_id=$1 AND status='published') review_stats
+			WHERE p.id=$1`, productID); err != nil {
+			return err
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO audit_logs (actor_id,action,resource_type,resource_id,request_id,metadata) VALUES ($1,'review.published','product_review',$2,$3,jsonb_build_object('product_id',$4::bigint,'rating',$5::int,'photos',$6::int))`,
+			strconv.FormatInt(userID, 10), strconv.FormatInt(reviewID, 10), r.Header.Get("X-Request-ID"), productID, rating, len(uploadedURLs))
+		return nil
+	})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && reviewID == 0) {
 		http.Error(w, "a delivered purchase is required and each purchase can be reviewed once", http.StatusConflict)
 		return
@@ -1501,13 +1589,7 @@ func (h *LiveStorefrontHandler) submitProductReview(w http.ResponseWriter, r *ht
 		http.Error(w, "review could not be saved", http.StatusServiceUnavailable)
 		return
 	}
-	for _, photoURL := range r.Form["photos"] {
-		photoURL = strings.TrimSpace(photoURL)
-		if photoURL != "" && len(photoURL) < 500 {
-			_, _ = h.pool.Exec(r.Context(), `INSERT INTO review_photos (review_id, product_id, user_id, photo_url) VALUES ($1,$2,$3,$4)`, reviewID, productID, userID, photoURL)
-		}
-	}
-	http.Redirect(w, r, "/account/reviews?notice=Review+submitted+for+moderation", http.StatusSeeOther)
+	http.Redirect(w, r, "/account/reviews?notice=Review+published", http.StatusSeeOther)
 }
 
 func nonEmptyAddressLines(address viewmodels.Address) []string {

@@ -64,6 +64,19 @@ export function PackingEditor({ setup, first, refresh }: {
       setConfirm(false);
     }
   };
+  const archiveCarton = async (cartonId: number) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await request('/seller/packaging', { method: 'POST', body: { archive_carton_id: cartonId } });
+      setMessage('Carton archived.');
+      refresh();
+    } catch {
+      setMessage('Could not archive this carton right now.');
+    } finally {
+      setBusy(false);
+    }
+  };
   return <Card>
     <Subheading>Packing readiness</Subheading>
     <Copy>{setup.WrappedVariants} of {setup.TotalVariants} wrapped · {setup.MissingVariants} missing parcel measurements</Copy>
@@ -82,7 +95,10 @@ export function PackingEditor({ setup, first, refresh }: {
       setMode('box'); setMessage(''); setValues({ Name:b.Name, InsideL:String(b.L-1),InsideW:String(b.W-1),InsideH:String(b.H-1),
         OutsideL:String(b.L),OutsideW:String(b.W),OutsideH:String(b.H), Tare:String(b.Tare),Filler:String(b.Filler),MaxGross:String(b.MaxGross) });
     }}/>)}
-    {setup.Cartons?.map(c => <Copy key={c.ID}>{c.Name} · {c.Pickup} · {c.Available ?? 'Stock untracked'}</Copy>)}
+    {setup.Cartons?.map(c => <View key={c.ID} style={workspaceStyles.between}>
+      <Copy>{c.Name} · {c.Pickup} · {c.Available ?? 'Stock untracked'}</Copy>
+      <Action compact secondary disabled={busy} label="Archive" onPress={() => void archiveCarton(c.ID)} />
+    </View>)}
     <ChipBar value={mode} onChange={next => { setMode(next); setValues({}); setMessage(''); }} options={[
       {label:'Overview',value:'closed'},{label:'Box',value:'box'},{label:'Item 1',value:'item'},
     ]} />

@@ -1,12 +1,12 @@
 import { StudioPage, StudioTools } from '@/features/workspace/studio';
 import Feather from '@expo/vector-icons/Feather';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SignInView } from '@/features/workspace/auth';
 import { roleTitle, sectionTitle, workspaceFor, type Role, type Section } from '@/features/workspace/roles';
 import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
-import { Action, Alert, ChipBar, Loading, StatusBadge, WorkspacePage } from '@/features/workspace/ui';
+import { AccountAvatar, Action, Alert, ChipBar, Loading, StatusBadge, WorkspacePage } from '@/features/workspace/ui';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 
@@ -149,7 +149,8 @@ function MenuRow({ section, badgeCount }: { section: Section; badgeCount?: numbe
 }
 
 export default function AccountScreen() {
-  const { account, booting, sessionNotice, signOut } = useAccount();
+  const { resetToken = '', oobCode = '' } = useLocalSearchParams<{ resetToken?: string; oobCode?: string }>();
+  const { account, avatarVersion, booting, sessionNotice, signOut } = useAccount();
   const isOps = account?.role === 'shipping_support' || account?.role === 'admin' || account?.role === 'super_admin';
   const opsDash = useWorkspaceQuery<Record<string, number>>('/ops/dashboard', !!isOps);
   const [groupFilter, setGroupFilter] = useState<'all' | 'ops' | 'platform' | 'account'>('all');
@@ -165,7 +166,7 @@ export default function AccountScreen() {
   if (!account) {
     return (
       <WorkspacePage>
-        <SignInView />
+        <SignInView key={`${resetToken}:${oobCode}`} initialResetToken={resetToken} initialOobCode={oobCode} />
       </WorkspacePage>
     );
   }
@@ -184,9 +185,14 @@ export default function AccountScreen() {
 
       {/* Clean profile banner */}
       <View style={styles.profileCard}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{(account.displayName || 'W')[0].toUpperCase()}</Text>
-        </View>
+        <AccountAvatar
+          role={role}
+          hasAvatar={account.hasAvatar}
+          displayName={account.displayName}
+          avatarVersion={avatarVersion}
+          token={account.token}
+          size={52}
+        />
         <View style={styles.profileInfo}>
           <Text style={styles.profileName} numberOfLines={1}>
             {account.displayName || 'Account'}

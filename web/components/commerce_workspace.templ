@@ -161,7 +161,11 @@ templ CommerceLegacyRequest(p viewmodels.MarketplacePage) {
 
 templ CommerceOrderOverview(p viewmodels.MarketplacePage) {
  {{ message,label,target:=commerceNextAction(p) }}
-<div class="commerce-next"><p>{message}</p><a class="commerce-button" href={templ.SafeURL(target)}>{label}</a></div>
+<div class="commerce-next"><p>{message}</p><div style="display:flex;gap:0.5rem;flex-wrap:wrap;"><a class="commerce-button" href={templ.SafeURL(target)}>{label}</a>
+ if p.Role=="customer" && (p.Status=="completed" || p.Status=="delivered" || (p.Summary!=nil && (p.Summary.Status=="delivered" || p.Summary.LegacyStatus=="delivered"))) {
+  <a class="commerce-button" href="/account/reviews">Write a review</a>
+ }
+</div></div>
  if p.Role=="customer" && p.Status!="cancelled" && (p.Payment=="pending" || p.Payment=="authorized" || p.Payment=="failed" || p.Payment=="") {
   <p class="commerce-notice">Payment confirmation is required before fulfillment. <a href={templ.SafeURL("/orders/"+url.PathEscape(p.Number)+"/confirmation")}>Check payment status or continue payment</a>.</p>
  }

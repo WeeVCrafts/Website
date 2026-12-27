@@ -7,6 +7,7 @@ import (
 	"net/url"
 
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
+	"github.com/wecratfs/commerce/internal/ports"
 )
 
 func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,17 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 		respond(http.StatusServiceUnavailable, "Password changes are temporarily unavailable.", "")
 		return
 	}
-	err := h.auth.ChangePassword(r.Context(), session.UserID, r.FormValue("current_password"), r.FormValue("new_password"), r.FormValue("confirm_password"))
+	hasPassword, checkErr := h.auth.HasPassword(r.Context(), session.UserID)
+	if checkErr != nil {
+		respond(http.StatusServiceUnavailable, "Password changes are temporarily unavailable.", "")
+		return
+	}
+	var err error
+	if !hasPassword && r.FormValue("current_password") == "" {
+		err = h.auth.SetInitialPassword(r.Context(), session.UserID, r.FormValue("new_password"), r.FormValue("confirm_password"))
+	} else {
+		err = h.auth.ChangePassword(r.Context(), session.UserID, r.FormValue("current_password"), r.FormValue("new_password"), r.FormValue("confirm_password"))
+	}
 	if err != nil {
 		message := "Your password could not be changed. Try again."
 		status := http.StatusServiceUnavailable
@@ -56,6 +67,12 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusUnprocessableEntity
 		case errors.Is(err, applicationauth.ErrInvalidPasswordChange):
 			message = "Use a different password with at least 12 characters and matching confirmation."
+			status = http.StatusUnprocessableEntity
+		case errors.Is(err, ports.ErrPasswordAlreadySet):
+			message = "A password is already set on this account. Refresh the page and enter your current password."
+			status = http.StatusConflict
+		case errors.Is(err, ports.ErrCredentialsNotFound):
+			message = "This account does not have a password yet. Refresh the page to set one."
 			status = http.StatusUnprocessableEntity
 		case errors.Is(err, applicationauth.ErrAccountLocked):
 			message = "Too many attempts. Wait 15 minutes before trying again."
@@ -68,5 +85,9 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request) {
 	_ = h.sessions.RevokeAll(r.Context(), session.UserID)
 	h.clearSessionCookie(w)
 	h.clearCSRFCookie(w)
-	respond(http.StatusOK, "Password changed. Sign in again with your new password.", "/login?next=%2Faccount%2Fsecurity&notice=Password+changed.+Sign+in+with+your+new+password.")
+	verb := "changed"
+	if !hasPassword {
+		verb = "set"
+	}
+	respond(http.StatusOK, "Password "+verb+". Sign in again with your new password.", "/login?next=%2Faccount%2Fsecurity&notice="+url.QueryEscape("Password "+verb+". Sign in with your new password."))
 }

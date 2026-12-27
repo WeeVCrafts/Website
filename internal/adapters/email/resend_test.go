@@ -39,6 +39,13 @@ func TestResendBrandedMessageAndPrivateFailure(t *testing.T) {
 	if payload.From != "Weevcrafts <no-reply@example.invalid>" || len(payload.To) != 1 || payload.To[0] != message.To || !strings.Contains(payload.HTML, "Weevcrafts") || !strings.Contains(payload.HTML, "Reset password") || strings.Contains(payload.HTML, "<script>") || !strings.Contains(payload.Text, message.ActionURL) {
 		t.Fatal("branded HTML/plain-text contract failed")
 	}
+	setupMessage := ports.EmailMessage{To: "google@example.invalid", Subject: "Set your WeevCrafts password", DisplayName: "Google User", ActionURL: "https://example.invalid/reset-password?token=setup", Body: "You signed up with Google Sign-In."}
+	if err = sender.Send(context.Background(), setupMessage); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload.HTML, "Set password") || !strings.Contains(payload.HTML, "You signed up with Google Sign-In.") {
+		t.Fatalf("password setup email contract failed: %s", payload.HTML)
+	}
 	status = http.StatusForbidden
 	err = sender.Send(context.Background(), message)
 	if err == nil || strings.Contains(err.Error(), "private-fixture") || strings.Contains(err.Error(), "secret") {

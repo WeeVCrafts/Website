@@ -16,15 +16,23 @@ var (
 	ErrFirebaseRole         = errors.New("this role cannot use Firebase sign-in")
 )
 
+type GoogleAvatarSyncer func(ctx context.Context, userID int64, photoURL string)
+
 type FirebaseService struct {
 	provider   ports.FirebaseProvider
 	repository ports.FirebaseIdentityRepository
 	native     *Service
 	checker    ports.UserSessionChecker
+	avatarSync GoogleAvatarSyncer
 }
 
 func NewFirebaseService(p ports.FirebaseProvider, r ports.FirebaseIdentityRepository, native *Service, checker ports.UserSessionChecker) *FirebaseService {
-	return &FirebaseService{p, r, native, checker}
+	return &FirebaseService{provider: p, repository: r, native: native, checker: checker}
+}
+
+func (s *FirebaseService) WithAvatarSync(fn GoogleAvatarSyncer) *FirebaseService {
+	s.avatarSync = fn
+	return s
 }
 
 type FirebaseInput struct {
@@ -78,7 +86,14 @@ func (s *FirebaseService) Login(ctx context.Context, in FirebaseInput) (identity
 			return identity.User{}, err
 		}
 	}
-	return s.repository.ResolveFirebase(ctx, proof, phone, username, in.AcceptedTerms, linkID)
+	user, err := s.repository.ResolveFirebase(ctx, proof, phone, username, in.AcceptedTerms, linkID)
+	if err != nil {
+		return identity.User{}, err
+	}
+	if proof.Provider == "google.com" && proof.PhotoURL != "" && s.avatarSync != nil {
+		s.avatarSync(ctx, user.ID, proof.PhotoURL)
+	}
+	return user, nil
 }
 
 type firebasePasswordAuthenticator interface {

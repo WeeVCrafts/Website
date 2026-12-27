@@ -21,6 +21,8 @@ type SessionContextValue = {
   account: ActiveAccount | null;
   booting: boolean;
   sessionNotice: string;
+  avatarVersion: number;
+  bumpAvatarVersion: () => void;
   guestCartToken: string | null;
   setGuestCartToken: (token: string | null) => Promise<void>;
   signIn: (identifier: string, password: string, remember?: boolean) => Promise<void>;
@@ -39,6 +41,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<ActiveAccount | null>(null);
   const [booting, setBooting] = useState(true);
   const [sessionNotice, setNotice] = useState('');
+  const [avatarVersion, setAvatarVersion] = useState(0);
+  const bumpAvatarVersion = useCallback(() => setAvatarVersion((v) => v + 1), []);
   const [guestCartToken, setGuestCartState] = useState<string | null>(null);
   const active = useRef<ActiveAccount | null>(null);
   const nextGeneration = useRef(0);
@@ -288,6 +292,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         account,
         booting,
         sessionNotice,
+        avatarVersion,
+        bumpAvatarVersion,
         guestCartToken,
         setGuestCartToken,
         signIn,

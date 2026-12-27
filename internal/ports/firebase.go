@@ -8,9 +8,9 @@ import (
 
 // Firebase never supplies application roles. These are always read from PostgreSQL.
 type FirebaseIdentity struct {
-	UID, Email, Name, Provider string
-	EmailVerified              bool
-	AuthTime                   time.Time
+	UID, Email, Name, Provider, PhotoURL string
+	EmailVerified                        bool
+	AuthTime                             time.Time
 }
 type FirebaseProvider interface {
 	Verify(context.Context, string) (FirebaseIdentity, error)

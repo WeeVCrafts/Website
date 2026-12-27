@@ -37,6 +37,7 @@ export type Quote = {
   credit_available_cents?: number;
   credit_cents?: number;
   cart_items_key?: string;
+  delivery_options?: { speed: string; shipping_cents: number; transit_days?: number }[];
   delivery_shipments?: {
     variant_id: number;
     shipping_cents?: number;
@@ -235,4 +236,5 @@ export type CustomerProfile = {
   email_verified: boolean;
   phone_verified: boolean;
   has_avatar: boolean;
+  has_password?: boolean;
 };

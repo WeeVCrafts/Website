@@ -50,6 +50,7 @@ type LivePortalHandler struct {
 	pool               *pgxpool.Pool
 	sessions           *applicationauth.SessionService
 	roleAdmin          *applicationauth.RoleAdminService
+	authService        *applicationauth.Service
 	supportAttachments *applicationcommerce.SupportAttachmentService
 	fallback           http.Handler
 	assets             http.Handler
@@ -250,6 +251,8 @@ func sellerProjectionKey(active, tab string) string {
 		return "seller-orders"
 	case "returns":
 		return "seller-returns"
+	case "reviews":
+		return "seller-reviews"
 	case "earnings":
 		if tab == "settlements" || tab == "payouts" {
 			return "seller-settlements"
@@ -313,6 +316,10 @@ func (h *LivePortalHandler) runtimeConfigs(r *http.Request) []viewmodels.AdminCo
 
 func (h *LivePortalHandler) SetRoleAdminService(service *applicationauth.RoleAdminService) {
 	h.roleAdmin = service
+}
+
+func (h *LivePortalHandler) SetAuthService(service *applicationauth.Service) {
+	h.authService = service
 }
 
 func (h *LivePortalHandler) SetSupportAttachmentService(service *applicationcommerce.SupportAttachmentService) {
@@ -429,6 +436,10 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				h.storefrontPreview.saveCustomerProfile(w, r)
 				return
 			}
+			if r.URL.Path == root+"/password" {
+				h.portalChangePassword(w, r, session.UserID, session.CSRFToken, root+"/profile")
+				return
+			}
 			if r.URL.Path == root+"/addresses" && h.storefrontPreview != nil {
 				h.storefrontPreview.saveAddress(w, r)
 				return
@@ -463,6 +474,10 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if r.URL.Path == "/seller-admin/profile" && h.storefrontPreview != nil {
 				h.storefrontPreview.saveCustomerProfile(w, r)
+				return
+			}
+			if r.URL.Path == "/seller-admin/password" {
+				h.portalChangePassword(w, r, session.UserID, session.CSRFToken, "/seller-admin/settings?tab=security")
 				return
 			}
 			if r.URL.Path == "/seller-admin/addresses" && h.storefrontPreview != nil {
@@ -743,6 +758,77 @@ func (h *LivePortalHandler) renderSellerOrderDetail(w http.ResponseWriter, r *ht
 	h.render(w, r, sellerpages.PortalOrderDetail(page))
 }
 
+func (h *LivePortalHandler) portalChangePassword(w http.ResponseWriter, r *http.Request, userID int64, sessionCSRF, returnURL string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := r.ParseForm(); err != nil {
+		sep := "?"
+		if strings.Contains(returnURL, "?") {
+			sep = "&"
+		}
+		http.Redirect(w, r, returnURL+sep+"error="+url.QueryEscape("Your request could not be read. Try again."), http.StatusSeeOther)
+		return
+	}
+	if token := r.Form.Get("csrf_token"); token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(sessionCSRF)) != 1 {
+		denyPortalAccess(w, r)
+		return
+	}
+	redirectErr := func(msg string) {
+		sep := "?"
+		if strings.Contains(returnURL, "?") {
+			sep = "&"
+		}
+		http.Redirect(w, r, returnURL+sep+"error="+url.QueryEscape(msg), http.StatusSeeOther)
+	}
+	if h.authService == nil {
+		redirectErr("Password changes are temporarily unavailable.")
+		return
+	}
+	hasPassword, checkErr := h.authService.HasPassword(r.Context(), userID)
+	if checkErr != nil {
+		redirectErr("Password changes are temporarily unavailable.")
+		return
+	}
+	var err error
+	if !hasPassword && r.Form.Get("current_password") == "" {
+		err = h.authService.SetInitialPassword(r.Context(), userID, r.Form.Get("new_password"), r.Form.Get("confirm_password"))
+	} else {
+		err = h.authService.ChangePassword(r.Context(), userID, r.Form.Get("current_password"), r.Form.Get("new_password"), r.Form.Get("confirm_password"))
+	}
+	if err != nil {
+		message := "Your password could not be changed. Try again."
+		switch {
+		case errors.Is(err, applicationauth.ErrInvalidCredentials):
+			message = "Your current password is incorrect."
+		case errors.Is(err, applicationauth.ErrInvalidPasswordChange):
+			message = "Use a different password with at least 12 characters and matching confirmation."
+		case errors.Is(err, ports.ErrPasswordAlreadySet):
+			message = "A password is already set on this account. Refresh the page and enter your current password."
+		case errors.Is(err, ports.ErrCredentialsNotFound):
+			message = "This account does not have a password yet. Refresh the page to set one."
+		case errors.Is(err, applicationauth.ErrAccountLocked):
+			message = "Too many attempts. Wait 15 minutes before trying again."
+		}
+		redirectErr(message)
+		return
+	}
+	if h.sessions != nil {
+		_ = h.sessions.RevokeAll(r.Context(), userID)
+	}
+	secureCookie := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(w, &http.Cookie{Name: "wecratfs_session", Value: "", Path: "/", HttpOnly: true, Secure: secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "wecratfs_csrf", Value: "", Path: "/", Secure: secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	verb := "changed"
+	if !hasPassword {
+		verb = "set"
+	}
+	http.Redirect(w, r, "/login?next="+url.QueryEscape(returnURL)+"&notice="+url.QueryEscape("Password "+verb+". Sign in with your new password."), http.StatusSeeOther)
+}
+
 func (h *LivePortalHandler) updateSellerLowStockThreshold(w http.ResponseWriter, r *http.Request) {
 	session, ok := h.session(r)
 	if !ok {
@@ -1008,6 +1094,16 @@ func (h *LivePortalHandler) renderAdmin(w http.ResponseWriter, r *http.Request, 
 			page.HasAvatar = hasAvatar
 			page.Addresses, _ = h.storefrontPreview.UserAddresses(r.Context(), actorID)
 		}
+		if h.authService != nil {
+			if hasPassword, err := h.authService.HasPassword(r.Context(), actorID); err == nil {
+				page.HasPassword = hasPassword
+			}
+		} else if h.pool != nil {
+			var hasPassword bool
+			if err := h.queryRow(r, `SELECT EXISTS(SELECT 1 FROM credentials WHERE user_id=$1)`, actorID).Scan(&hasPassword); err == nil {
+				page.HasPassword = hasPassword
+			}
+		}
 		page.ProfileError = r.URL.Query().Get("error")
 		page.Notice = r.URL.Query().Get("notice")
 		component = adminpages.AdminProfilePage(page)
@@ -1169,6 +1265,9 @@ func (h *LivePortalHandler) adminPage(r *http.Request, actorID int64, role domai
 func (h *LivePortalHandler) adminData(r *http.Request, actorID int64, active, workspace, notice, query string) viewmodels.AdminPage {
 	r = projectionRequest(r)
 	page := viewmodels.AdminPage{ActorID: actorID, Active: active, Workspace: workspace, Title: title(active), Subtitle: "Live marketplace operations backed by PostgreSQL.", Notice: notice, Query: query, Range: "Last 30 Days", OrderStage: orderStageFilter(r)}
+	if actorID > 0 && h.pool != nil {
+		_ = h.queryRow(r, `SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1)`, actorID).Scan(&page.HasAvatar)
+	}
 	if workspace == "" {
 		page.Title = "Marketplace dashboard"
 	}
@@ -1507,6 +1606,36 @@ func (h *LivePortalHandler) adminReviews(r *http.Request) []viewmodels.AdminRevi
 		LEFT JOIN sellers s ON s.id=p.seller_id
 		WHERE ($1='' OR concat_ws(' ',p.name,s.display_name,u.display_name,pr.title,pr.body,pr.status) ILIKE '%'||$1||'%')
 		ORDER BY CASE pr.status WHEN 'pending' THEN 0 ELSE 1 END, pr.created_at DESC, pr.id DESC`, portalQuery(r.URL.Query().Get("q")))
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	result := make([]viewmodels.AdminReview, 0)
+	for rows.Next() {
+		var review viewmodels.AdminReview
+		var id, productID int64
+		var created time.Time
+		if rows.Scan(&id, &productID, &review.Product, &review.Seller, &review.Customer, &review.Title, &review.Body, &review.Status, &review.Rating, &review.VerifiedPurchase, &created) == nil {
+			review.ID = strconv.FormatInt(id, 10)
+			review.ProductID = strconv.FormatInt(productID, 10)
+			review.Date = created.Format("2 Jan 2006")
+			result = append(result, review)
+		}
+	}
+	return result
+}
+
+func (h *LivePortalHandler) sellerReviews(r *http.Request, sellerID int64) []viewmodels.AdminReview {
+	rows, err := h.projectionRows(r, "seller-reviews", `
+		SELECT pr.id, pr.product_id, p.name, COALESCE(s.display_name,''), u.display_name,
+		       pr.title, pr.body, pr.status, pr.rating, pr.verified_purchase, pr.created_at
+		FROM product_reviews pr
+		JOIN products p ON p.id=pr.product_id
+		JOIN users u ON u.id=pr.user_id
+		LEFT JOIN sellers s ON s.id=p.seller_id
+		WHERE p.seller_id=$1 AND pr.status='published'
+		  AND ($2='' OR concat_ws(' ',p.name,u.display_name,pr.title,pr.body) ILIKE '%'||$2||'%')
+		ORDER BY pr.created_at DESC, pr.id DESC`, sellerID, portalQuery(r.URL.Query().Get("q")))
 	if err != nil {
 		return nil
 	}
@@ -1898,8 +2027,8 @@ func (h *LivePortalHandler) adminReviewStatus(w http.ResponseWriter, r *http.Req
 	}
 	reviewID, err := strconv.ParseInt(strings.TrimSpace(r.Form.Get("review_id")), 10, 64)
 	decision, reason := strings.TrimSpace(r.Form.Get("decision")), strings.TrimSpace(r.Form.Get("reason"))
-	if err != nil || reviewID <= 0 || (decision != "published" && decision != "rejected") || decision == "rejected" && (len([]rune(reason)) < 4 || len([]rune(reason)) > 1000) {
-		http.Error(w, "provide a valid review decision and a rejection reason when rejecting", http.StatusUnprocessableEntity)
+	if err != nil || reviewID <= 0 || (decision != "published" && decision != "rejected" && decision != "hidden") || (decision == "rejected" || decision == "hidden") && (len([]rune(reason)) < 4 || len([]rune(reason)) > 1000) {
+		http.Error(w, "provide a valid review decision and a moderation reason when rejecting or hiding", http.StatusUnprocessableEntity)
 		return
 	}
 	tx, err := h.pool.Begin(r.Context())
@@ -1909,21 +2038,19 @@ func (h *LivePortalHandler) adminReviewStatus(w http.ResponseWriter, r *http.Req
 	}
 	defer tx.Rollback(r.Context())
 	var productID int64
-	err = tx.QueryRow(r.Context(), `UPDATE product_reviews SET status=$1,updated_at=NOW() WHERE id=$2 AND status='pending' RETURNING product_id`, decision, reviewID).Scan(&productID)
+	err = tx.QueryRow(r.Context(), `UPDATE product_reviews SET status=$1,updated_at=NOW() WHERE id=$2 RETURNING product_id`, decision, reviewID).Scan(&productID)
 	if err != nil {
-		http.Error(w, "review is missing or has already been moderated", http.StatusConflict)
+		http.Error(w, "review is missing", http.StatusConflict)
 		return
 	}
-	if decision == "published" {
-		if _, err = tx.Exec(r.Context(), `
-			UPDATE products p SET rating=COALESCE(review_stats.average_rating,0),
-				review_count=COALESCE(review_stats.review_count,0), updated_at=NOW()
-			FROM (SELECT ROUND(AVG(rating),1)::numeric(2,1) AS average_rating, COUNT(*)::integer AS review_count
-			      FROM product_reviews WHERE product_id=$1 AND status='published') review_stats
-			WHERE p.id=$1`, productID); err != nil {
-			http.Error(w, "product rating could not be updated", http.StatusServiceUnavailable)
-			return
-		}
+	if _, err = tx.Exec(r.Context(), `
+		UPDATE products p SET rating=COALESCE(review_stats.average_rating,0),
+			review_count=COALESCE(review_stats.review_count,0), updated_at=NOW()
+		FROM (SELECT ROUND(AVG(rating),1)::numeric(2,1) AS average_rating, COUNT(*)::integer AS review_count
+		      FROM product_reviews WHERE product_id=$1 AND status='published') review_stats
+		WHERE p.id=$1`, productID); err != nil {
+		http.Error(w, "product rating could not be updated", http.StatusServiceUnavailable)
+		return
 	}
 	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_logs (actor_id,action,resource_type,resource_id,request_id,metadata) VALUES ($1,$2,'product_review',$3,$4,jsonb_build_object('decision',$2::text,'reason',$5::text))`, strconv.FormatInt(session.UserID, 10), "review."+decision, strconv.FormatInt(reviewID, 10), r.Header.Get("X-Request-ID"), reason); err != nil {
 		http.Error(w, "review audit could not be written", http.StatusServiceUnavailable)
@@ -2057,6 +2184,8 @@ func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request,
 		component = sellerpages.StudioEarnings(page)
 	case "analytics":
 		component = sellerpages.StudioAnalytics(page)
+	case "reviews":
+		component = sellerpages.Workspace(page)
 	case "storefront":
 		component = sellerpages.PortalStorefront(page)
 	case "settings":
@@ -2073,6 +2202,16 @@ func (h *LivePortalHandler) renderSeller(w http.ResponseWriter, r *http.Request,
 			page.Addresses, err = h.storefrontPreview.UserAddresses(r.Context(), userID)
 			if err != nil {
 				page.DataWarning = joinPortalWarning(page.DataWarning, "Personal addresses could not be loaded. Refresh the page to try again.")
+			}
+			if h.authService != nil {
+				if hasPassword, err := h.authService.HasPassword(r.Context(), userID); err == nil {
+					page.HasPassword = hasPassword
+				}
+			} else if h.pool != nil {
+				var hasPassword bool
+				if err := h.queryRow(r, `SELECT EXISTS(SELECT 1 FROM credentials WHERE user_id=$1)`, userID).Scan(&hasPassword); err == nil {
+					page.HasPassword = hasPassword
+				}
 			}
 		}
 		component = sellerpages.StudioSettings(page)
@@ -2337,7 +2476,10 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 		period = "week"
 	}
 	rangeLabel := map[string]string{"day": "Today", "week": "This week", "month": "This month"}[period]
-	page := viewmodels.SellerAdminPage{LocalDeliverySimulation: h.localMode, Active: active, Workspace: active, Title: title(active), Subtitle: name + " · seller workspace", Query: r.URL.Query().Get("q"), Tab: r.URL.Query().Get("tab"), Range: period, RangeLabel: rangeLabel, Notice: r.URL.Query().Get("notice"), SellerName: name, SellerStatus: sellerStatus, LowStockThreshold: lowStockThreshold}
+	page := viewmodels.SellerAdminPage{LocalDeliverySimulation: h.localMode, Active: active, Workspace: active, Title: title(active), Subtitle: name + " · seller workspace", Query: r.URL.Query().Get("q"), Tab: r.URL.Query().Get("tab"), Range: period, RangeLabel: rangeLabel, Notice: r.URL.Query().Get("notice"), ProfileError: r.URL.Query().Get("error"), SellerName: name, SellerStatus: sellerStatus, LowStockThreshold: lowStockThreshold}
+	if userID > 0 && h.pool != nil {
+		_ = h.queryRow(r, `SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1)`, userID).Scan(&page.HasAvatar)
+	}
 	if (active == "dashboard" || active == "products" || active == "storefront") && sellerPortalAllowed("/seller-admin/products", isOwner, permissions) {
 		page.Products = h.sellerProducts(r, sellerID, portalQuery(page.Query))
 		if page.Products == nil {
@@ -2361,6 +2503,9 @@ func (h *LivePortalHandler) sellerPage(r *http.Request, userID int64, isOwner bo
 		if active == "analytics" {
 			page.TopProducts = h.sellerTopProducts(r, sellerID, period)
 		}
+	}
+	if active == "reviews" {
+		page.Reviews = h.sellerReviews(r, sellerID)
 	}
 	if active == "earnings" && sellerPortalAllowed("/seller-admin/analytics", isOwner, permissions) {
 		page.Ledger = h.sellerLedger(r, sellerID)

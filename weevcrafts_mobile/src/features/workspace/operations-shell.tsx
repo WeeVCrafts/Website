@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts } from '@/ui/theme';
 import { isCompanyRole, sectionTitle, type Role, type Section } from './roles';
 import { useAccount } from './session';
-import { Action, Alert, Card, StudioContext, Subheading, WorkspacePage } from './ui';
+import { AccountAvatar, Action, Alert, Card, StudioContext, Subheading, WorkspacePage } from './ui';
 
 type Icon = keyof typeof Feather.glyphMap;
 type OperationsRole = Extract<Role, 'shipping_support' | 'admin' | 'super_admin'>;
@@ -100,7 +100,7 @@ export function OperationsShellPage({
   children,
   ...refresh
 }: ComponentProps<typeof WorkspacePage> & { role: OperationsRole; section: Destination }) {
-  const { account } = useAccount();
+  const { account, avatarVersion } = useAccount();
   const focused = useIsFocused();
   const roleLabel = role === 'super_admin' ? 'SUPER ADMIN' : role === 'shipping_support' ? 'SHIPPING SUPPORT' : 'ADMIN';
   const title = section === 'overview' ? 'Operations overview' : section === 'more' ? 'Operations tools' : sectionTitle(section);
@@ -133,7 +133,18 @@ export function OperationsShellPage({
               {account?.unreadCount ? <View style={styles.dot} /> : null}
             </Pressable>
             <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.button} onPress={() => openOperations('profile')}>
-              <Feather name="user" size={17} color={colors.forest} />
+              {account?.hasAvatar ? (
+                <AccountAvatar
+                  role={role}
+                  hasAvatar
+                  displayName={account.displayName}
+                  avatarVersion={avatarVersion}
+                  token={account.token}
+                  size={28}
+                />
+              ) : (
+                <Feather name="user" size={17} color={colors.forest} />
+              )}
             </Pressable>
           </View>
           <Text style={styles.kicker}>{roleLabel}</Text>

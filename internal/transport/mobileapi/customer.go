@@ -43,6 +43,29 @@ const (
 
 var indianPinPattern = regexp.MustCompile(`^[1-9][0-9]{5}$`)
 
+func validOptionalPhone(phone string) bool {
+	if phone == "" {
+		return true
+	}
+	if len(phone) > 24 {
+		return false
+	}
+	digits := 0
+	for i, c := range phone {
+		if c >= '0' && c <= '9' {
+			digits++
+			continue
+		}
+		if c == '+' && i == 0 {
+			continue
+		}
+		if !strings.ContainsRune(" ()-", c) {
+			return false
+		}
+	}
+	return digits >= 7 && digits <= 15
+}
+
 func normalizeJPEGImage(input []byte, maxDim, maxBytes int) ([]byte, error) {
 	if len(input) == 0 || len(input) > maxBytes {
 		return nil, errors.New("choose an image up to 5 MiB")
@@ -727,12 +750,13 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 	}
 	if r.Method == http.MethodGet {
 		var email, phone, name, username string
-		var emailVerified, phoneVerified, hasAvatar bool
+		var emailVerified, phoneVerified, hasAvatar, hasPassword bool
 		err := h.deps.Pool.QueryRow(r.Context(), `
 			SELECT email, COALESCE(phone,''), display_name, COALESCE(username,''),
 			       email_verified_at IS NOT NULL, phone_verified_at IS NOT NULL,
-			       EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1)
-			FROM users WHERE id=$1 AND status='active'`, s.UserID).Scan(&email, &phone, &name, &username, &emailVerified, &phoneVerified, &hasAvatar)
+			       EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1),
+			       EXISTS(SELECT 1 FROM credentials WHERE user_id=$1)
+			FROM users WHERE id=$1 AND status='active'`, s.UserID).Scan(&email, &phone, &name, &username, &emailVerified, &phoneVerified, &hasAvatar, &hasPassword)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "PROFILE_NOT_FOUND", "Profile not found.")
 			return
@@ -740,7 +764,7 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": map[string]any{
 				"user_id": s.UserID, "email": email, "phone": phone, "display_name": name,
-				"username": username, "email_verified": emailVerified, "phone_verified": phoneVerified, "has_avatar": hasAvatar,
+				"username": username, "email_verified": emailVerified, "phone_verified": phoneVerified, "has_avatar": hasAvatar, "has_password": hasPassword,
 			},
 		})
 		return
@@ -755,8 +779,8 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 		}
 		name := strings.TrimSpace(in.DisplayName)
 		phone := strings.TrimSpace(in.Phone)
-		if len([]rune(name)) < 2 || len([]rune(name)) > 100 {
-			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Display name must be between 2 and 100 characters.")
+		if len([]rune(name)) < 2 || len([]rune(name)) > 100 || !validOptionalPhone(phone) {
+			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Display name must be between 2 and 100 characters, and phone must be empty or 7 to 15 digits.")
 			return
 		}
 		if _, err := h.deps.Pool.Exec(r.Context(), `
@@ -796,8 +820,12 @@ func (h *Handler) customerAvatar(w http.ResponseWriter, r *http.Request, s ports
 			return
 		}
 		defer body.Close()
+		if info.ByteSize <= 0 || info.ByteSize > maxAvatarBytes || (info.ContentType != "" && info.ContentType != "image/jpeg") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		w.Header().Set("Content-Type", "image/jpeg")
-		w.Header().Set("Cache-Control", "private, max-age=300")
+		w.Header().Set("Cache-Control", "private, no-store")
 		_, _ = io.Copy(w, io.LimitReader(body, info.ByteSize))
 	case http.MethodPost:
 		writer, ok := h.deps.Storage.(ports.ObjectStorageWriter)
@@ -1385,8 +1413,9 @@ func (h *Handler) customerReviews(w http.ResponseWriter, r *http.Request, s port
 			JOIN order_items oi ON oi.order_id=o.id
 			JOIN product_variants pv ON pv.id=oi.variant_id
 			JOIN products p ON p.id=pv.product_id
+			JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=p.seller_id AND sf.status='delivered'
 			LEFT JOIN product_reviews pr ON pr.user_id=o.user_id AND pr.order_id=o.id AND pr.product_id=p.id
-			WHERE o.user_id=$1 AND pr.id IS NULL AND o.status IN ('delivered','paid','shipped')
+			WHERE o.user_id=$1 AND pr.id IS NULL
 			ORDER BY o.id DESC, p.id LIMIT 40`, s.UserID); err == nil {
 			defer rows.Close()
 			for rows.Next() {
@@ -1494,29 +1523,51 @@ func (h *Handler) customerReviews(w http.ResponseWriter, r *http.Request, s port
 			}
 			orderID, productID, rating, title, body = in.OrderID, in.ProductID, in.Rating, strings.TrimSpace(in.Title), strings.TrimSpace(in.Body)
 		}
-		if productID <= 0 || rating < 1 || rating > 5 || len(title) < 2 || len(body) < 10 {
-			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Provide a rating (1-5), title (2+ chars), and review (10+ chars).")
+		if productID <= 0 || rating < 1 || rating > 5 || len([]rune(title)) < 2 || len([]rune(title)) > 120 || len([]rune(body)) < 10 || len([]rune(body)) > 2000 {
+			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Provide a rating (1-5), title (2-120 chars), and review (10-2000 chars).")
 			return
 		}
 		var reviewID int64
-		err := h.deps.Pool.QueryRow(r.Context(), `
-			INSERT INTO product_reviews(product_id, user_id, order_id, rating, title, body, status, verified_purchase)
-			SELECT $1, $2, o.id, $4, $5, $6, 'pending', TRUE
-			FROM orders o
-			JOIN order_items oi ON oi.order_id=o.id
-			JOIN product_variants pv ON pv.id=oi.variant_id
-			WHERE o.id=$3 AND o.user_id=$2 AND pv.product_id=$1
-			ON CONFLICT DO NOTHING
-			RETURNING id`, productID, s.UserID, orderID, rating, title, body).Scan(&reviewID)
+		err := postgres.WithinTransaction(r.Context(), h.deps.Pool, func(ctx context.Context, tx pgx.Tx) error {
+			err := tx.QueryRow(ctx, `
+				INSERT INTO product_reviews(product_id, user_id, order_id, rating, title, body, status, verified_purchase)
+				SELECT $1, $2, o.id, $4, $5, $6, 'published', TRUE
+				FROM orders o
+				JOIN order_items oi ON oi.order_id=o.id
+				JOIN product_variants pv ON pv.id=oi.variant_id
+				JOIN products p ON p.id=pv.product_id
+				JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=p.seller_id AND sf.status='delivered'
+				WHERE o.id=$3 AND o.user_id=$2 AND pv.product_id=$1
+				ON CONFLICT DO NOTHING
+				RETURNING id`, productID, s.UserID, orderID, rating, title, body).Scan(&reviewID)
+			if err != nil {
+				return err
+			}
+			for _, key := range uploadedKeys {
+				photoURL := "/api/v1/mobile/customer/reviews/photo?key=" + url.QueryEscape(key)
+				if _, err := tx.Exec(ctx, `INSERT INTO review_photos(review_id, product_id, user_id, photo_url) VALUES($1,$2,$3,$4)`, reviewID, productID, s.UserID, photoURL); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE products p SET
+					review_count = COALESCE(review_stats.review_count, 0),
+					rating = COALESCE(review_stats.average_rating, 0),
+					updated_at = NOW()
+				FROM (SELECT ROUND(AVG(rating), 1)::numeric(2,1) AS average_rating, COUNT(*)::integer AS review_count
+				      FROM product_reviews WHERE product_id=$1 AND status='published') review_stats
+				WHERE p.id=$1`, productID); err != nil {
+				return err
+			}
+			_, _ = tx.Exec(ctx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,metadata) VALUES($1,'review.published','product_review',$2,jsonb_build_object('product_id',$3::bigint,'rating',$4::int,'photos',$5::int))`,
+				fmt.Sprint(s.UserID), fmt.Sprint(reviewID), productID, rating, len(uploadedKeys))
+			return nil
+		})
 		if err != nil || reviewID == 0 {
-			writeError(w, http.StatusUnprocessableEntity, "REVIEW_NOT_ELIGIBLE", "Order purchase could not be verified or was already reviewed.")
+			writeError(w, http.StatusUnprocessableEntity, "REVIEW_NOT_ELIGIBLE", "A delivered purchase is required and each purchase can be reviewed once.")
 			return
 		}
-		for _, key := range uploadedKeys {
-			photoURL := "/api/v1/mobile/customer/reviews/photo?key=" + url.QueryEscape(key)
-			_, _ = h.deps.Pool.Exec(r.Context(), `INSERT INTO review_photos(review_id, product_id, user_id, photo_url) VALUES($1,$2,$3,$4)`, reviewID, productID, s.UserID, photoURL)
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]any{"id": reviewID, "status": "pending"}})
+		writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]any{"id": reviewID, "status": "published"}})
 		return
 	}
 	writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET or POST required.")

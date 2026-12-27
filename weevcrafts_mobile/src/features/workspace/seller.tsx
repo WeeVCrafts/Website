@@ -8,7 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useEffect, useState } from 'react';
-import { Image, Switch, Text, View } from 'react-native';
+import { Image, Linking, Switch, Text, View } from 'react-native';
 import { catalogOrigin, getPublicCategories, productImageURL, type PublicCategory } from '@/api/catalog';
 import type { SupportAttachment, SupportMessage, SupportTicket } from '@/api/customer';
 import type {
@@ -317,9 +317,17 @@ function SellerOrderDetail({ number }: { number: string }) {
   const [notice, setNotice] = useState('');
   const [qcOpen, setQcOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [acceptPickupOpen, setAcceptPickupOpen] = useState(false);
+  const [selectedPickupId, setSelectedPickupId] = useState<number>(0);
+  const [confirmPlanOpen, setConfirmPlanOpen] = useState(false);
+  const [packWeight, setPackWeight] = useState('500');
+  const [packL, setPackL] = useState('20');
+  const [packW, setPackW] = useState('15');
+  const [packH, setPackH] = useState('10');
   const [dispatchPkgId, setDispatchPkgId] = useState<number | null>(null);
   const [carrier, setCarrier] = useState('');
   const [tracking, setTracking] = useState('');
+  const pickupQuery = useWorkspaceQuery<{ id: number; label: string; contact_name: string; line1: string; city: string; postal_code: string; is_default: boolean }[]>('/seller/pickup-addresses');
 
   const runAction = async (action: string, extra: Record<string, unknown> = {}) => {
     setBusy(true);
@@ -426,10 +434,10 @@ function SellerOrderDetail({ number }: { number: string }) {
           const sellerId = sellerRow?.SellerID ?? 0;
           const reviewKey = sellerRow?.PackingReviewKey ?? '';
           const hold = order.Packages?.some(p=>p.CancellationRequested || p.CancellationNeedsReview);
-          const canAccept = stage === 'placed' || stage === 'pending';
+          const canAccept = stage === 'new' || stage === 'placed' || stage === 'pending';
           const canPack = !hold && (stage === 'accepted' || stage === 'packing');
           const canReady = !hold && stage === 'packing';
-          const canReject = stage === 'placed' || stage === 'pending' || stage === 'accepted';
+          const canReject = stage === 'new' || stage === 'placed' || stage === 'pending' || stage === 'accepted';
           return (
             <>
               <SheetModal visible={!!video} title={error?'Upload interrupted':'Packing video'} onClose={()=>{if(!busy)setVideo(null);}}>
@@ -478,12 +486,25 @@ function SellerOrderDetail({ number }: { number: string }) {
                 <Subheading>{canPack?'Prepare items':canAccept?'Confirm order':'Order status'}</Subheading>
                 <View style={workspaceStyles.row}>
                   {canAccept ? (
-                    <Action
-                      label="Accept order"
-                      compact
-                      disabled={busy}
-                      onPress={() => void runAction('accept', { SellerID: sellerId, Revision: revision })}
-                    />
+                    <>
+                      <Action
+                        label="Accept order"
+                        compact
+                        disabled={busy}
+                        onPress={() => void runAction('accept', { SellerID: sellerId, Revision: revision })}
+                      />
+                      <Action
+                        label="Accept & lock pickup"
+                        secondary
+                        compact
+                        disabled={busy}
+                        onPress={() => {
+                          const def = pickupQuery.data?.find((a) => a.is_default) ?? pickupQuery.data?.[0];
+                          setSelectedPickupId(def?.id ?? 0);
+                          setAcceptPickupOpen(true);
+                        }}
+                      />
+                    </>
                   ) : null}
                   {canPack ? (
                     <>
@@ -494,19 +515,13 @@ function SellerOrderDetail({ number }: { number: string }) {
                         disabled={busy}
                         onPress={() => setPreparing(true)}
                       />
-                      {reviewKey ? (
+                      {(reviewKey || (sellerRow?.PackingPlan?.length ?? 0) > 0) ? (
                         <Action
                           label="Confirm carton plan"
                           secondary
                           compact
                           disabled={busy}
-                          onPress={() =>
-                            void runAction('confirm_packing_plan', {
-                              SellerID: sellerId,
-                              Revision: revision,
-                              PackingReviewKey: reviewKey,
-                            })
-                          }
+                          onPress={() => setConfirmPlanOpen(true)}
                         />
                       ) : null}
                     </>
@@ -523,7 +538,89 @@ function SellerOrderDetail({ number }: { number: string }) {
                 ) : null}
               </Card>
 
-              <ConfirmActionModal visible={preparing && canPack} title="Prepare items" message="Check quantities and padding. Generate the package plan for this order?" confirmLabel="Quick pack" onCancel={()=>setPreparing(false)} busy={busy} onConfirm={()=>{setPreparing(false);void runAction('quick_pack',{SellerID:sellerId,Revision:revision});}}/>
+              <ConfirmActionModal
+                visible={preparing && canPack}
+                title="Quick pack & verify parcel"
+                message="Enter measured carton weight/dimensions and brief QC confirmation (min 10 characters)."
+                confirmLabel="Save & pack"
+                requireReason
+                reasonLabel="QC & wrapping check (min 10 chars)"
+                minReasonLength={10}
+                busy={busy}
+                extraContent={
+                  <>
+                    <Field label="Weight (grams, min 100)" value={packWeight} onChangeText={setPackWeight} keyboardType="number-pad" />
+                    <Field label="Length (cm)" value={packL} onChangeText={setPackL} keyboardType="number-pad" />
+                    <Field label="Width (cm)" value={packW} onChangeText={setPackW} keyboardType="number-pad" />
+                    <Field label="Height (cm)" value={packH} onChangeText={setPackH} keyboardType="number-pad" />
+                  </>
+                }
+                onCancel={() => setPreparing(false)}
+                onConfirm={(qc) => {
+                  const wg = Math.max(100, Number(packWeight) || 500);
+                  const l = Math.max(1, Number(packL) || 20);
+                  const w = Math.max(1, Number(packW) || 15);
+                  const h = Math.max(1, Number(packH) || 10);
+                  setPreparing(false);
+                  void runAction('quick_pack', {
+                    SellerID: sellerId,
+                    Revision: revision,
+                    WeightGrams: wg,
+                    Parcel: { WeightGrams: wg, LengthCM: l, WidthCM: w, HeightCM: h },
+                    QCEvidence: qc,
+                  });
+                }}
+              />
+              <ConfirmActionModal
+                visible={confirmPlanOpen && canPack}
+                title="Confirm carton plan"
+                message="Confirm sealed boxes match checkout estimates and enter QC confirmation (min 10 characters)."
+                confirmLabel="Confirm & queue booking"
+                requireReason
+                reasonLabel="QC evidence (min 10 chars)"
+                minReasonLength={10}
+                busy={busy}
+                onCancel={() => setConfirmPlanOpen(false)}
+                onConfirm={(qc) => {
+                  setConfirmPlanOpen(false);
+                  void runAction('confirm_packing_plan', {
+                    SellerID: sellerId,
+                    Revision: revision,
+                    PackingReviewKey: reviewKey,
+                    QCEvidence: qc,
+                  });
+                }}
+              />
+              <ConfirmActionModal
+                visible={acceptPickupOpen && canAccept}
+                title="Accept & lock pickup address"
+                message="Choose your dispatch pickup location before confirming the order."
+                confirmLabel="Accept order"
+                busy={busy}
+                extraContent={
+                  pickupQuery.data?.length ? (
+                    <ChipBar
+                      value={String(selectedPickupId)}
+                      onChange={(v) => setSelectedPickupId(Number(v))}
+                      options={pickupQuery.data.map((a) => ({
+                        label: `${a.label || a.city} (${a.postal_code})`,
+                        value: String(a.id),
+                      }))}
+                    />
+                  ) : (
+                    <Copy>Default studio pickup address will be used.</Copy>
+                  )
+                }
+                onCancel={() => setAcceptPickupOpen(false)}
+                onConfirm={() => {
+                  setAcceptPickupOpen(false);
+                  void runAction('accept_with_pickup', {
+                    SellerID: sellerId,
+                    Revision: revision,
+                    PickupAddressID: selectedPickupId,
+                  });
+                }}
+              />
               {order.Sellers?.flatMap((seller) =>
                 (seller.PackingPlan ?? []).map((parcel, index) => (
                   <Card key={seller.SellerID + '-' + index}>
@@ -559,6 +656,18 @@ function SellerOrderDetail({ number }: { number: string }) {
                       <View style={workspaceStyles.row}>
                         <Action label="Packing slip PDF" secondary compact disabled={busy} onPress={() => setParcel({id:pkg.ID,kind:"slip"})} />
                         <Action label="Packing video" secondary compact disabled={busy} onPress={() => void chooseVideo(pkg.ID)} />
+                        {pkg.LabelURL ? (
+                          <Action label="Courier label" secondary compact disabled={busy} onPress={() => void Linking.openURL(pkg.LabelURL!)} />
+                        ) : null}
+                        {pkg.ManifestURL ? (
+                          <Action label="Manifest" secondary compact disabled={busy} onPress={() => void Linking.openURL(pkg.ManifestURL!)} />
+                        ) : null}
+                        {pkg.DeliveryMethod === 'shiprocket' && pkg.Status !== 'delivered' && pkg.Status !== 'cancelled' ? (
+                          <Action label="Refresh status" secondary compact disabled={busy} onPress={() => void runAction('refresh_package', { SellerID: sellerId, PackageID: pkg.ID })} />
+                        ) : null}
+                        {!hold && pkg.DeliveryMethod === 'shiprocket' && (pkg.Status === 'created' || pkg.Status === 'pickup_scheduled') ? (
+                          <Action label="Reschedule pickup" secondary compact disabled={busy} onPress={() => void runAction('reschedule_pickup', { SellerID: sellerId, PackageID: pkg.ID })} />
+                        ) : null}
                         {!hold && pkg.DeliveryMethod === 'manual' && pkg.Status === 'created' && (stage === 'ready_to_ship' || stage === 'shipped') ? (
                           <Action
                             label="Manual dispatch"

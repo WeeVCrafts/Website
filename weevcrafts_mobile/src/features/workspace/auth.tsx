@@ -2,6 +2,7 @@ import { StudioRow, studioTitle } from './studio';
 import { StudioState } from './studio-parts';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { type ComponentRef, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ import { registerNativePushToken } from '@/platform/notifications';
 import { colors, fonts } from '@/ui/theme';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
+  AccountAvatar,
   Action,
   Alert,
   Card,
@@ -46,9 +48,9 @@ function suggestUsernameFromGoogle(email?: string, displayName?: string): string
   return clean.slice(0, 28);
 }
 
-export function SignInView() {
+export function SignInView({ initialResetToken = '', initialOobCode = '' }: { initialResetToken?: string; initialOobCode?: string } = {}) {
   const { signIn, adoptSession, guestCartToken, sessionNotice } = useAccount();
-  const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialResetToken || initialOobCode ? 'reset' : 'login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -77,7 +79,7 @@ export function SignInView() {
     return <RegisterView onBack={() => setMode('login')} />;
   }
   if (mode === 'reset') {
-    return <PasswordResetView onBack={() => setMode('login')} />;
+    return <PasswordResetView initialToken={initialResetToken} initialOobCode={initialOobCode} onBack={() => setMode('login')} />;
   }
 
   const exchangeGoogleSession = async (opts: {
@@ -633,10 +635,11 @@ function RegisterView({ onBack }: { onBack: () => void }) {
   );
 }
 
-export function PasswordResetView({ initialToken = '', onBack }: { initialToken?: string; onBack: () => void }) {
-  const [step, setStep] = useState<'request' | 'confirm'>(initialToken ? 'confirm' : 'request');
+export function PasswordResetView({ initialToken = '', initialOobCode = '', onBack }: { initialToken?: string; initialOobCode?: string; onBack: () => void }) {
+  const [step, setStep] = useState<'request' | 'confirm'>(initialToken || initialOobCode ? 'confirm' : 'request');
   const [email, setEmail] = useState('');
   const [token, setToken] = useState(initialToken);
+  const [oobCode, setOobCode] = useState(initialOobCode);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -647,7 +650,7 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
     setError('');
     try {
       await workspaceRequest('/auth/password-reset/request', { method: 'POST', body: { email: email.trim() } });
-      setDone('If that email is registered, a reset token has been sent.');
+      setDone('If that email is registered, reset or password setup instructions have been sent.');
       setStep('confirm');
       hapticSuccess();
     } catch (e) {
@@ -667,7 +670,11 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
     try {
       await workspaceRequest('/auth/password-reset/confirm', {
         method: 'POST',
-        body: { token: token.trim(), password },
+        body: {
+          ...(token.trim() ? { token: token.trim() } : {}),
+          ...(oobCode.trim() ? { oob_code: oobCode.trim() } : {}),
+          password,
+        },
       });
       setDone('Password updated. You can sign in now.');
       hapticSuccess();
@@ -677,6 +684,8 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
       setBusy(false);
     }
   };
+
+  const hasCodeOrToken = Boolean(token.trim() || oobCode.trim());
 
   return (
     <>
@@ -688,14 +697,18 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
         {step === 'request' ? (
           <>
             <Field label="Account email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-            <Action label={busy ? 'Sending…' : 'Send reset code'} disabled={busy || !email.trim()} onPress={() => void requestReset()} />
+            <Action label={busy ? 'Sending…' : 'Send reset link'} disabled={busy || !email.trim()} onPress={() => void requestReset()} />
             <Action label="I already have a reset token" secondary onPress={() => setStep('confirm')} />
           </>
         ) : (
           <>
-            <Field label="Reset token" value={token} onChangeText={setToken} autoCapitalize="none" />
+            {oobCode && !token ? (
+              <Field label="Verification code" value={oobCode} onChangeText={setOobCode} autoCapitalize="none" />
+            ) : (
+              <Field label="Reset token" value={token} onChangeText={setToken} autoCapitalize="none" />
+            )}
             <Field label="New password (min 12 chars)" value={password} onChangeText={setPassword} secureTextEntry />
-            <Action label={busy ? 'Updating…' : 'Confirm new password'} disabled={busy || !token.trim() || !password} onPress={() => void confirmReset()} />
+            <Action label={busy ? 'Updating…' : 'Confirm new password'} disabled={busy || !hasCodeOrToken || !password} onPress={() => void confirmReset()} />
           </>
         )}
       </Card>
@@ -704,13 +717,16 @@ export function PasswordResetView({ initialToken = '', onBack }: { initialToken?
 }
 
 export function ProfileAndSecurityScreen() {
-  const { account, request, refreshSession, signOut } = useAccount();
+  const { account, avatarVersion, bumpAvatarVersion, request, refreshSession, signOut } = useAccount();
   const client = useQueryClient();
-  const seller=account?.role==='seller';
-  const isCustomer = seller || account?.role === 'customer';
-  const profilePath=seller?'/seller/account':'/customer/profile';
-  const [panel,setPanel]=useState<'profile'|'password'|null>(null);
-  const profileQuery = useWorkspaceQuery<CustomerProfile>(profilePath, isCustomer);
+  const seller = account?.role === 'seller';
+  const profilePath = seller
+    ? '/seller/account'
+    : account?.role === 'customer'
+      ? '/customer/profile'
+      : '/ops/profile';
+  const [panel, setPanel] = useState<'profile' | 'password' | null>(null);
+  const profileQuery = useWorkspaceQuery<CustomerProfile>(profilePath, !!account);
 
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
@@ -722,14 +738,16 @@ export function ProfileAndSecurityScreen() {
 
   const effectiveDisplayName = displayName ?? profileQuery.data?.display_name ?? account?.displayName ?? '';
   const effectivePhone = phone ?? profileQuery.data?.phone ?? account?.phone ?? '';
+  const hasPassword = profileQuery.data?.has_password ?? account?.hasPassword ?? true;
 
   const removeAvatar = async () => {
     setError('');
     setNotice('');
     try {
-      await request(profilePath+'/avatar', { method: 'DELETE' });
+      await request(profilePath + '/avatar', { method: 'DELETE' });
       hapticSuccess();
       setNotice('Profile photo removed.');
+      bumpAvatarVersion();
       await refreshSession();
       await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     } catch (e) {
@@ -763,21 +781,40 @@ export function ProfileAndSecurityScreen() {
       setError('Photo library permission is required to upload an avatar.');
       return;
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.85 });
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
     if (picked.canceled || !picked.assets[0]) return;
     const asset = picked.assets[0];
-    const form = new FormData();
-    form.append('photo', {
-      uri: asset.uri,
-      name: asset.fileName || 'avatar.jpg',
-      type: asset.mimeType || 'image/jpeg',
-    } as unknown as Blob);
+    setError('');
+    setNotice('');
     try {
-      await request(profilePath+'/avatar', { method: 'POST', body: form });
+      const resizeAction =
+        asset.width && asset.height && (asset.width > 512 || asset.height > 512)
+          ? [asset.height > asset.width ? { resize: { height: 512 } } : { resize: { width: 512 } }]
+          : [];
+      const manipulated = await ImageManipulator.manipulateAsync(asset.uri, resizeAction, {
+        compress: 0.85,
+        format: ImageManipulator.SaveFormat.JPEG,
+      });
+      const form = new FormData();
+      if (Platform.OS === 'web') {
+        const resp = await fetch(manipulated.uri);
+        const blob = await resp.blob();
+        form.append('photo', blob, 'avatar.jpg');
+      } else {
+        form.append('photo', {
+          uri: manipulated.uri,
+          name: 'avatar.jpg',
+          type: 'image/jpeg',
+        } as unknown as Blob);
+      }
+      await request(profilePath + '/avatar', { method: 'POST', body: form });
       hapticSuccess();
       setNotice('Profile photo updated.');
+      bumpAvatarVersion();
       await refreshSession();
+      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     } catch (e) {
+      hapticError();
       setError((e as Error).message);
     }
   };
@@ -787,7 +824,7 @@ export function ProfileAndSecurityScreen() {
       request('/auth/password', {
         method: 'POST',
         body: {
-          current_password: currentPassword,
+          ...(hasPassword ? { current_password: currentPassword } : {}),
           new_password: newPassword,
           confirm_password: confirmPassword,
         },
@@ -813,18 +850,30 @@ export function ProfileAndSecurityScreen() {
         <Card><Subheading>{account.displayName || 'Account'}</Subheading><Copy>{account.email}</Copy></Card>
         <Card>
           <StudioRow icon="user" label="My profile" onPress={()=>setPanel('profile')}/>
-          <StudioRow icon="lock" label="Change password" onPress={()=>setPanel('password')}/>
+          <StudioRow icon="lock" label={hasPassword ? 'Change password' : 'Set a password'} onPress={()=>setPanel('password')}/>
           <StudioRow icon="smartphone" label="Devices & sessions" onPress={()=>router.push('/workspace/sessions')}/>
           <StudioRow icon="shield" label="Privacy centre" onPress={()=>router.push('/workspace/privacy')}/>
         </Card>
       </> : null}
-      {!seller || panel==='profile' ? isCustomer ? (
+      {!seller || panel==='profile' ? (
         <ReadResult query={profileQuery}>
           {(p) => (
             <Card>
-              <Subheading>{seller?'My profile':'Profile details'}</Subheading>
-              {p.username ? <Copy>@{p.username}</Copy> : null}
-              <Copy>Email: {p.email} ({p.email_verified ? 'Verified' : 'Unverified'})</Copy>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                <AccountAvatar
+                  role={account?.role}
+                  hasAvatar={p.has_avatar ?? account?.hasAvatar}
+                  displayName={effectiveDisplayName}
+                  avatarVersion={avatarVersion}
+                  token={account?.token}
+                  size={64}
+                />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Subheading>{seller ? 'My profile' : 'Profile details'}</Subheading>
+                  {p.username ? <Copy>@{p.username}</Copy> : null}
+                  <Copy>{p.email} ({p.email_verified ? 'Verified' : 'Unverified'})</Copy>
+                </View>
+              </View>
               {!p.email_verified ? (
                 <Action
                   label="Send verification email"
@@ -843,7 +892,7 @@ export function ProfileAndSecurityScreen() {
                 onChangeText={setDisplayName}
               />
               <Field
-                label="Phone"
+                label="Phone (optional)"
                 value={effectivePhone}
                 onChangeText={setPhone}
                 keyboardType="phone-pad"
@@ -855,30 +904,30 @@ export function ProfileAndSecurityScreen() {
                   onPress={() => saveProfile.mutate()}
                 />
                 <Action label="Upload photo" secondary onPress={() => void uploadAvatar()} />
-                {account?.hasAvatar ? (
+                {(p.has_avatar || account?.hasAvatar) ? (
                   <Action label="Remove photo" secondary danger onPress={() => void removeAvatar()} />
                 ) : null}
               </View>
             </Card>
           )}
         </ReadResult>
-      ) : (
-        <Card>
-          <Subheading>Account identity</Subheading>
-          <Copy>{account?.displayName || account?.email}</Copy>
-          <StatusBadge status={account?.role ?? ''} />
-        </Card>
       ) : null}
 
       {!seller || panel==='password' ? <Card>
-        <Subheading>Change password</Subheading>
-        <Copy>Changing your password ends all active sessions across web and mobile.</Copy>
-        <Field label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
+        <Subheading>{hasPassword ? 'Change password' : 'Set a password'}</Subheading>
+        <Copy>
+          {hasPassword
+            ? 'Changing your password ends all active sessions across web and mobile.'
+            : 'You signed in with Google. Add a password of at least 12 characters so you can also sign in with your email address.'}
+        </Copy>
+        {hasPassword ? (
+          <Field label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
+        ) : null}
         <Field label="New password (min 12 chars)" value={newPassword} onChangeText={setNewPassword} secureTextEntry />
         <Field label="Confirm new password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry />
         <Action
-          label={changePassword.isPending ? 'Updating…' : 'Update password'}
-          disabled={changePassword.isPending || !currentPassword || newPassword.length < 12 || newPassword !== confirmPassword}
+          label={changePassword.isPending ? 'Updating…' : hasPassword ? 'Update password' : 'Set password'}
+          disabled={changePassword.isPending || (hasPassword && !currentPassword) || newPassword.length < 12 || newPassword !== confirmPassword}
           onPress={() => changePassword.mutate()}
         />
       </Card> : null}

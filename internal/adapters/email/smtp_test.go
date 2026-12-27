@@ -29,4 +29,13 @@ func TestFormatMessageDoesNotUseSMTPProviderTypes(t *testing.T) {
 	if !strings.Contains(string(message), "https://example.invalid/verify?token=opaque") || !strings.Contains(string(message), "Subject: Verify") {
 		t.Fatalf("unexpected formatted message: %q", message)
 	}
+
+	withBody := formatMessage(from, recipient, ports.EmailMessage{
+		Subject:   "Set your WeevCrafts password",
+		Body:      "You signed up with Google Sign-In.",
+		ActionURL: "https://example.invalid/reset-password?token=setup123",
+	})
+	if !strings.Contains(string(withBody), "You signed up with Google Sign-In.") || !strings.Contains(string(withBody), "https://example.invalid/reset-password?token=setup123") {
+		t.Fatalf("formatted message with custom body must preserve ActionURL: %q", withBody)
+	}
 }

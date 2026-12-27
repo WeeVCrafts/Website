@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, fonts } from '@/ui/theme';
 import { sectionTitle, type Section } from './roles';
 import { useAccount } from './session';
-import { Action, Alert, Card, StudioContext, Subheading, WorkspacePage } from './ui';
+import { AccountAvatar, Action, Alert, Card, StudioContext, Subheading, WorkspacePage } from './ui';
 
 type Icon = keyof typeof Feather.glyphMap;
 type Destination = Section | 'more';
@@ -63,7 +63,7 @@ const titles:Partial<Record<Destination,string>> = {
   sellerSetup:'Studio profile', sellerReturns:'Returns & claims', sellerConfirmations:'Confirmations',
 };
 export function StudioPage({section,children,...refresh}:ComponentProps<typeof WorkspacePage> & {section:Destination}) {
-  const {account} = useAccount();
+  const {account, avatarVersion} = useAccount();
   const focused = useIsFocused();
   const {stage,orderNumber}=useLocalSearchParams<{stage?:string;orderNumber?:string}>();
   const group = section==='fulfillment'?'Orders':section==='packaging'?'Packaging':
@@ -97,7 +97,11 @@ export function StudioPage({section,children,...refresh}:ComponentProps<typeof W
             {account?.unreadCount ? <View style={styles.dot}/> : null}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Profile" style={styles.button} onPress={()=>openStudio('profile')}>
-            <Feather name="user" size={17} color={colors.forest}/>
+            {account?.hasAvatar ? (
+              <AccountAvatar role="seller" hasAvatar displayName={account.displayName} avatarVersion={avatarVersion} token={account.token} size={28}/>
+            ) : (
+              <Feather name="user" size={17} color={colors.forest}/>
+            )}
           </Pressable>
         </View>
         <View style={{gap:4}}>

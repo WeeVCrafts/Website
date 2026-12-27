@@ -89,27 +89,64 @@ func (r *AuthActionRepository) ConsumeEmailVerification(ctx context.Context, tok
 	return userID, err
 }
 
+func (r *AuthActionRepository) IssuePasswordSetupByEmail(ctx context.Context, email, tokenHash string, expiresAt time.Time) (ports.EmailRecipient, bool, error) {
+	var recipient ports.EmailRecipient
+	found := false
+	err := WithinTransaction(ctx, r.pool, func(transactionContext context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(transactionContext, `
+			SELECT u.id, u.email, u.display_name
+			FROM users u
+			WHERE LOWER(u.email) = LOWER($1) AND u.status = 'active'
+			FOR UPDATE`, email).Scan(&recipient.UserID, &recipient.Email, &recipient.DisplayName)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var eligible bool
+		if err := tx.QueryRow(transactionContext, `
+			SELECT NOT EXISTS(SELECT 1 FROM credentials WHERE user_id = $1)
+			   AND EXISTS(SELECT 1 FROM firebase_identities WHERE user_id = $1)`, recipient.UserID).Scan(&eligible); err != nil {
+			return err
+		}
+		if !eligible {
+			return nil
+		}
+		found = true
+		_, err = tx.Exec(transactionContext, `INSERT INTO auth_action_tokens (user_id, purpose, token_hash, expires_at) VALUES ($1, 'password_setup', $2, $3)`, recipient.UserID, tokenHash, expiresAt)
+		return err
+	})
+	return recipient, found, err
+}
+
 func (r *AuthActionRepository) PasswordResetTokenActive(ctx context.Context, tokenHash string) (bool, error) {
 	var active bool
 	err := r.pool.QueryRow(ctx, `SELECT EXISTS(
 		SELECT 1 FROM auth_action_tokens t
 		JOIN users u ON u.id = t.user_id AND u.status = 'active'
-		JOIN credentials c ON c.user_id = t.user_id
-		WHERE t.token_hash = $1 AND t.purpose = 'password_reset' AND t.consumed_at IS NULL AND t.expires_at > NOW()
+		WHERE t.token_hash = $1
+		  AND t.consumed_at IS NULL
+		  AND t.expires_at > NOW()
+		  AND (
+			(t.purpose = 'password_reset' AND EXISTS(SELECT 1 FROM credentials c WHERE c.user_id = t.user_id))
+			OR t.purpose = 'password_setup'
+		  )
 	)`, tokenHash).Scan(&active)
 	return active, err
 }
 
 func (r *AuthActionRepository) ResetPassword(ctx context.Context, tokenHash, passwordHash string) (int64, error) {
 	var userID int64
+	var purpose string
 	err := WithinTransaction(ctx, r.pool, func(transactionContext context.Context, tx pgx.Tx) error {
 		if err := tx.QueryRow(transactionContext, `
-			SELECT u.id
+			SELECT u.id, t.purpose
 			FROM users u
 			JOIN auth_action_tokens t ON t.user_id = u.id
-			WHERE u.status = 'active' AND t.purpose = 'password_reset' AND t.token_hash = $1
+			WHERE u.status = 'active' AND t.purpose IN ('password_reset', 'password_setup') AND t.token_hash = $1
 			  AND t.consumed_at IS NULL AND t.expires_at > NOW()
-			FOR UPDATE OF u`, tokenHash).Scan(&userID); err != nil {
+			FOR UPDATE OF u`, tokenHash).Scan(&userID, &purpose); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ports.ErrAuthTokenInvalid
 			}
@@ -126,20 +163,38 @@ func (r *AuthActionRepository) ResetPassword(ctx context.Context, tokenHash, pas
 		if !tokenActive {
 			return ports.ErrAuthTokenInvalid
 		}
-		updated, err := tx.Exec(transactionContext, `UPDATE credentials SET password_hash = $2, password_changed_at = NOW(), failed_attempts = 0, locked_until = NULL, updated_at = NOW() WHERE user_id = $1`, userID, passwordHash)
-		if err != nil {
-			return err
+		if purpose == "password_setup" {
+			if _, err := tx.Exec(transactionContext, `
+				INSERT INTO credentials (user_id, password_hash, password_changed_at, failed_attempts, locked_until, updated_at)
+				VALUES ($1, $2, NOW(), 0, NULL, NOW())
+				ON CONFLICT (user_id) DO UPDATE
+				SET password_hash = EXCLUDED.password_hash,
+				    password_changed_at = NOW(),
+				    failed_attempts = 0,
+				    locked_until = NULL,
+				    updated_at = NOW()`, userID, passwordHash); err != nil {
+				return err
+			}
+		} else {
+			updated, err := tx.Exec(transactionContext, `UPDATE credentials SET password_hash = $2, password_changed_at = NOW(), failed_attempts = 0, locked_until = NULL, updated_at = NOW() WHERE user_id = $1`, userID, passwordHash)
+			if err != nil {
+				return err
+			}
+			if updated.RowsAffected() != 1 {
+				return ports.ErrAuthTokenInvalid
+			}
 		}
-		if updated.RowsAffected() != 1 {
-			return ports.ErrAuthTokenInvalid
-		}
-		if _, err := tx.Exec(transactionContext, `UPDATE auth_action_tokens SET consumed_at = NOW() WHERE user_id = $1 AND purpose = 'password_reset' AND consumed_at IS NULL`, userID); err != nil {
+		if _, err := tx.Exec(transactionContext, `UPDATE auth_action_tokens SET consumed_at = NOW() WHERE user_id = $1 AND purpose IN ('password_reset', 'password_setup') AND consumed_at IS NULL`, userID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(transactionContext, `UPDATE users SET sessions_revoked_at = clock_timestamp(), updated_at = NOW() WHERE id = $1`, userID); err != nil {
 			return err
 		}
-		_, err = tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, 'auth.password_reset', 'user', $2, $3, '{}'::jsonb)`, fmt.Sprint(userID), fmt.Sprint(userID), ports.RequestID(transactionContext))
+		auditAction := "auth.password_reset"
+		if purpose == "password_setup" {
+			auditAction = "auth.password_set"
+		}
+		_, err := tx.Exec(transactionContext, `INSERT INTO audit_logs (actor_id, action, resource_type, resource_id, request_id, metadata) VALUES ($1, $4, 'user', $2, $3, '{}'::jsonb)`, fmt.Sprint(userID), fmt.Sprint(userID), ports.RequestID(transactionContext), auditAction)
 		return err
 	})
 	return userID, err

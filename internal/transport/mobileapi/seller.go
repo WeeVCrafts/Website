@@ -85,13 +85,22 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 			return
 		}
 		var changes struct {
-			Verified bool
-			Packed   *ports.Parcel
-			Variant  int64
-			Carton   *packaging.Carton
-			Item     *packaging.Item
+			Verified        bool
+			ArchiveCartonID int64 `json:"archive_carton_id"`
+			Packed          *ports.Parcel
+			Variant         int64
+			Carton          *packaging.Carton
+			Item            *packaging.Item
 		}
 		if !decodeJSON(w, r, &changes) {
+			return
+		}
+		if changes.ArchiveCartonID > 0 {
+			if err := h.deps.Marketplace.ArchiveSellerCarton(r.Context(), session.UserID, changes.ArchiveCartonID); err != nil {
+				mapServiceError(w, err, "Carton could not be archived.")
+				return
+			}
+			writeJSON(w, 200, map[string]any{"data": map[string]string{"status": "archived"}})
 			return
 		}
 		count := 0
@@ -174,6 +183,8 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 	case path == "/seller/inventory/adjust":
 		h.sellerInventoryAdjust(w, r, session)
 
+	case path == "/seller/pickup-addresses":
+		h.sellerPickupAddresses(w, r, session)
 	case path == "/seller/confirmations":
 		h.sellerConfirmationsList(w, r, session)
 
@@ -302,6 +313,41 @@ func (h *Handler) sellerFulfillmentRoute(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	writeError(w, http.StatusNotFound, "NOT_FOUND", "Fulfillment endpoint not found.")
+}
+
+func (h *Handler) sellerPickupAddresses(w http.ResponseWriter, r *http.Request, session ports.SessionRecord) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET required.")
+		return
+	}
+	if h.deps.Pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "ADDRESSES_UNAVAILABLE", "Pickup addresses unavailable.")
+		return
+	}
+	rows, err := h.deps.Pool.Query(r.Context(), `
+		SELECT sa.id, sa.label, sa.contact_name, sa.phone, sa.line1, COALESCE(sa.line2,''), sa.city, sa.state, sa.postal_code, sa.is_default
+		FROM seller_addresses sa
+		JOIN sellers s ON s.id=sa.seller_id
+		WHERE s.owner_user_id=$1 AND sa.active=true
+		ORDER BY (sa.address_type IN ('pickup','both')) DESC, sa.is_default DESC, sa.id ASC`, session.UserID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "ADDRESSES_UNAVAILABLE", "Pickup addresses unavailable.")
+		return
+	}
+	defer rows.Close()
+	list := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var label, contact, phone, l1, l2, city, st, pin string
+		var isDef bool
+		if rows.Scan(&id, &label, &contact, &phone, &l1, &l2, &city, &st, &pin, &isDef) == nil {
+			list = append(list, map[string]any{
+				"id": id, "label": label, "contact_name": contact, "phone": phone,
+				"line1": l1, "line2": l2, "city": city, "state": st, "postal_code": pin, "is_default": isDef,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": list})
 }
 
 func (h *Handler) sellerProfileRoute(w http.ResponseWriter, r *http.Request, session ports.SessionRecord) {

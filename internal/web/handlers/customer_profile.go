@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
@@ -34,10 +35,97 @@ func (h *LiveStorefrontHandler) SetProfileStorage(storage ports.ObjectStorage) {
 	h.profileStorage = storage
 }
 
+// SyncGoogleAvatar downloads the Google account photo into private object
+// storage when the user does not already have an avatar in user_avatars.
+// Network/image errors are non-fatal so Google sign-in always succeeds.
+func (h *LiveStorefrontHandler) SyncGoogleAvatar(ctx context.Context, userID int64, photoURL string) {
+	if h == nil || h.pool == nil || userID <= 0 {
+		return
+	}
+	writer, ok := h.profileStorage.(ports.ObjectStorageWriter)
+	if !ok {
+		return
+	}
+	rawURL := strings.TrimSpace(photoURL)
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || !isAllowedGooglePhotoHost(parsed.Hostname()) {
+		return
+	}
+	var hasAvatar bool
+	if err := h.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1)`, userID).Scan(&hasAvatar); err != nil || hasAvatar {
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return
+	}
+	client := &http.Client{
+		Timeout: 4 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAvatarBytes+1))
+	if err != nil {
+		return
+	}
+	normalized, err := normalizeAvatar(raw)
+	if err != nil {
+		return
+	}
+	tok := make([]byte, 16)
+	if _, err := rand.Read(tok); err != nil {
+		return
+	}
+	key := fmt.Sprintf("avatars/%d/%s", userID, hex.EncodeToString(tok))
+	if _, err := h.pool.Exec(ctx, `INSERT INTO avatar_cleanup(object_key) VALUES($1)`, key); err != nil {
+		return
+	}
+	if err := writer.PutObject(reqCtx, key, "image/jpeg", int64(len(normalized)), bytes.NewReader(normalized)); err != nil {
+		return
+	}
+	_ = postgres.WithinTransaction(ctx, h.pool, func(txCtx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(txCtx, `INSERT INTO user_avatars(user_id,object_key) VALUES($1,$2) ON CONFLICT(user_id) DO NOTHING`, userID, key); err != nil {
+			return err
+		}
+		_, err := tx.Exec(txCtx, `DELETE FROM avatar_cleanup WHERE object_key=$1`, key)
+		return err
+	})
+}
+
+func isAllowedGooglePhotoHost(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	return host == "lh3.googleusercontent.com" ||
+		strings.HasSuffix(host, ".googleusercontent.com") ||
+		strings.HasSuffix(host, ".ggpht.com")
+}
+
 // Decode before storing; the output contains pixels only, never EXIF metadata,
 // scripts, original filenames or the untrusted bytes supplied by the browser.
 func normalizeAvatar(input []byte) ([]byte, error) {
-	if len(input) == 0 || len(input) > maxAvatarBytes {
+	return normalizePhoto(input, 512, maxAvatarBytes)
+}
+
+func readAndNormalizeReviewPhoto(file io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(file, maxAvatarBytes+1))
+	if err != nil {
+		return nil, errors.New("Could not read review photo.")
+	}
+	return normalizePhoto(raw, 1200, maxAvatarBytes)
+}
+
+func normalizePhoto(input []byte, maxDim, maxBytes int) ([]byte, error) {
+	if len(input) == 0 || len(input) > maxBytes {
 		return nil, errors.New("Choose an image up to 5 MiB.")
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(input))
@@ -49,13 +137,13 @@ func normalizeAvatar(input []byte) ([]byte, error) {
 		return nil, errors.New("This image could not be read. Choose another photo.")
 	}
 	width, height := config.Width, config.Height
-	if width > 512 || height > 512 {
+	if width > maxDim || height > maxDim {
 		if width >= height {
-			height = max(1, height*512/width)
-			width = 512
+			height = max(1, height*maxDim/width)
+			width = maxDim
 		} else {
-			width = max(1, width*512/height)
-			height = 512
+			width = max(1, width*maxDim/height)
+			height = maxDim
 		}
 	}
 	output := image.NewRGBA(image.Rect(0, 0, width, height))
@@ -68,13 +156,29 @@ func normalizeAvatar(input []byte) ([]byte, error) {
 	return buffer.Bytes(), nil
 }
 
+func storeReviewPhoto(ctx context.Context, writer ports.ObjectStorageWriter, userID int64, normalized []byte) (string, error) {
+	tok := make([]byte, 12)
+	if _, err := rand.Read(tok); err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("reviews/%d/%s.jpg", userID, hex.EncodeToString(tok))
+	if err := writer.PutObject(ctx, key, "image/jpeg", int64(len(normalized)), bytes.NewReader(normalized)); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+
 func validProfile(name, phone string) bool {
 	n := len([]rune(strings.TrimSpace(name)))
 	if n < 2 || n > 100 || len(phone) > 24 {
 		return false
 	}
+	trimmedPhone := strings.TrimSpace(phone)
+	if trimmedPhone == "" {
+		return true
+	}
 	digits := 0
-	for i, c := range phone {
+	for i, c := range trimmedPhone {
 		if c >= '0' && c <= '9' {
 			digits++
 			continue
@@ -90,7 +194,20 @@ func validProfile(name, phone string) bool {
 }
 
 func (h *LiveStorefrontHandler) profileError(w http.ResponseWriter, r *http.Request, message string, status int) {
-	returnTo := r.Form.Get("return_to")
+	returnTo := ""
+	if r.Form != nil {
+		returnTo = r.Form.Get("return_to")
+	}
+	if returnTo == "" {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/seller-admin"):
+			returnTo = "/seller-admin/settings?tab=security"
+		case strings.HasPrefix(r.URL.Path, "/super-admin"):
+			returnTo = "/super-admin/profile"
+		case strings.HasPrefix(r.URL.Path, "/admin"):
+			returnTo = "/admin/profile"
+		}
+	}
 	if returnTo != "" && strings.HasPrefix(returnTo, "/") && returnTo != "/account/profile" {
 		sep := "?"
 		if strings.Contains(returnTo, "?") {
@@ -140,7 +257,7 @@ func (h *LiveStorefrontHandler) saveCustomerProfile(w http.ResponseWriter, r *ht
 	}
 	name, phone := strings.TrimSpace(r.Form.Get("name")), strings.TrimSpace(r.Form.Get("phone"))
 	if !validProfile(name, phone) {
-		h.profileError(w, r, "Enter a name of 2 to 100 characters and a phone number with 7 to 15 digits.", 422)
+		h.profileError(w, r, "Enter a name of 2 to 100 characters. Phone is optional (7 to 15 digits if provided).", 422)
 		return
 	}
 	remove := r.Form.Get("remove_photo") == "1"

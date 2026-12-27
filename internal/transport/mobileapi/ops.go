@@ -54,6 +54,18 @@ func (h *Handler) serveOps(w http.ResponseWriter, r *http.Request, path string) 
 			h.opsSupportRoute(w, r, s, strings.TrimPrefix(path, "/ops/support/"))
 		}
 		return
+	case path == "/ops/profile":
+		s, _, ok := h.requireRole(w, r, "admin", "shipping_support", "super_admin")
+		if ok {
+			h.customerProfile(w, r, s)
+		}
+		return
+	case path == "/ops/profile/avatar":
+		s, _, ok := h.requireRole(w, r, "admin", "shipping_support", "super_admin")
+		if ok {
+			h.customerAvatar(w, r, s)
+		}
+		return
 	case path == "/ops/confirmations":
 		s, _, ok := h.requireRole(w, r, "admin", "shipping_support", "super_admin")
 		if ok {
@@ -880,7 +892,7 @@ func (h *Handler) opsReviewModerate(w http.ResponseWriter, r *http.Request, s po
 	_, _ = h.deps.Pool.Exec(r.Context(), `
 		UPDATE products SET
 			review_count = COALESCE((SELECT COUNT(*) FROM product_reviews WHERE product_id=$1 AND status='published'), 0),
-			rating = COALESCE((SELECT ROUND(AVG(rating)::numeric, 2)::float8 FROM product_reviews WHERE product_id=$1 AND status='published'), 0),
+			rating = COALESCE((SELECT ROUND(AVG(rating), 1)::numeric(2,1) FROM product_reviews WHERE product_id=$1 AND status='published'), 0),
 			updated_at = NOW()
 		WHERE id=$1`, productID)
 	_, _ = h.deps.Pool.Exec(r.Context(), `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,metadata) VALUES($1,'review.moderate','product_review',$2,jsonb_build_object('status',$3,'reason',$4))`, fmt.Sprint(s.UserID), fmt.Sprint(id), in.Status, strings.TrimSpace(in.Reason))
@@ -2404,6 +2416,19 @@ func (h *Handler) opsSetupWrite(w http.ResponseWriter, r *http.Request, s ports.
 		}
 		if err := h.deps.Marketplace.SaveSetupTaxAndClass(r.Context(), s.UserID, in.SellerID, in.VariantID, in.HSN, in.RateBP, in.ReturnClass, in.Reason); err != nil {
 			mapServiceError(w, err, "Tax profile save failed.")
+			return
+		}
+	case "configure-live-catalog":
+		var in struct {
+			VariantID       int64  `json:"variant_id"`
+			SecondVariantID int64  `json:"second_variant_id"`
+			Reason          string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := h.deps.Marketplace.ConfigureLiveCatalog(r.Context(), s.UserID, in.VariantID, in.SecondVariantID, in.Reason); err != nil {
+			mapServiceError(w, err, "Live catalog update failed.")
 			return
 		}
 	default:

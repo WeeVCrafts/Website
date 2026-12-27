@@ -73,7 +73,12 @@ func (p *Provider) Verify(ctx context.Context, raw string) (ports.FirebaseIdenti
 		}
 	}
 	verified, _ := token.Claims["email_verified"].(bool)
-	return ports.FirebaseIdentity{UID: token.UID, Email: email, Name: user.DisplayName, EmailVerified: verified && user.EmailVerified, Provider: token.Firebase.SignInProvider, AuthTime: time.Unix(token.AuthTime, 0)}, nil
+	photoURL := strings.TrimSpace(user.PhotoURL)
+	if photoURL == "" {
+		photoURL, _ = token.Claims["picture"].(string)
+		photoURL = strings.TrimSpace(photoURL)
+	}
+	return ports.FirebaseIdentity{UID: token.UID, Email: email, Name: user.DisplayName, PhotoURL: photoURL, EmailVerified: verified && user.EmailVerified, Provider: token.Firebase.SignInProvider, AuthTime: time.Unix(token.AuthTime, 0)}, nil
 }
 func (p *Provider) ValidSession(ctx context.Context, uid string, created time.Time, email string) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -227,7 +232,7 @@ func (p *Provider) emailAction(ctx context.Context, proof ports.FirebaseIdentity
 		return "", errors.New("email action unavailable")
 	}
 	if !verification && !hasPasswordProvider(user) {
-		return "", ports.ErrCredentialsNotFound
+		return "", ports.ErrFirebaseGoogleOnly
 	}
 	settings := &auth.ActionCodeSettings{URL: returnURL}
 	var link string

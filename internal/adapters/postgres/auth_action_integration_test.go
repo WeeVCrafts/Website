@@ -92,4 +92,36 @@ func TestAuthActionTokensAreSingleUseAndResetPasswordAtomically(t *testing.T) {
 	if _, err := repository.ConsumeEmailVerification(ctx, "missing-token"); !errors.Is(err, ports.ErrAuthTokenInvalid) {
 		t.Fatalf("expected missing token rejection, got %v", err)
 	}
+
+	var googleUserID int64
+	googleEmail := "google-setup-" + suffix + "@example.invalid"
+	if err := pool.QueryRow(ctx, `INSERT INTO users (email, display_name, status) VALUES ($1, 'Google Buyer', 'active') RETURNING id`, googleEmail).Scan(&googleUserID); err != nil {
+		t.Fatalf("insert google user: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO firebase_identities (user_id, firebase_uid) VALUES ($1, $2)`, googleUserID, "uid-"+suffix); err != nil {
+		t.Fatalf("insert firebase identity: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM audit_logs WHERE resource_type = 'user' AND resource_id = $1`, fmt.Sprint(googleUserID))
+		_, _ = pool.Exec(context.Background(), `DELETE FROM firebase_identities WHERE user_id = $1`, googleUserID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, googleUserID)
+	})
+	if _, found, err := repository.IssuePasswordReset(ctx, googleEmail, "should-not-issue-reset", time.Now().Add(time.Minute)); err != nil || found {
+		t.Fatalf("expected no native password_reset for google-only user, found=%v err=%v", found, err)
+	}
+	setupRec, setupFound, err := repository.IssuePasswordSetupByEmail(ctx, googleEmail, "google-setup-token-hash", time.Now().Add(time.Minute))
+	if err != nil || !setupFound || setupRec.UserID != googleUserID {
+		t.Fatalf("issue password setup: rec=%+v found=%v err=%v", setupRec, setupFound, err)
+	}
+	if active, err := repository.PasswordResetTokenActive(ctx, "google-setup-token-hash"); err != nil || !active {
+		t.Fatalf("password setup token not active: active=%v err=%v", active, err)
+	}
+	setUserID, err := repository.ResetPassword(ctx, "google-setup-token-hash", "initial-google-pass-hash")
+	if err != nil || setUserID != googleUserID {
+		t.Fatalf("consume password setup: user=%d err=%v", setUserID, err)
+	}
+	var savedSetupHash string
+	if err := pool.QueryRow(ctx, `SELECT password_hash FROM credentials WHERE user_id = $1`, googleUserID).Scan(&savedSetupHash); err != nil || savedSetupHash != "initial-google-pass-hash" {
+		t.Fatalf("expected inserted credentials hash, got %q err=%v", savedSetupHash, err)
+	}
 }

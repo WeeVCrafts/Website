@@ -460,6 +460,11 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 	}
 
 	var seller map[string]any
+	var delivery *ports.ProductDeliveryResult
+	prepDays := 0
+	returnable := false
+	returnWindowDays := 0
+	returnClass := ""
 	reviews := []map[string]any{}
 	variants := []map[string]any{}
 	related := []domaincatalog.Product{}
@@ -469,6 +474,9 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 		userID = s.UserID
 	}
 	if h.deps.Pool != nil {
+		_ = h.deps.Pool.QueryRow(r.Context(), `
+			SELECT COALESCE(preparation_days, 0), COALESCE(returnable, false), COALESCE(return_window_days, 0), COALESCE(return_class, '')
+			FROM products WHERE id=$1`, product.ID).Scan(&prepDays, &returnable, &returnWindowDays, &returnClass)
 		var sID int64
 		var sName, sLoc, sStory, sPortrait string
 		var following bool
@@ -510,7 +518,9 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 		if vRows, vErr := h.deps.Pool.Query(r.Context(), `
 			SELECT pv.id, pv.name, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0),
 			       pv.compare_at_cents IS NOT NULL, COALESCE(i.available_quantity, 0),
-			       COALESCE(pv.attributes, '{}'::jsonb), pv.media_id, COALESCE('/media/products/'||pm.id::text, '')
+			       COALESCE(pv.attributes, '{}'::jsonb), pv.media_id, COALESCE('/media/products/'||pm.id::text, ''),
+			       COALESCE(pv.shipping_weight_g, 0), COALESCE(pv.shipping_length_cm, 0),
+			       COALESCE(pv.shipping_width_cm, 0), COALESCE(pv.shipping_height_cm, 0), COALESCE(pv.return_class, '')
 			FROM product_variants pv
 			LEFT JOIN inventory_stock i ON i.variant_id = pv.id
 			LEFT JOIN product_media pm ON pm.id = pv.media_id AND pm.product_id = pv.product_id AND pm.status = 'ready' AND pm.visibility = 'public'
@@ -519,12 +529,12 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 			defer vRows.Close()
 			for vRows.Next() {
 				var vid, vPrice, vCompare int64
-				var vAvail int
-				var vName, vSKU, vImage string
+				var vAvail, wG, lCM, wCM, hCM int
+				var vName, vSKU, vImage, vReturnClass string
 				var hasCompare bool
 				var attrsRaw []byte
 				var mediaID *int64
-				if vRows.Scan(&vid, &vName, &vSKU, &vPrice, &vCompare, &hasCompare, &vAvail, &attrsRaw, &mediaID, &vImage) == nil {
+				if vRows.Scan(&vid, &vName, &vSKU, &vPrice, &vCompare, &hasCompare, &vAvail, &attrsRaw, &mediaID, &vImage, &wG, &lCM, &wCM, &hCM, &vReturnClass) == nil {
 					var attrs map[string]string
 					if len(attrsRaw) > 0 && string(attrsRaw) != "{}" {
 						_ = json.Unmarshal(attrsRaw, &attrs)
@@ -533,6 +543,8 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 						"id": vid, "name": vName, "sku": vSKU, "price_cents": vPrice,
 						"compare_at_cents": vCompare, "has_compare_at": hasCompare && vCompare > vPrice,
 						"available": vAvail, "attributes": attrs, "media_id": mediaID, "image_url": vImage,
+						"shipping_weight_g": wG, "shipping_length_cm": lCM,
+						"shipping_width_cm": wCM, "shipping_height_cm": hCM, "return_class": vReturnClass,
 					})
 				}
 			}
@@ -550,19 +562,38 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 			}
 		}
 	}
-	if pin := strings.TrimSpace(r.URL.Query().Get("pin")); pin != "" && h.deps.DeliveryChecker != nil {
-		// Delegate delivery check if postal_code query provided
-		_ = strconv.Quote(pin)
+	if pin := strings.TrimSpace(r.URL.Query().Get("pin")); pin != "" {
+		if h.deps.DeliveryChecker == nil {
+			unavailable := ports.ProductDeliveryResult{State: "unavailable"}
+			delivery = &unavailable
+		} else {
+			variantID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("variant_id")), 10, 64)
+			qty, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("quantity")))
+			if qty < 1 {
+				qty = 1
+			}
+			if res, dErr := h.deps.DeliveryChecker.ProductDelivery(r.Context(), product.Slug, variantID, qty, pin); dErr == nil {
+				delivery = &res
+			} else {
+				unavailable := ports.ProductDeliveryResult{State: "unavailable"}
+				delivery = &unavailable
+			}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
-			"product":          product,
-			"variants":         variants,
-			"seller":           seller,
-			"reviews":          reviews,
-			"related_products": related,
-			"wishlisted":       wishlisted,
+			"product":            product,
+			"preparation_days":   prepDays,
+			"returnable":         returnable,
+			"return_window_days": returnWindowDays,
+			"return_class":       returnClass,
+			"delivery":           delivery,
+			"variants":           variants,
+			"seller":             seller,
+			"reviews":            reviews,
+			"related_products":   related,
+			"wishlisted":         wishlisted,
 		},
 	})
 }

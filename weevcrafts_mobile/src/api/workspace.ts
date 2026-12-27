@@ -24,6 +24,7 @@ export type AccountSession = {
   phone?: string;
   phoneVerified?: boolean;
   hasAvatar?: boolean;
+  hasPassword?: boolean;
   unreadCount?: number;
   csrfToken?: string;
   role: Role;
@@ -40,6 +41,7 @@ export function readSession(value: unknown): AccountSession | null {
     phone?: string;
     phone_verified?: boolean;
     has_avatar?: boolean;
+    has_password?: boolean;
     unread_count?: number;
     user?: { id?: number; display_name?: string; email?: string; roles?: string[] };
     capabilities?: { role?: string };
@@ -73,6 +75,7 @@ export function readSession(value: unknown): AccountSession | null {
     ...(typeof data.phone === 'string' ? { phone: data.phone } : {}),
     ...(typeof data.phone_verified === 'boolean' ? { phoneVerified: data.phone_verified } : {}),
     ...(typeof data.has_avatar === 'boolean' ? { hasAvatar: data.has_avatar } : {}),
+    ...(typeof data.has_password === 'boolean' ? { hasPassword: data.has_password } : {}),
     ...(typeof data.unread_count === 'number' ? { unreadCount: data.unread_count } : {}),
     ...(typeof data.csrf_token === 'string' ? { csrfToken: data.csrf_token } : {}),
     role: role as Role,

@@ -17,18 +17,20 @@ templ StudioPersonalAccount(p viewmodels.SellerAdminPage) {
 			<input type="hidden" name="return_to" value="/seller-admin/settings?tab=security"/>
 
 			<div class="seller-form-wide sr-account-photo">
-				if p.HasAvatar {
-					<img src="/seller-admin/profile/photo" alt={ p.DisplayName } width="64" height="64" class="sr-account-avatar"/>
-				} else {
-					<div class="sr-account-avatar" aria-hidden="true">
-						{ p.Initials }
-					</div>
-				}
+				<div data-photo-preview>
+					if p.HasAvatar {
+						<img src="/seller-admin/profile/photo" alt={ p.DisplayName } width="64" height="64" class="sr-account-avatar"/>
+					} else {
+						<div class="sr-account-avatar" aria-hidden="true">
+							{ p.Initials }
+						</div>
+					}
+				</div>
 				<div>
 					<label style="margin-bottom:0.5rem;">
 						<span>Profile photo</span>
-						<input type="file" name="photo" accept="image/jpeg,image/png,image/webp"/>
-						<small style="color:#757575;">JPEG, PNG or WebP · up to 5 MiB</small>
+						<input type="file" name="photo" accept="image/jpeg,image/png,image/webp" data-photo-input/>
+						<small style="color:#757575;">JPEG, PNG or WebP · large photos resize automatically</small>
 					</label>
 					if p.HasAvatar {
 						<label style="display:inline-flex;align-items:center;gap:0.5rem;font-weight:normal;cursor:pointer;margin-top:0.5rem;">
@@ -45,9 +47,9 @@ templ StudioPersonalAccount(p viewmodels.SellerAdminPage) {
 			</label>
 
 			<label>
-				<span>Phone number <strong style="color:#d32f2f;">*</strong></span>
-				<input name="phone" value={ p.UserPhone } type="tel" inputmode="tel" autocomplete="tel" maxlength="24" required placeholder="+91 98765 43210"/>
-				<small>Include the country code, such as +91.</small>
+				<span>Phone number (Optional)</span>
+				<input name="phone" value={ p.UserPhone } type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"/>
+				<small>Optional — phone is required only on delivery and pickup addresses.</small>
 				if p.PhoneVerified {
 					<small>Current number verified</small>
 				}
@@ -70,6 +72,55 @@ templ StudioPersonalAccount(p viewmodels.SellerAdminPage) {
 			<a class="seller-button outline" href="/forgot-password">Reset password</a>
 			<a class="seller-button outline" href="/seller-admin/support">Seller Support</a>
 		</div>
+	</section>
+
+	<section class="seller-panel">
+		<div class="seller-panel-heading">
+			<div>
+				<h2>
+					if p.HasPassword {
+						Change your password
+					} else {
+						Set a password
+					}
+				</h2>
+				<p>
+					if p.HasPassword {
+						Use at least 12 characters. After changing it, sign in again on your devices.
+					} else {
+						You signed in with Google. Add a password of at least 12 characters so you can also sign in with your email address.
+					}
+				</p>
+			</div>
+		</div>
+
+		<form method="post" action="/seller-admin/password" class="seller-form-grid">
+			<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
+			if p.HasPassword {
+				<label>
+					<span>Current password <strong style="color:#d32f2f;">*</strong></span>
+					<input type="password" name="current_password" autocomplete="current-password" required maxlength="1024"/>
+				</label>
+			}
+			<label>
+				<span>New password <strong style="color:#d32f2f;">*</strong></span>
+				<input type="password" name="new_password" autocomplete="new-password" required minlength="12" maxlength="1024"/>
+				<small>Use at least 12 characters.</small>
+			</label>
+			<label>
+				<span>Confirm new password <strong style="color:#d32f2f;">*</strong></span>
+				<input type="password" name="confirm_password" autocomplete="new-password" required minlength="12" maxlength="1024"/>
+			</label>
+			<div class="seller-form-wide">
+				<button class="seller-button primary" type="submit">
+					if p.HasPassword {
+						Change password
+					} else {
+						Set password
+					}
+				</button>
+			</div>
+		</form>
 	</section>
 
 	<section class="seller-panel">

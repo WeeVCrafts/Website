@@ -1791,35 +1791,6 @@
       // One stable toolbar at every scroll position.
       updateHeader();
     }
-    const photoInput = document.querySelector("[data-photo-input]");
-    if (photoInput) {
-      const preview = document.querySelector("[data-photo-preview]");
-      const initialPreview = preview.innerHTML;
-      let previewURL;
-      photoInput.addEventListener("change", function () {
-        if (previewURL) global.URL.revokeObjectURL(previewURL);
-        const file = photoInput.files[0];
-        preview.innerHTML = initialPreview;
-        if (!file) return;
-        // Some browsers report WebP as application/octet-stream (or omit the
-        // type). The server verifies the actual decoded image before saving.
-        const imageType = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
-        const unknownType = !file.type || file.type === "application/octet-stream";
-        const imageName = /\.(jpe?g|png|webp)$/i.test(file.name);
-        if (file.size > 5 * 1024 * 1024 || (!imageType && !(unknownType && imageName))) {
-          photoInput.value = "";
-          notice("Choose a JPEG, PNG or WebP photo up to 5 MiB.", true);
-          return;
-        }
-        const removal = document.querySelector('[name="remove_photo"]');
-        if (removal) removal.checked = false;
-        previewURL = global.URL.createObjectURL(file);
-        const img = document.createElement("img");
-        img.className = "customer-avatar"; img.alt = "Selected photo preview";
-        img.src = previewURL; img.width = 96; img.height = 96;
-        preview.replaceChildren(img);
-      });
-    }
     const cartConfirmation = document.querySelector("[data-cart-add-confirmation]");
     if (cartConfirmation) {
       try {

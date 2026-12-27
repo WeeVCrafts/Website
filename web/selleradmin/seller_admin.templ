@@ -330,7 +330,21 @@ templ Workspace(p viewmodels.SellerAdminPage) {
       } else if p.Workspace == "audit" {
         <article class="seller-panel seller-workspace-panel"><div class="seller-panel-heading"><div><span class="material-symbols-outlined" aria-hidden="true">history</span><span><h2>Activity &amp; Audit</h2><p>Recent changes made by the seller team and marketplace operations.</p></span></div><a class="seller-button outline" href="/seller-admin/audit?notice=Audit+export+queued">Export audit</a></div><div class="seller-audit-list"><div><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span><p><strong>Product stock updated</strong><small>Rohan Mehta · 12 minutes ago · Chanderi Silk Cotton Saree</small></p><em>Inventory</em></div><div><span class="material-symbols-outlined" aria-hidden="true">local_offer</span><p><strong>Offer draft created</strong><small>Priya Sharma · Today at 10:14 AM · Crafted for Summer</small></p><em>Marketing</em></div><div><span class="material-symbols-outlined" aria-hidden="true">account_balance</span><p><strong>Settlement statement viewed</strong><small>Priya Sharma · Yesterday at 4:38 PM · Apr 2024</small></p><em>Finance</em></div></div></article>
       } else if p.Workspace == "reviews" {
-        <article class="seller-panel seller-workspace-panel"><div class="seller-panel-heading"><div><span class="material-symbols-outlined" aria-hidden="true">star</span><span><h2>Customer Reviews</h2><p>Feedback that helps improve products, packaging and fulfilment.</p></span></div><a class="seller-button outline" href="/seller-admin/reviews?notice=Review+filters+applied">Filter reviews</a></div><div class="seller-review-list"><div><strong>★★★★★</strong><p>“The weave and colour are beautiful. Packaging arrived safely.”</p><small>Priya Sharma · Chanderi Silk Cotton Saree · 2 days ago</small></div><div><strong>★★★★☆</strong><p>“Lovely mugs; please add a care card for first-time buyers.”</p><small>Rohit Mehta · Handpainted Ceramic Mugs · 5 days ago</small></div></div></article>
+        <article class="seller-panel seller-workspace-panel"><div class="seller-panel-heading"><div><span class="material-symbols-outlined" aria-hidden="true">star</span><span><h2>Customer Reviews</h2><p>Published customer feedback on your products.</p></span></div></div>
+          if len(p.Reviews) == 0 {
+            <p style="color:#667085;">No published customer reviews yet. Verified buyers can review delivered purchases.</p>
+          } else {
+            <div class="seller-review-list">
+              for _, review := range p.Reviews {
+                <div><strong>{ fmt.Sprintf("%d/5 ★", review.Rating) }</strong><p><strong>{ review.Title }</strong> — “{ review.Body }”</p><small>{ review.Customer } · { review.Product } · { review.Date }
+                  if review.VerifiedPurchase {
+                    <span> · Verified buyer</span>
+                  }
+                </small></div>
+              }
+            </div>
+          }
+        </article>
       } else if p.Workspace == "messages" {
         <article class="seller-panel seller-workspace-panel"><div class="seller-panel-heading"><div><span class="material-symbols-outlined" aria-hidden="true">chat</span><span><h2>Messages</h2><p>Reply with order context and keep customer conversations respectful.</p></span></div><a class="seller-button primary" href="/seller-admin/messages?notice=New+message+opened">New message</a></div><div class="seller-message-list"><a href="/seller-admin/messages?notice=Conversation+opened"><strong>Priya Sharma</strong><span>Question about saree care instructions</span><small>Updated 12 minutes ago · Order #WC2504267819</small></a><a href="/seller-admin/messages?notice=Conversation+opened"><strong>Weevcrafts Support</strong><span>Export documentation reminder</span><small>Updated yesterday · Case #WCS30426012</small></a></div></article>
       } else if p.Workspace == "support" {

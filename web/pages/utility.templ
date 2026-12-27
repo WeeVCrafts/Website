@@ -762,7 +762,7 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
         @FirebasePushPanel()
         <section class="utility-card account-panel"><h2>Your updates</h2>
           if p.ProfileIncomplete {
-            <article class="profile-reminder"><h3>Complete your profile</h3><p>Add your name and phone number to keep your account details up to date.</p><a class="primary-button" href="/account/profile">Complete your profile</a></article>
+            <article class="profile-reminder"><h3>Complete your profile</h3><p>Add your display name to keep your account details up to date.</p><a class="primary-button" href="/account/profile">Complete your profile</a></article>
           }
           if len(p.Notifications) == 0 && !p.ProfileIncomplete {
             <p>No notifications yet.</p>
@@ -791,7 +791,7 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
         <section class="utility-card account-panel"><div class="utility-panel-heading"><div><p class="eyebrow">YOUR CHOICES</p><h2>Privacy preferences</h2></div>@components.Icon("lock")</div><p>Review or change saved consent, manage email marketing, and submit data access, correction, grievance, or account deletion requests.</p><a class="outline-button" href="/privacy/center">Manage privacy choices and data requests</a><a class="outline-button" href="/privacy">Read the privacy policy</a></section>
       } else if p.Route == "/account/reviews" {
         <section class="utility-card account-panel"><div class="utility-panel-heading"><div><p class="eyebrow">SHARE THE LOVE</p><h2>Reviews</h2></div>@components.Icon("reviews")</div>
-          <p>Review products from delivered orders. Reviews are marked verified and appear publicly after marketplace moderation.</p>
+          <p>Review products from delivered orders. Verified reviews publish right away.</p>
           if len(p.PendingReviews) > 0 {
             <h3>Purchases ready for review</h3>
             <div class="review-list">
@@ -801,11 +801,12 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
                     <img src={ review.ImageURL } alt={ review.ProductName } loading="lazy" width="320" height="320"/>
                   }
                   <div><b>{ review.ProductName }</b><small>Delivered purchase · { review.SellerName }</small>
-                    <form action="/account/reviews" method="post" class="utility-form">
+                    <form action="/account/reviews" method="post" enctype="multipart/form-data" class="utility-form">
                       <input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ strconv.FormatInt(review.ProductID, 10) }/><input type="hidden" name="order_id" value={ strconv.FormatInt(review.OrderID, 10) }/>
                       <label>Rating<select name="rating" required><option value="">Choose a rating</option><option value="5">5 — Loved it</option><option value="4">4 — Very good</option><option value="3">3 — Good</option><option value="2">2 — Needs improvement</option><option value="1">1 — Not satisfied</option></select></label>
                       <label>Review title<input name="title" minlength="2" maxlength="120" required/></label>
                       <label>Your review<textarea name="body" rows="4" minlength="10" maxlength="2000" required></textarea></label>
+                      <label>Photos (optional, up to 4)<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple/><small>JPEG, PNG or WebP · up to 5 MiB each</small></label>
                       <button class="primary-button" type="submit">Submit verified review</button>
                     </form>
                   </div>
@@ -819,7 +820,15 @@ templ LiveAccountDetail(p viewmodels.CustomerPage) {
           if len(p.WrittenReviews) > 0 {
             <div class="review-list">
               for _, review := range p.WrittenReviews {
-                <article><div><b>{ review.ProductName }</b><small>{ review.Created } · { review.Rating }/5 · { review.Status }</small><p><strong>{ review.Title }</strong></p><p>{ review.Body }</p></div></article>
+                <article><div><b>{ review.ProductName }</b><small>{ review.Created } · { review.Rating }/5 · { review.Status }</small><p><strong>{ review.Title }</strong></p><p>{ review.Body }</p>
+                  if len(review.Photos) > 0 {
+                    <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.5rem;">
+                      for _, photo := range review.Photos {
+                        <img src={ photo } alt="Your review photo" width="72" height="72" loading="lazy" style="border-radius:8px;object-fit:cover;border:1px solid #deddd7;"/>
+                      }
+                    </div>
+                  }
+                </div></article>
               }
             </div>
           } else {

@@ -767,6 +767,13 @@ paths:
       responses:
         '202': {description: Accepted for processing}
         default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/seller/pickup-addresses:
+    get:
+      summary: Read seller pickup addresses
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
   /api/v1/mobile/seller/account/avatar:
     delete:
       summary: Delete seller account profile avatar
@@ -801,6 +808,38 @@ paths:
         default: {$ref: '#/components/responses/MobileFailure'}
     get:
       summary: Read customer profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/profile:
+    get:
+      summary: Read ops user profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    patch:
+      summary: Update ops user profile
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/profile/avatar:
+    delete:
+      summary: Delete ops user profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    post:
+      summary: Submit ops user profile avatar
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read ops user profile avatar
       security: [{mobileSession: []}]
       responses:
         '200': {description: Successful operation}
