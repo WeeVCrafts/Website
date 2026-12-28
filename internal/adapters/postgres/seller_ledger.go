@@ -15,15 +15,12 @@ func recordSellerSalesLedger(ctx context.Context, tx pgx.Tx, orderID int64) erro
 			SELECT oi.id AS order_item_id, COALESCE(oi.seller_id,p.seller_id) AS seller_id, oi.line_total_cents AS merchandise_cents,
 			       COALESCE(oi.allocated_discount_cents,0) AS discount_cents,
 			       oi.allocated_discount_cents IS NOT NULL AS allocation_saved,
-			       CASE WHEN oi.checkout_commission_bps IS NULL THEN rule.id ELSE oi.checkout_commission_rule_id END AS commission_rule_id, COALESCE(oi.checkout_commission_bps,rule.percentage_basis_points,0) AS basis_points
+			       CASE WHEN oi.checkout_commission_bps IS NULL THEN rule.rule_id ELSE oi.checkout_commission_rule_id END AS commission_rule_id, COALESCE(oi.checkout_commission_bps,rule.percentage_basis_points,1500) AS basis_points,
+			       COALESCE(NULLIF(oi.checkout_commission_source,'legacy'),rule.source,'default') AS commission_source
 			FROM order_items oi
 			JOIN product_variants pv ON pv.id=oi.variant_id
 			JOIN products p ON p.id=pv.product_id
-			LEFT JOIN LATERAL (
-				SELECT id,percentage_basis_points FROM commission_rules cr
-				WHERE cr.active AND (cr.category_slug IS NULL OR cr.category_slug=p.category_slug)
-				ORDER BY (cr.category_slug IS NOT NULL) DESC,cr.id DESC LIMIT 1
-			) rule ON TRUE
+			LEFT JOIN LATERAL marketplace_commission_rule(p.id, COALESCE(p.seller_id,oi.seller_id)) rule ON TRUE
 			WHERE oi.order_id=$1
 		), earnings AS (
 			SELECT *, merchandise_cents-discount_cents AS gross_cents,

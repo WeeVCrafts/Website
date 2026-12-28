@@ -234,7 +234,7 @@ html { scroll-padding-block: calc(var(--ui-header-height,72px) + 16px) calc(var(
   .storefront-body .gallery > .thumbs button { flex: 0 0 64px; width: 64px; min-height: 64px; }
   .storefront-body .gallery-controls { order: 2; }
   .storefront-body .gallery-caption { order: 3; }
-  .storefront-body .detail-actions > button { padding-inline: 8px; white-space: nowrap; font-size: 14px; gap: 6px; }
+  .storefront-body .detail-actions > button { min-width: 44px; min-height: 44px; padding-inline: 8px; white-space: nowrap; font-size: 14px; gap: 6px; }
   .storefront-body .detail-actions .material-symbols-outlined { font-size: 18px; }
   .storefront-body .mobile-buy-bar { z-index: 55; grid-template-columns: minmax(0,1fr) minmax(0,1fr); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); }
   .mobile-buy-price { display: flex; grid-column: 1/-1; align-items: center; justify-content: space-between; gap: 12px; font: 600 16px/1.5 var(--sans); }

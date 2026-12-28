@@ -37,7 +37,7 @@ templ StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Sectio
 							@HomeSectionEmpty("Available pieces will appear here as the collection grows.")
 						} else if s.Style=="rail" {
 							<div class="home-rail-actions" role="group" aria-label={ "Scroll " + s.Title }><button class="outline-button" type="button" data-rail-direction="-1" aria-controls={ "track-" + s.ID } aria-label={ "Previous " + s.Title }>←</button><button class="outline-button" type="button" data-rail-direction="1" aria-controls={ "track-" + s.ID } aria-label={ "Next " + s.Title }>→</button></div>
-							<div id={ "track-" + s.ID } class="home-arrivals-track" data-rail-track tabindex="0" role="region" aria-label={ s.Title }>
+							<div id={ "track-" + s.ID } class="home-arrivals-track" data-rail-track tabindex="0" role="region" aria-label={ s.Title + " products" }>
 								@HomeProductCards(p.SectionProducts[s.ID])
 							</div>
 						} else {

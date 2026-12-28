@@ -752,8 +752,28 @@ export function CategoriesScreen() {
 }
 
 type CommissionPayload = {
+  Records?: { ID?: string; Name?: string; Category?: string; BasisPoints?: number; Active?: boolean }[];
+  records?: { id?: string; name?: string; category_slug?: string; basis_points?: number; active?: boolean }[];
   Items?: { ID?: string; Name?: string; Category?: string; BasisPoints?: number; Active?: boolean }[];
   items?: { id?: string; name?: string; category_slug?: string; basis_points?: number; active?: boolean }[];
+};
+
+type CommissionException = {
+  id?: number;
+  scope?: 'product' | 'seller' | string;
+  product_id?: number;
+  seller_id?: number;
+  product_name?: string;
+  seller_name?: string;
+  basis_points?: number;
+  active?: boolean;
+  reason?: string;
+};
+
+type CommissionExceptionPayload = {
+  records?: CommissionException[];
+  Records?: CommissionException[];
+  default_basis_points?: number;
 };
 
 export function CommissionsScreen() {
@@ -766,12 +786,20 @@ export function CommissionsScreen() {
   const [basisPoints, setBasisPoints] = useState('1500');
   const [active, setActive] = useState(true);
   const [reason, setReason] = useState('');
+  const [exceptionOpen, setExceptionOpen] = useState(false);
+  const [exceptionScope, setExceptionScope] = useState<'product' | 'seller'>('product');
+  const [exceptionProductID, setExceptionProductID] = useState('');
+  const [exceptionSellerID, setExceptionSellerID] = useState('');
+  const [exceptionBasisPoints, setExceptionBasisPoints] = useState('1500');
+  const [exceptionActive, setExceptionActive] = useState(true);
+  const [exceptionReason, setExceptionReason] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
 
   const query = useWorkspaceQuery<CommissionPayload>('/ops/commissions');
+  const exceptionQuery = useWorkspaceQuery<CommissionExceptionPayload>('/ops/commission-exceptions');
 
   const openCreate = () => {
     setEditId(null);
@@ -842,23 +870,90 @@ export function CommissionsScreen() {
   };
 
   const q = search.trim().toLowerCase();
+  const exceptions = exceptionQuery.data?.records ?? exceptionQuery.data?.Records ?? [];
+
+  const saveException = async () => {
+    setBusy(true);
+    setErr('');
+    setNotice('');
+    try {
+      await request('/ops/commission-exceptions', {
+        method: 'POST',
+        body: {
+          scope: exceptionScope,
+          product_id: exceptionScope === 'product' ? Number(exceptionProductID) : 0,
+          seller_id: Number(exceptionSellerID || 0),
+          basis_points: Number(exceptionBasisPoints || '1500'),
+          active: exceptionActive,
+          reason: exceptionReason.trim() || 'Scoped commission exception',
+        },
+      });
+      hapticSuccess();
+      setNotice(`${exceptionScope === 'product' ? 'Product' : 'Seller'} commission exception saved.`);
+      setExceptionOpen(false);
+      setExceptionProductID('');
+      setExceptionSellerID('');
+      setExceptionReason('');
+      await exceptionQuery.refetch();
+    } catch (e) {
+      hapticError();
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteException = async (item: CommissionException) => {
+    if (!item.id || (item.scope !== 'product' && item.scope !== 'seller')) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await request(`/ops/commission-exceptions/${item.scope}/${item.id}`, { method: 'DELETE' });
+      hapticSuccess();
+      setNotice('Commission exception removed.');
+      await exceptionQuery.refetch();
+    } catch (e) {
+      hapticError();
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
       <SearchField value={search} onChangeText={setSearch} placeholder="Filter commission rules…" />
       <Action compact label="+ New commission rule" onPress={openCreate} />
+      <Action compact secondary label="+ Product / seller exception" onPress={() => setExceptionOpen(true)} />
       <Alert>{err}</Alert>
       <Alert tone="success">{notice}</Alert>
+      <ReadResult query={exceptionQuery} empty="No product or seller exceptions configured.">
+        {() => exceptions.length ? (
+          <Card>
+            <Subheading>Scoped exceptions</Subheading>
+            <Copy>Priority: product, seller, category, then the standard 15% default.</Copy>
+            {exceptions.map((item) => (
+              <View key={`${item.scope}-${item.id}`} style={superStyles.listRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={superStyles.rowTitle}>{item.scope === 'product' ? `Product #${item.product_id}` : `Seller #${item.seller_id}`}</Text>
+                  <Copy>{`${((item.basis_points ?? 1500) / 100).toFixed(2)}% · ${item.active === false ? 'paused' : 'active'}`}</Copy>
+                </View>
+                <Action compact danger label="Remove" disabled={busy} onPress={() => void deleteException(item)} />
+              </View>
+            ))}
+          </Card>
+        ) : null}
+      </ReadResult>
       <ReadResult query={query} empty="No commission rules match.">
         {(data) => {
-          const list = (data.Items ?? data.items ?? []).filter((r: Record<string, unknown>) => {
+          const list = (data.Records ?? data.records ?? data.Items ?? data.items ?? []).filter((r: Record<string, unknown>) => {
             if (!q) return true;
             const t = String(r.Name ?? r.name ?? '').toLowerCase();
             const c = String(r.Category ?? r.category_slug ?? '').toLowerCase();
             return t.includes(q) || c.includes(q);
           });
           if (!list.length) return <Card><Copy>No commission rules match.</Copy></Card>;
-          return list.map((r: Record<string, unknown>, i) => {
+          return list.map((r: Record<string, unknown>, i: number) => {
             const id = String(r.ID ?? r.id ?? i);
             const title = String(r.Name ?? r.name ?? `Rule #${id}`);
             const bp = Number(r.BasisPoints ?? r.basis_points ?? 0);
@@ -898,6 +993,23 @@ export function CommissionsScreen() {
         <Action label={busy ? 'Saving…' : 'Save rule'} disabled={busy || !name.trim()} onPress={() => void saveRule()} />
       </SheetModal>
 
+      <SheetModal visible={exceptionOpen} title="New scoped commission exception" onClose={() => setExceptionOpen(false)}>
+        <ChipBar
+          value={exceptionScope}
+          onChange={(value) => setExceptionScope(value as 'product' | 'seller')}
+          options={[{ label: 'Product', value: 'product' }, { label: 'Seller', value: 'seller' }]}
+        />
+        {exceptionScope === 'product' ? <Field label="Product ID" value={exceptionProductID} onChangeText={setExceptionProductID} keyboardType="number-pad" /> : null}
+        <Field label="Seller ID" value={exceptionSellerID} onChangeText={setExceptionSellerID} keyboardType="number-pad" />
+        <Field label="Basis points (900–1500)" value={exceptionBasisPoints} onChangeText={setExceptionBasisPoints} keyboardType="number-pad" />
+        <View style={workspaceStyles.between}>
+          <Text style={workspaceStyles.emphasis}>Active</Text>
+          <Switch value={exceptionActive} onValueChange={setExceptionActive} trackColor={{ false: colors.border, true: colors.forest }} />
+        </View>
+        <Field label="Audit reason" value={exceptionReason} onChangeText={setExceptionReason} placeholder="Approved seller agreement" />
+        <Action label={busy ? 'Saving…' : 'Save exception'} disabled={busy || (exceptionScope === 'product' ? !exceptionProductID.trim() : !exceptionSellerID.trim())} onPress={() => void saveException()} />
+      </SheetModal>
+
       <ConfirmActionModal
         visible={!!deleteTarget}
         title="Delete commission rule"
@@ -908,6 +1020,79 @@ export function CommissionsScreen() {
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void confirmDelete()}
       />
+    </>
+  );
+}
+
+type PayoutControlPayload = {
+  records?: { seller_id: number; seller_name?: string; weekly_limit_cents?: number; automatic_enabled?: boolean; emergency_paused?: boolean; pause_reason?: string }[];
+  default_weekly_limit_cents?: number;
+  window?: string;
+};
+
+export function PayoutControlsScreen() {
+  const { request } = useAccount();
+  const query = useWorkspaceQuery<PayoutControlPayload>('/ops/payout-controls');
+  const [sellerID, setSellerID] = useState('');
+  const [limitRupees, setLimitRupees] = useState('10000');
+  const [automatic, setAutomatic] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const save = async () => {
+    setBusy(true);
+    setErr('');
+    setNotice('');
+    try {
+      await request('/ops/payout-controls', {
+        method: 'POST',
+        body: {
+          seller_id: Number(sellerID),
+          weekly_limit_cents: Math.max(0, Math.round(Number(limitRupees || '10000') * 100)),
+          automatic_enabled: automatic,
+          emergency_paused: paused,
+          pause_reason: reason.trim(),
+        },
+      });
+      hapticSuccess();
+      setNotice(`Payout control saved for seller #${sellerID}.`);
+      setSellerID('');
+      setReason('');
+      await query.refetch();
+    } catch (e) {
+      hapticError();
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Card accent>
+        <Subheading>Automatic payout guardrails</Subheading>
+        <Copy>Default: ₹10,000 per seller per Wednesday–Tuesday window. Pending, approved and in-flight batches count toward the cap; emergency pause stops dispatch while reconciliation continues.</Copy>
+        <Field label="Seller ID" value={sellerID} onChangeText={setSellerID} keyboardType="number-pad" />
+        <Field label="Weekly limit (₹)" value={limitRupees} onChangeText={setLimitRupees} keyboardType="number-pad" />
+        <View style={workspaceStyles.between}><Text style={workspaceStyles.emphasis}>Automatic payouts enabled</Text><Switch value={automatic} onValueChange={setAutomatic} trackColor={{ false: colors.border, true: colors.forest }} /></View>
+        <View style={workspaceStyles.between}><Text style={workspaceStyles.emphasis}>Emergency pause</Text><Switch value={paused} onValueChange={setPaused} trackColor={{ false: colors.border, true: colors.clay }} /></View>
+        <Field label="Pause / change reason" value={reason} onChangeText={setReason} placeholder="Required when pausing" />
+        <Action label={busy ? 'Saving…' : 'Save payout control'} disabled={busy || !sellerID.trim() || (paused && reason.trim().length < 10)} onPress={() => void save()} />
+      </Card>
+      <Alert>{err}</Alert>
+      <Alert tone="success">{notice}</Alert>
+      <ReadResult query={query} empty="No seller payout controls found.">
+        {(data) => (data.records ?? []).map((item) => (
+          <Card key={item.seller_id}>
+            <View style={workspaceStyles.between}><Subheading>{item.seller_name || `Seller #${item.seller_id}`}</Subheading><StatusBadge status={item.emergency_paused ? 'paused' : item.automatic_enabled === false ? 'manual' : 'active'} /></View>
+            <DetailRow label="Weekly cap" value={money(item.weekly_limit_cents ?? 1000000)} />
+            {item.pause_reason ? <DetailRow label="Reason" value={item.pause_reason} /> : null}
+          </Card>
+        ))}
+      </ReadResult>
     </>
   );
 }

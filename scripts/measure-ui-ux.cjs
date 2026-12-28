@@ -45,7 +45,7 @@ async function main() {
         font:getComputedStyle(document.body).fontFamily
         ,resourceDetails:performance.getEntriesByType('resource').map(entry=>({url:entry.name,bytes:entry.transferSize,start:entry.startTime,end:entry.responseEnd}))
       }));
-      await page.getByRole('button',{name:'Open profile menu',exact:true}).click();await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Account menu',exact:true}).click();await page.keyboard.press('Escape');
       const interaction=await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(window.uiMeasurements.eventMaxMs)))));
       measures.push({route,cache,...metric,eventMaxMs:interaction});
       const name=route==='/'?'home':route.split('/').filter(Boolean).join('-');

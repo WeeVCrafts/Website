@@ -3,7 +3,8 @@ const {chromium} = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {output} = require('./ui-ux-qa-paths.cjs');
-const target = 'http://127.0.0.1:18080';
+const target = process.env.WEEVCRAFTS_PERF_BASE_URL || 'http://127.0.0.1:18080';
+if (!/^http:\/\/127\.0\.0\.1:(?:18080|19080)$/.test(target)) throw new Error('Use the isolated UI QA endpoint.');
 const label = process.argv[2] || 'performance';
 if (!/^[a-z0-9-]+$/.test(label)) throw new Error('Use a simple artifact label.');
 

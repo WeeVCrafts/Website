@@ -29,6 +29,25 @@ const (
 	SearchSortNewest    = "newest"
 )
 
+// regionalSearchAliases keeps discovery useful when a catalog's authoritative
+// product copy is currently English but a customer searches in Hindi or
+// Telugu. The expansion is deliberately small and additive: it normalizes
+// common craft/category terms to the existing indexed vocabulary, never writes
+// translated text into product records, and leaves unknown words untouched.
+var regionalSearchAliases = map[string]string{
+	// Hindi
+	"साबुन": "soap", "हस्तशिल्प": "handmade", "हस्तकला": "handmade",
+	"शिल्प": "craft", "कपड़ा": "textiles", "कपड़े": "textiles", "कपड़े": "textiles",
+	"साड़ी": "saree", "साडी": "saree", "चेन": "jewelry", "आभूषण": "jewelry",
+	"पीतल": "brass", "मिट्टी": "pottery", "कुम्हार": "pottery", "घर": "home",
+	"उपहार": "gift", "बैग": "bag", "मोमबत्ती": "candle", "लकड़ी": "wood",
+	// Telugu
+	"సబ్బు": "soap", "చేతిపని": "handmade", "చేనేత": "handloom", "హస్తకళ": "handmade", "శిల్పం": "craft",
+	"వస్త్రం": "textiles", "చీర": "saree", "నగలు": "jewelry", "ఆభరణాలు": "jewelry",
+	"ఇత్తడి": "brass", "మట్టి": "pottery", "కుండలు": "pottery", "ఇల్లు": "home",
+	"బహుమతి": "gift", "బ్యాగ్": "bag", "కొవ్వొత్తి": "candle", "చెక్క": "wood",
+}
+
 func NewSearchService(repository ports.ProductSearchRepository, cache ports.Cache) *SearchService {
 	return NewSearchServiceWithEngine(repository, cache, nil)
 }
@@ -68,7 +87,7 @@ func (s *SearchService) SearchWithFilters(ctx context.Context, options ports.Pro
 	if options.Offset < 0 || options.Offset > 10000 {
 		options.Offset = 0
 	}
-	options.Query = strings.Join(strings.Fields(options.Query), " ")
+	options.Query = normalizeSearchQuery(options.Query)
 	if len([]rune(options.Query)) > 200 {
 		return nil, 0, nil, fmt.Errorf("search query exceeds 200 characters")
 	}
@@ -114,6 +133,20 @@ func (s *SearchService) SearchWithFilters(ctx context.Context, options ports.Pro
 	s.flight.finish(cacheKey, call, result, err)
 	s.observe(ctx, ports.SearchObservation{Backend: result.Backend, Error: err != nil, Duration: time.Since(started), ResultCount: len(result.Products)})
 	return result.Products, result.Total, result.Facets, err
+}
+
+func normalizeSearchQuery(query string) string {
+	fields := strings.Fields(query)
+	for i, field := range fields {
+		trimmed := strings.Trim(field, ".,!?;:()[]{}\"'“”‘’")
+		if trimmed == "" {
+			continue
+		}
+		if alias, ok := regionalSearchAliases[strings.ToLower(trimmed)]; ok {
+			fields[i] = strings.Replace(field, trimmed, alias, 1)
+		}
+	}
+	return strings.Join(fields, " ")
 }
 
 func (s *SearchService) searchBackend(ctx context.Context, options ports.ProductSearchOptions, cacheKey string) (searchResult, error) {

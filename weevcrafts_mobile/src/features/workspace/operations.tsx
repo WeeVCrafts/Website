@@ -53,6 +53,7 @@ export {
   AuditLogScreen,
   CategoriesScreen,
   CommissionsScreen,
+  PayoutControlsScreen,
   EmailHistoryScreen,
   FulfillmentSetupScreen,
   InsightsScreen,
@@ -434,7 +435,7 @@ function OpsTicketDetail({ ticketId }: { ticketId: string }) {
       const target = new File(dir, `ticket-${ticketId}-${id}-${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}`);
       const headers: Record<string, string> = {};
       if (account?.token) headers.Authorization = `Bearer ${account.token}`;
-      await File.downloadFileAsync(`${catalogOrigin()}/api/v1/support/attachments/${id}`, target, {
+      await File.downloadFileAsync(`${catalogOrigin()}/api/v1/mobile/ops/support/attachments/${id}`, target, {
         headers,
         idempotent: true,
       });
@@ -824,7 +825,7 @@ function OpsOrderDetail({ orderNumber }: { orderNumber: string }) {
       const headers: Record<string, string> = {};
       if (account?.token) headers.Authorization = `Bearer ${account.token}`;
       await File.downloadFileAsync(
-        `${catalogOrigin()}/api/v1/ops/orders/${encodeURIComponent(orderNumber)}/packing-video/${vidId}`,
+        `${catalogOrigin()}/api/v1/mobile/ops/orders/${encodeURIComponent(orderNumber)}/packing-video/${vidId}`,
         target,
         { headers, idempotent: true },
       );

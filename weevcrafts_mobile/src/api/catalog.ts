@@ -12,6 +12,15 @@ export type CatalogPage = {
   facets?: CatalogFacet[];
 };
 
+export type GiftFinderResponse = {
+  occasion: string;
+  max_price_cents: number;
+  postal_code: string;
+  needed_by: string;
+  delivery_status: 'not_checked' | 'delivery_confirmed' | 'delivery_unavailable' | string;
+  products: Product[];
+};
+
 export type PublicCategory = {
   slug: string;
   name: string;
@@ -99,6 +108,7 @@ export type PublicBootstrap = {
 };
 
 export type PublicPolicies = {
+  language?: 'en' | 'hi' | 'te' | string;
   support_email?: string;
   shipping_information?: string;
   sections: { slug: string; title: string; summary: string }[];
@@ -355,6 +365,22 @@ export async function getCatalogPage(
   };
 }
 
+export async function getGiftFinder(
+  input: { occasion?: string; maxPriceRupees?: string; postalCode?: string; neededBy?: string },
+  signal: AbortSignal,
+): Promise<GiftFinderResponse> {
+  const params = new URLSearchParams();
+  if (input.occasion) params.set('occasion', input.occasion);
+  if (input.maxPriceRupees) params.set('max_price', input.maxPriceRupees);
+  if (input.postalCode) params.set('postal_code', input.postalCode);
+  if (input.neededBy) params.set('needed_by', input.neededBy);
+  const result = await fetchJSON('/api/v1/mobile/public/gift-finder?' + params.toString(), signal);
+  if (!isRecord(result) || !isRecord(result.data) || !Array.isArray(result.data.products) || !result.data.products.every(isProduct)) {
+    throw new CatalogError('The marketplace returned an unexpected gift finder response.');
+  }
+  return result.data as unknown as GiftFinderResponse;
+}
+
 export async function getPublicBootstrap(signal: AbortSignal, token?: string): Promise<PublicBootstrap> {
   const result = await fetchJSON('/api/v1/mobile/public/bootstrap?compact=1', signal, token);
   if (!isRecord(result) || !isRecord(result.data) ||
@@ -389,8 +415,8 @@ export async function getPublicMakerDetail(
   return result.data as { maker: PublicMaker; products: Partial<Product>[] };
 }
 
-export async function getPublicPolicies(signal: AbortSignal): Promise<PublicPolicies> {
-  const result = await fetchJSON('/api/v1/mobile/public/policies', signal);
+export async function getPublicPolicies(signal: AbortSignal, language: 'en' | 'hi' | 'te' = 'en'): Promise<PublicPolicies> {
+  const result = await fetchJSON('/api/v1/mobile/public/policies?lang=' + encodeURIComponent(language), signal);
   if (!isRecord(result) || !isRecord(result.data)) {
     throw new CatalogError('Policies could not be loaded.');
   }

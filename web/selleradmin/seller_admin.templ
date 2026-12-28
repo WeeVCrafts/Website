@@ -97,7 +97,7 @@ templ SellerHeader(p viewmodels.SellerAdminPage) {
         <button type="submit" aria-label="Search"><span class="material-symbols-outlined" aria-hidden="true">search</span></button>
       </form>
       if p.CanProductWrite {
-        <a class="seller-button primary sr-header-cta" href="/seller-admin/products/new"><span class="material-symbols-outlined" aria-hidden="true">add</span><span>Add Product</span></a>
+        <a class="seller-button primary sr-header-cta" href="/seller-admin/products/new" aria-label="Add product"><span class="material-symbols-outlined" aria-hidden="true">add</span><span>Add Product</span></a>
       }
       <a class="sr-header-help" href="/seller-admin/onboarding#seller-help" aria-label="Seller Help &amp; Guides" title="Help"><span class="material-symbols-outlined" aria-hidden="true">help</span></a>
       @components.NotificationBell()

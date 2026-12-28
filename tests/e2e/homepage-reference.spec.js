@@ -98,7 +98,7 @@ test('authenticated header retains real cart, wishlist and account actions',asyn
  for(const width of [320,390,768,1024,1536]){
   await page.setViewportSize({width,height:1024});await page.goto('/');await ready(page);await noOverflow(page);
   await expect(page.getByRole('link',{name:'Sign in',exact:true})).toHaveCount(0);
-  await page.getByRole('button',{name:'Open profile menu'}).press('Enter');await expect(page.locator('#profile-dropdown')).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Open profile menu'})).toBeFocused();
+  await page.getByRole('button',{name:'Account menu'}).press('Enter');await expect(page.locator('#profile-dropdown')).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Account menu'})).toBeFocused();
   await expect(page.locator('#cart-count')).toHaveAttribute('aria-label',/^Cart, \d+ items$/);
   if(width>800)await expect(page.locator('#wishlist-count')).toBeVisible();
  }

@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { catalogOrigin, getProduct, getPublicProductDetail, productImageURL, type ProductDeliveryCheck } from '@/api/catalog';
@@ -11,6 +11,12 @@ import { CatalogMessage, money } from '@/features/catalog/catalog-grid';
 import { ProductMedia } from '@/features/catalog/product-media';
 import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
 import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
+import {
+  getGrowthProducts,
+  setGrowthProducts,
+  STORAGE_KEYS,
+  type GrowthProductSnapshot,
+} from '@/platform/storage';
 import { colors, fonts } from '@/ui/theme';
 
 export default function ProductDetailScreen() {
@@ -31,6 +37,9 @@ export default function ProductDetailScreen() {
   const [deliveryResult, setDeliveryResult] = useState<ProductDeliveryCheck | null>(null);
   const [deliveryBusy, setDeliveryBusy] = useState(false);
   const [deliveryErr, setDeliveryErr] = useState('');
+  const [compareSaved, setCompareSaved] = useState(false);
+  const [alertSaved, setAlertSaved] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
 
   const detail = useQuery({
     queryKey: ['product-detail', slug, account?.userId ?? 'guest'],
@@ -52,6 +61,35 @@ export default function ProductDetailScreen() {
     '/customer/reviews',
     account?.role === 'customer',
   );
+
+  const growthScope = account?.userId ? String(account.userId) : 'guest';
+
+  useEffect(() => {
+    if (!detail.data?.product) return;
+    const product = detail.data.product;
+    const snapshot: GrowthProductSnapshot = {
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      image_url: product.image_url,
+      price_cents: product.price_cents,
+      compare_at_cents: product.compare_at_cents,
+      brand: product.brand,
+      category_name: product.category_name,
+      available: product.available,
+      rating: product.rating,
+    };
+    void getGrowthProducts(STORAGE_KEYS.recentlyViewed, growthScope).then((items) => {
+      void setGrowthProducts(
+        STORAGE_KEYS.recentlyViewed,
+        growthScope,
+        [snapshot, ...items.filter((item) => item.slug !== snapshot.slug)],
+      );
+    });
+    void getGrowthProducts(STORAGE_KEYS.compareProducts, growthScope).then((items) => {
+      setCompareSaved(items.some((item) => item.slug === snapshot.slug));
+    });
+  }, [detail.data, growthScope]);
 
   const addBag = useMutation({
     mutationFn: (item: { variant_id: number; quantity: number }) =>
@@ -122,6 +160,61 @@ export default function ProductDetailScreen() {
     } finally {
       void client.invalidateQueries({ queryKey: ['workspace', account.generation, '/customer/wishlist'] });
       setWishBusy(false);
+    }
+  };
+
+  const toggleCompare = async () => {
+    if (!detail.data?.product) return;
+    const product = detail.data.product;
+    const snapshot: GrowthProductSnapshot = {
+      id: product.id,
+      slug: product.slug,
+      name: product.name,
+      image_url: product.image_url,
+      price_cents: product.price_cents,
+      compare_at_cents: product.compare_at_cents,
+      brand: product.brand,
+      category_name: product.category_name,
+      available: product.available,
+      rating: product.rating,
+    };
+    const items = await getGrowthProducts(STORAGE_KEYS.compareProducts, growthScope);
+    if (items.some((item) => item.slug === snapshot.slug)) {
+      await setGrowthProducts(STORAGE_KEYS.compareProducts, growthScope, items.filter((item) => item.slug !== snapshot.slug));
+      setCompareSaved(false);
+      return;
+    }
+    if (items.length >= 3) {
+      setActionErr('You can compare up to three crafts at a time. Remove one to add another.');
+      return;
+    }
+    await setGrowthProducts(STORAGE_KEYS.compareProducts, growthScope, [snapshot, ...items]);
+    setCompareSaved(true);
+    setActionErr('Added to comparison. Open Compare from this screen to review the saved crafts.');
+  };
+
+  const toggleStockAlert = async () => {
+    if (!account || account.role !== 'customer') {
+      router.push('/account');
+      return;
+    }
+    if (alertBusy) return;
+    setAlertBusy(true);
+    setActionErr('');
+    try {
+      if (alertSaved) {
+        await request(`/customer/product-alerts/${detail.data?.product.id}`, { method: 'DELETE' });
+        setAlertSaved(false);
+        setActionMsg('Stock alert removed');
+      } else {
+        await request('/customer/product-alerts', { method: 'POST', body: { product_id: detail.data?.product.id, alert_kind: 'stock' } });
+        setAlertSaved(true);
+        setActionMsg('We will notify you when this craft is back in stock');
+      }
+    } catch (e) {
+      setActionErr((e as Error).message);
+    } finally {
+      setAlertBusy(false);
     }
   };
 
@@ -274,6 +367,25 @@ export default function ProductDetailScreen() {
                 ? `${product.delivery_label || 'Dispatches from artisan studio'} · ${activeAvailable} in stock`
                 : 'Currently out of stock'}
             </Text>
+          </View>
+
+          <View style={styles.growthActions}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: compareSaved }} onPress={() => void toggleCompare()} style={styles.growthButton}>
+              <Feather name="columns" size={15} color={colors.forest} />
+              <Text style={styles.growthButtonText}>{compareSaved ? 'Remove from compare' : 'Compare craft'}</Text>
+            </Pressable>
+            {compareSaved ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push('/compare' as never)} style={styles.growthButton}>
+                <Feather name="arrow-right" size={15} color={colors.forest} />
+                <Text style={styles.growthButtonText}>Open compare</Text>
+              </Pressable>
+            ) : null}
+            {activeAvailable === 0 ? (
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: alertSaved, busy: alertBusy }} onPress={() => void toggleStockAlert()} style={styles.growthButton}>
+                <Feather name="bell" size={15} color={colors.clay} />
+                <Text style={[styles.growthButtonText, { color: colors.clay }]}>{alertSaved ? 'Stock alert on' : 'Notify me when available'}</Text>
+              </Pressable>
+            ) : null}
           </View>
 
           {!isStaff && activeAvailable > 0 ? (
@@ -572,6 +684,9 @@ const styles = StyleSheet.create({
   compareAt: { color: colors.muted, fontFamily: fonts.body, fontSize: 15, textDecorationLine: 'line-through' },
   deliveryRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4 },
   deliveryText: { color: colors.ink, fontFamily: fonts.body, fontSize: 13.5, flex: 1 },
+  growthActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
+  growthButton: { minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 9, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.paper },
+  growthButtonText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 12.5 },
   qtyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
   qtyLabel: { color: colors.ink, fontFamily: fonts.strong, fontSize: 14 },
   qtyStepper: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.paper, borderRadius: 10, padding: 4 },

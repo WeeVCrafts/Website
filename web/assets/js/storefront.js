@@ -1772,6 +1772,107 @@
     schedule();
   }
 
+  function growthStorage(scope) {
+    const key = "weevcrafts.growth.v1:" + (scope && scope !== "0" ? scope : "guest");
+    try { return JSON.parse(global.localStorage.getItem(key) || "{}"); } catch (_) { return {}; }
+  }
+
+  function saveGrowthStorage(scope, value) {
+    try { global.localStorage.setItem("weevcrafts.growth.v1:" + (scope && scope !== "0" ? scope : "guest"), JSON.stringify(value)); } catch (_) { /* Private mode keeps the page usable. */ }
+  }
+
+  function growthSnapshot(root) {
+    if (!root?.dataset.backendProduct) return null;
+    return {
+      slug: root.dataset.backendProduct,
+      name: root.dataset.productName || "Handmade craft",
+      image: root.dataset.productImage || "/assets/images/product-unavailable.svg",
+      price: Number(root.dataset.productPriceCents || 0),
+      compareAt: Number(root.dataset.productCompareAtCents || 0),
+      seller: root.dataset.productSeller || "Indian maker",
+      category: root.dataset.productCategory || "Crafts",
+      available: Number(root.dataset.productAvailable || 0),
+    };
+  }
+
+  function growthCard(product, compact) {
+    const image = esc(product.image || "/assets/images/product-unavailable.svg");
+    const name = esc(product.name || "Handmade craft");
+    const slug = encodeURIComponent(product.slug || "");
+    const price = money(product.price || 0);
+    return '<article class="product-card growth-card"><div class="product-media"><a href="/products/' + slug + '"><img src="' + image + '" alt="' + name + '" loading="lazy" width="320" height="400"/></a></div><div class="product-copy"><h3><a href="/products/' + slug + '">' + name + '</a></h3><p>By ' + esc(product.seller || "Indian maker") + '</p><div class="price"><strong>' + price + '</strong></div>' + (compact ? '' : '<small>' + (product.available > 0 ? 'In stock' : 'Currently unavailable') + '</small>') + '</div></article>';
+  }
+
+  function initGrowthExperiments() {
+    const root = document.querySelector("[data-backend-product]");
+    if (!root) return;
+    const scope = root.dataset.growthScope || "guest";
+    const snapshot = growthSnapshot(root);
+    if (!snapshot) return;
+    const state = growthStorage(scope);
+    state.recent = [snapshot].concat(Array.isArray(state.recent) ? state.recent.filter(item => item && item.slug !== snapshot.slug) : []).slice(0, 8);
+    if (!Array.isArray(state.compare)) state.compare = [];
+    saveGrowthStorage(scope, state);
+
+    const recentSection = document.querySelector("[data-recently-viewed]");
+    const recentGrid = document.querySelector("[data-recently-viewed-grid]");
+    if (recentSection && recentGrid && state.recent.length > 1) {
+      recentGrid.innerHTML = state.recent.slice(1, 5).map(item => growthCard(item, true)).join("");
+      recentSection.hidden = false;
+    }
+
+    const compareButton = document.querySelector("[data-product-compare]");
+    const compareDialog = document.querySelector("[data-growth-compare-dialog]");
+    const compareGrid = document.querySelector("[data-growth-compare-grid]");
+    const renderCompare = () => {
+      const current = growthStorage(scope);
+      const compare = Array.isArray(current.compare) ? current.compare : [];
+      if (compareButton) {
+        const selected = compare.some(item => item.slug === snapshot.slug);
+        compareButton.setAttribute("aria-pressed", String(selected));
+        compareButton.lastChild.textContent = selected ? " Remove from compare" : " Compare craft";
+      }
+      if (compareGrid) compareGrid.innerHTML = compare.length ? compare.map(item => growthCard(item, false)).join("") : '<p class="empty-state">Choose Compare craft on a product page to build a private shortlist.</p>';
+    };
+    renderCompare();
+    document.querySelector("[data-growth-compare-open]")?.addEventListener("click", () => {
+      if (typeof compareDialog?.showModal === "function") compareDialog.showModal();
+      else compareDialog?.setAttribute("open", "");
+      renderCompare();
+    });
+    compareButton?.addEventListener("click", () => {
+      const current = growthStorage(scope);
+      const compare = Array.isArray(current.compare) ? current.compare : [];
+      const existing = compare.some(item => item.slug === snapshot.slug);
+      if (existing) current.compare = compare.filter(item => item.slug !== snapshot.slug);
+      else if (compare.length < 3) current.compare = [snapshot].concat(compare);
+      else { notice("You can compare up to three crafts at a time.", true); return; }
+      saveGrowthStorage(scope, current); renderCompare();
+    });
+    document.querySelector("[data-growth-compare-close]")?.addEventListener("click", () => compareDialog?.close());
+    document.querySelector("[data-clear-growth-history]")?.addEventListener("click", () => {
+      saveGrowthStorage(scope, { recent: [], compare: [] });
+      if (recentSection) recentSection.hidden = true;
+      renderCompare();
+      notice("Recently viewed and compare history cleared.");
+    });
+    document.querySelector("[data-stock-alert]")?.addEventListener("click", async event => {
+      const button = event.currentTarget;
+      if (root.dataset.authenticated !== "true") { promptLogin(global.location.pathname, button); return; }
+      button.disabled = true;
+      const form = new URLSearchParams({ csrf_token: root.dataset.csrfToken || "", intent: button.dataset.alertActive === "true" ? "unsubscribe" : "subscribe" });
+      try {
+        const response = await fetch(button.dataset.stockAlertUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, credentials: "same-origin", body: form });
+        if (!response.ok) throw new Error("The stock alert could not be saved.");
+        const active = button.dataset.alertActive !== "true";
+        button.dataset.alertActive = String(active);
+        button.lastChild.textContent = active ? " Alert on — unsubscribe" : " Notify me when available";
+        notice(active ? "We will notify you when this craft is back in stock." : "Stock alert removed.");
+      } catch (error) { notice(error.message || "The stock alert could not be saved.", true); }
+      finally { button.disabled = false; }
+    });
+  }
+
   async function start() {
     if(document.body.dataset.storefrontPreviewId)return;
     if (/^\/orders\/[^/]+\/confirmation$/.test(global.location.pathname)) {
@@ -1801,6 +1902,7 @@
       } catch (_) { /* The rendered cart is usable without storage. */ }
     }
     bindActions();
+    initGrowthExperiments();
     reconcileWishlistHearts();
     document.addEventListener('htmx:afterSettle', reconcileWishlistHearts);
     document.addEventListener('htmx:historyRestore', reconcileWishlistHearts);

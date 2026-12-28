@@ -68,7 +68,7 @@ if (screenshots) fs.mkdirSync(screenshots, {recursive:true});
    for (const width of [320,390,560,768,820,960,1024,1280,1440]) {
     if (process.env.WEEVCRAFTS_HEADER_VERBOSE) console.log(`${name} ${role}: checking ${width}px`);
     await page.setViewportSize({width,height:900});
-    const profileToggle = page.getByRole('button', {name:'Open profile menu',exact:true});
+    const profileToggle = page.getByRole('button', {name:'Account menu',exact:true});
     await expect(page.locator('#profile-dropdown')).not.toBeVisible();
     await profileToggle.press('Enter');
     await expect(profileToggle).toHaveAttribute('aria-expanded','true');

@@ -325,9 +325,9 @@ func StorefrontSections(p viewmodels.CustomerPage, sections []storefront.Section
 							return templ_7745c5c3_Err
 						}
 						var templ_7745c5c3_Var20 string
-						templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.ResolveAttributeValue(s.Title)
+						templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.ResolveAttributeValue(s.Title + " products")
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/pages/storefront.templ`, Line: 40, Col: 126}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/pages/storefront.templ`, Line: 40, Col: 140}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var20)
 						if templ_7745c5c3_Err != nil {

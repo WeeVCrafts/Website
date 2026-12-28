@@ -4,11 +4,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SignInView } from '@/features/workspace/auth';
-import { roleTitle, sectionTitle, workspaceFor, type Role, type Section } from '@/features/workspace/roles';
+import { roleTitle, workspaceFor, type Role, type Section } from '@/features/workspace/roles';
 import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
 import { AccountAvatar, Action, Alert, ChipBar, Loading, StatusBadge, WorkspacePage } from '@/features/workspace/ui';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
+import { localizedSectionTitle, supportedLanguages, translate, type SupportedLanguage } from '@/i18n';
 
 const SECTION_ICONS: Partial<Record<Section, keyof typeof Feather.glyphMap>> = {
   cart: 'shopping-bag',
@@ -52,6 +53,7 @@ const SECTION_ICONS: Partial<Record<Section, keyof typeof Feather.glyphMap>> = {
   users: 'user-check',
   categories: 'folder',
   commissions: 'sliders',
+  payoutControls: 'shield',
   fulfillmentSetup: 'package',
   shippingReadiness: 'check-square',
   readiness: 'check-circle',
@@ -121,11 +123,11 @@ const GROUPS: { title: string; sections: Section[] }[] = [
   },
 ];
 
-function MenuRow({ section, badgeCount }: { section: Section; badgeCount?: number }) {
+function MenuRow({ section, badgeCount, language }: { section: Section; badgeCount?: number; language: SupportedLanguage }) {
   const icon = SECTION_ICONS[section] ?? 'chevron-right';
   return (
     <Pressable
-      accessibilityRole="button" accessibilityLabel={sectionTitle(section)}
+      accessibilityRole="button" accessibilityLabel={localizedSectionTitle(section, language)}
       onPress={() => {
         hapticLight();
         router.push({ pathname: '/workspace/[section]', params: { section } });
@@ -134,7 +136,7 @@ function MenuRow({ section, badgeCount }: { section: Section; badgeCount?: numbe
     >
       <View style={styles.menuLeft}>
         <Feather name={icon} size={17} color={colors.forest} aria-hidden />
-        <Text style={styles.menuLabel}>{sectionTitle(section)}</Text>
+        <Text style={styles.menuLabel}>{localizedSectionTitle(section, language)}</Text>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {badgeCount && badgeCount > 0 ? (
@@ -150,7 +152,7 @@ function MenuRow({ section, badgeCount }: { section: Section; badgeCount?: numbe
 
 export default function AccountScreen() {
   const { resetToken = '', oobCode = '' } = useLocalSearchParams<{ resetToken?: string; oobCode?: string }>();
-  const { account, avatarVersion, booting, sessionNotice, signOut } = useAccount();
+  const { account, avatarVersion, booting, sessionNotice, signOut, preferredLanguage, setPreferredLanguage } = useAccount();
   const isOps = account?.role === 'shipping_support' || account?.role === 'admin' || account?.role === 'super_admin';
   const opsDash = useWorkspaceQuery<Record<string, number>>('/ops/dashboard', !!isOps);
   const [groupFilter, setGroupFilter] = useState<'all' | 'ops' | 'platform' | 'account'>('all');
@@ -223,7 +225,7 @@ export default function AccountScreen() {
       {role === 'customer' ? (
         <Action
           secondary
-          label="Browse products"
+          label={translate('browseProducts', preferredLanguage)}
           onPress={() => {
             hapticLight();
             router.replace('/');
@@ -261,10 +263,10 @@ export default function AccountScreen() {
           value={groupFilter}
           onChange={setGroupFilter}
           options={[
-            { label: 'All tools', value: 'all' },
-            { label: 'Operations', value: 'ops' },
-            ...(role === 'super_admin' ? [{ label: 'Platform control', value: 'platform' as const }] : []),
-            { label: 'Account', value: 'account' },
+            { label: translate('allTools', preferredLanguage), value: 'all' },
+            { label: translate('operations', preferredLanguage), value: 'ops' },
+            ...(role === 'super_admin' ? [{ label: translate('platformControl', preferredLanguage), value: 'platform' as const }] : []),
+            { label: translate('account', preferredLanguage), value: 'account' },
           ]}
         />
       ) : null}
@@ -305,12 +307,12 @@ export default function AccountScreen() {
         };
         return (
           <View key={group.title} style={styles.group}>
-            <Text style={styles.groupTitle}>{group.title}</Text>
+            <Text style={styles.groupTitle}>{translate(group.title === 'Shopping' ? 'shopping' : group.title === 'Studio tools' ? 'studioTools' : group.title === 'Marketplace operations' ? 'marketplaceOperations' : 'accountPrivacy', preferredLanguage)}</Text>
             <View style={styles.menuCard}>
               {visible.map((section, idx) => (
                 <View key={section}>
                   {idx > 0 ? <View style={styles.divider} /> : null}
-                  <MenuRow section={section} badgeCount={badgeFor(section)} />
+                  <MenuRow section={section} badgeCount={badgeFor(section)} language={preferredLanguage} />
                 </View>
               ))}
             </View>
@@ -329,13 +331,22 @@ export default function AccountScreen() {
         >
           <View style={styles.menuLeft}>
             <Feather name="help-circle" size={17} color={colors.forest} aria-hidden />
-            <Text style={styles.menuLabel}>Buyer protection, policies & FAQ</Text>
+            <Text style={styles.menuLabel}>{translate('buyerProtection', preferredLanguage)}</Text>
           </View>
           <Feather name="chevron-right" size={17} color={colors.muted} aria-hidden />
         </Pressable>
       </View>
 
-      <Action secondary label="Sign out" onPress={() => void signOut()} />
+      <View style={styles.languageCard}>
+        <Text style={styles.groupTitle}>{translate('language', preferredLanguage)}</Text>
+        <ChipBar
+          value={preferredLanguage}
+          onChange={(value) => void setPreferredLanguage(value as SupportedLanguage)}
+          options={supportedLanguages.map((item) => ({ label: item.nativeLabel, value: item.value }))}
+        />
+      </View>
+
+      <Action secondary label={translate('signOut', preferredLanguage)} onPress={() => void signOut()} />
     </WorkspacePage>
   );
 }
@@ -420,6 +431,12 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.03,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
+  },
+  languageCard: {
+    gap: 8,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: colors.surface,
   },
   menuRow: {
     flexDirection: 'row',

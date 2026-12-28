@@ -136,12 +136,16 @@ func TestRoleIsolationAndCSVSafety(t *testing.T) {
 		{"admin denied users", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/users", 403},
 		{"admin denied categories", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/categories", 403},
 		{"admin denied commissions", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/commissions", 403},
+		{"admin denied commission exceptions", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/commission-exceptions", 403},
+		{"admin denied payout controls", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/payout-controls", 403},
 		{"admin denied settings", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/settings", 403},
 		{"admin denied system health", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/system-health", 403},
 		{"admin allowed sellers past guard", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/sellers", 503},
 		// super_admin passes all guards
 		{"super_admin allowed users past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/users", 503},
 		{"super_admin allowed settings past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/settings", 503},
+		{"super_admin allowed commission exceptions past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/commission-exceptions", 503},
+		{"super_admin allowed payout controls past guard", "tok-super", http.MethodGet, "/api/v1/mobile/ops/payout-controls", 503},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,6 +340,22 @@ type testDeliveryChecker struct {
 	gotQty          int
 }
 
+type giftSearchRepo struct {
+	options ports.ProductSearchOptions
+	items   []domaincatalog.Product
+}
+
+func (r *giftSearchRepo) Search(context.Context, string, string, int, int) ([]domaincatalog.Product, int, error) {
+	return r.items, len(r.items), nil
+}
+func (r *giftSearchRepo) SearchBySlugs(context.Context, []string) ([]domaincatalog.Product, error) {
+	return r.items, nil
+}
+func (r *giftSearchRepo) SearchWithOptions(_ context.Context, options ports.ProductSearchOptions) ([]domaincatalog.Product, int, error) {
+	r.options = options
+	return r.items, len(r.items), nil
+}
+
 func (c *testDeliveryChecker) ProductDelivery(_ context.Context, slug string, variant int64, quantity int, pin string) (ports.ProductDeliveryResult, error) {
 	c.gotSlug, c.gotVar, c.gotQty, c.gotPIN = slug, variant, quantity, pin
 	prep := 2
@@ -361,5 +381,31 @@ func TestPublicProductDetailChecksDeliveryPIN(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"state":"available"`) || !strings.Contains(rec.Body.String(), `"rate_cents":8900`) {
 		t.Fatalf("expected live delivery estimate in response, got %s", rec.Body.String())
+	}
+}
+
+func TestPublicGiftFinderAppliesBudgetAndConfirmsDelivery(t *testing.T) {
+	repo := &giftSearchRepo{items: []domaincatalog.Product{
+		{ID: 1, VariantID: 11, Slug: "gift-bowl", Name: "Gift bowl", PriceCents: 120000, Available: 4},
+	}}
+	h := testHandler()
+	h.deps.Search = applicationcatalog.NewSearchService(repo, nil)
+	checker := &testDeliveryChecker{}
+	h.deps.DeliveryChecker = checker
+	neededBy := time.Now().UTC().AddDate(0, 0, 30).Format("2006-01-02")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/mobile/public/gift-finder?occasion=birthday&max_price=1500&postal_code=411001&needed_by="+neededBy, nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", rec.Code, rec.Body.String())
+	}
+	if repo.options.MaxPriceCents != 150000 || !repo.options.InStock || repo.options.Query != "gift" {
+		t.Fatalf("expected server-side gift filters, got %+v", repo.options)
+	}
+	if checker.gotSlug != "gift-bowl" || checker.gotPIN != "411001" {
+		t.Fatalf("expected delivery check for returned product, got %+v", checker)
+	}
+	if !strings.Contains(rec.Body.String(), `"delivery_status":"delivery_confirmed"`) || !strings.Contains(rec.Body.String(), `"slug":"gift-bowl"`) {
+		t.Fatalf("expected confirmed gift response, got %s", rec.Body.String())
 	}
 }

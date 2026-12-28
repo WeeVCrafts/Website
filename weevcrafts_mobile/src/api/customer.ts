@@ -120,6 +120,16 @@ export type OrderDetailResponse = {
         CanCustomerRescheduleNDR?: boolean;
         NDRRequestPending?: boolean;
         LastScanLocation?: string;
+        Items?: { order_item_id: number; Name?: string; SKU?: string; Quantity: number }[];
+      }[];
+      Lines?: {
+        ID: number;
+        Name?: string;
+        Quantity: number;
+        Cancelled?: number;
+        Refunded?: number;
+        CanConfirmOpening?: boolean;
+        CanReturn?: boolean;
       }[];
       Claims?: {
         ID: number;
@@ -237,4 +247,5 @@ export type CustomerProfile = {
   phone_verified: boolean;
   has_avatar: boolean;
   has_password?: boolean;
+  language?: 'en' | 'hi' | 'te' | string;
 };

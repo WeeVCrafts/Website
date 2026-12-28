@@ -1642,7 +1642,7 @@ export function SettlementsScreen() {
       const target = new File(dir, `settlement-${id}-${kind}`);
       const headers: Record<string, string> = {};
       if (account?.token) headers.Authorization = `Bearer ${account.token}`;
-      await File.downloadFileAsync(`${catalogOrigin()}/api/v1/ops/settlements/${id}/evidence/${kind}`, target, {
+      await File.downloadFileAsync(`${catalogOrigin()}/api/v1/mobile/ops/settlements/${id}/evidence/${kind}`, target, {
         headers,
         idempotent: true,
       });

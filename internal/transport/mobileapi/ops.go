@@ -124,6 +124,24 @@ func (h *Handler) serveOps(w http.ResponseWriter, r *http.Request, path string) 
 			h.opsCommissionItem(w, r, s, strings.TrimPrefix(path, "/ops/commissions/"))
 		}
 		return
+	case path == "/ops/commission-exceptions":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsCommissionExceptions(w, r, s)
+		}
+		return
+	case strings.HasPrefix(path, "/ops/commission-exceptions/"):
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsCommissionExceptionItem(w, r, s, strings.TrimPrefix(path, "/ops/commission-exceptions/"))
+		}
+		return
+	case path == "/ops/payout-controls":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.opsPayoutControls(w, r, s)
+		}
+		return
 	case path == "/ops/settings":
 		s, _, ok := h.requireRole(w, r, "super_admin")
 		if ok {
@@ -1402,41 +1420,8 @@ func (h *Handler) opsSettlementsCreate(w http.ResponseWriter, r *http.Request, s
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(4856203)`); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `
-			SELECT seller_id, SUM(gross_cents)::BIGINT, SUM(commission_cents)::BIGINT, SUM(net_cents)::BIGINT, MIN(created_at)::date, MAX(created_at)::date
-			FROM seller_ledger sl
-			WHERE status='open' AND settlement_id IS NULL
-			  AND (sl.order_id IS NULL OR (sl.net_cents<=0 AND EXISTS(SELECT 1 FROM seller_ledger orig WHERE orig.order_id=sl.order_id AND orig.seller_id=sl.seller_id AND orig.entry_type='sale' AND orig.status='settled')) OR marketplace_payout_eligible(sl.order_id, sl.seller_id))
-			  AND NOT EXISTS(SELECT 1 FROM orders o WHERE o.id=sl.order_id AND o.payment_review_required)
-			GROUP BY seller_id HAVING SUM(net_cents)>0 ORDER BY seller_id`)
-		if err != nil {
-			return err
-		}
-		type batch struct {
-			sid, gross, comm, net int64
-			start, end            time.Time
-		}
-		var batches []batch
-		for rows.Next() {
-			var b batch
-			if err := rows.Scan(&b.sid, &b.gross, &b.comm, &b.net, &b.start, &b.end); err != nil {
-				rows.Close()
-				return err
-			}
-			batches = append(batches, b)
-		}
-		rows.Close()
-		for _, b := range batches {
-			var settlementID int64
-			if err := tx.QueryRow(ctx, `INSERT INTO seller_settlements(seller_id,period_start,period_end,gross_cents,commission_cents,net_cents,status) VALUES($1,$2,$3,$4,$5,$6,'pending') RETURNING id`,
-				b.sid, b.start, b.end, b.gross, b.comm, b.net).Scan(&settlementID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `UPDATE seller_ledger SET settlement_id=$1 WHERE seller_id=$2 AND status='open' AND settlement_id IS NULL`, settlementID, b.sid); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := postgres.CreateSettlementBatchesInTx(ctx, tx, s.UserID, r.Header.Get("X-Request-ID"), time.Now())
+		return err
 	})
 	if err != nil {
 		writeError(w, http.StatusConflict, "SETTLEMENT_CREATE_FAILED", "No eligible open seller balances could be batched.")
@@ -1584,8 +1569,8 @@ func (h *Handler) opsSettlementRoute(w http.ResponseWriter, r *http.Request, s p
 			if curRev != rev || st != "approved" || prepBy != s.UserID || appBy == s.UserID || prevKey != "" || amt != net {
 				return ports.ErrForbidden
 			}
-			_, err := tx.Exec(ctx, `UPDATE seller_settlements SET transfer_amount_cents=$2,transfer_date=$3,bank_reference=$4,transfer_evidence_key=$5,transfer_evidence_type=$6,transfer_evidence_bytes=$7,transfer_evidence_sha256=$8,revision=revision+1,updated_at=NOW() WHERE id=$1`,
-				id, amt, tDate, ref, key, ctype, int64(len(raw)), hex.EncodeToString(digest[:]))
+			_, err := tx.Exec(ctx, `UPDATE seller_settlements SET transfer_amount_cents=$2,transfer_date=$3,bank_reference=$4,transfer_evidence_key=$5,transfer_evidence_type=$6,transfer_evidence_bytes=$7,transfer_evidence_sha256=$8,transfer_submitted_by=$9,transfer_submitted_at=NOW(),revision=revision+1,updated_at=NOW() WHERE id=$1`,
+				id, amt, tDate, ref, key, ctype, int64(len(raw)), hex.EncodeToString(digest[:]), s.UserID)
 			return err
 		})
 		if err != nil {
@@ -2201,6 +2186,90 @@ func (h *Handler) opsCommissionItem(w http.ResponseWriter, r *http.Request, s po
 		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "deleted"}})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "PATCH or DELETE required.")
+	}
+}
+
+func (h *Handler) opsCommissionExceptions(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
+	if h.deps.Pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "COMMISSIONS_UNAVAILABLE", "Commission exceptions unavailable.")
+		return
+	}
+	repo := postgres.NewManagementRepository(h.deps.Pool)
+	switch r.Method {
+	case http.MethodGet:
+		items, err := repo.ListCommissionExceptions(r.Context(), s.UserID)
+		if err != nil {
+			mapServiceError(w, err, "Commission exceptions unavailable.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"records": items, "default_basis_points": 1500}})
+	case http.MethodPost:
+		var in postgres.CommissionException
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := repo.SaveCommissionException(r.Context(), s.UserID, in); err != nil {
+			mapServiceError(w, err, "Commission exception could not be saved.")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]string{"status": "saved"}})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET or POST required.")
+	}
+}
+
+func (h *Handler) opsCommissionExceptionItem(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, rawID string) {
+	if h.deps.Pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "COMMISSIONS_UNAVAILABLE", "Commission exceptions unavailable.")
+		return
+	}
+	parts := strings.Split(strings.Trim(rawID, "/"), "/")
+	if len(parts) != 2 {
+		writeError(w, http.StatusBadRequest, "INVALID_EXCEPTION", "Use /commission-exceptions/{product|seller}/{id}.")
+		return
+	}
+	id, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_EXCEPTION", "The exception ID is invalid.")
+		return
+	}
+	if r.Method != http.MethodDelete {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "DELETE required.")
+		return
+	}
+	if err := postgres.NewManagementRepository(h.deps.Pool).DeleteCommissionException(r.Context(), s.UserID, parts[0], id); err != nil {
+		mapServiceError(w, err, "Commission exception could not be deleted.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]string{"status": "deleted"}})
+}
+
+func (h *Handler) opsPayoutControls(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
+	if h.deps.Pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "PAYOUT_CONTROLS_UNAVAILABLE", "Payout controls unavailable.")
+		return
+	}
+	repo := postgres.NewManagementRepository(h.deps.Pool)
+	switch r.Method {
+	case http.MethodGet:
+		items, err := repo.ListPayoutControls(r.Context(), s.UserID)
+		if err != nil {
+			mapServiceError(w, err, "Payout controls unavailable.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"records": items, "default_weekly_limit_cents": int64(1000000), "window": "Wednesday-Tuesday (Asia/Kolkata)"}})
+	case http.MethodPost:
+		var in postgres.PayoutControl
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if err := repo.SavePayoutControl(r.Context(), s.UserID, in); err != nil {
+			mapServiceError(w, err, "Payout control could not be saved.")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"data": map[string]string{"status": "saved"}})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET or POST required.")
 	}
 }
 

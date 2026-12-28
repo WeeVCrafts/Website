@@ -3,7 +3,7 @@
     "name": "WeevCrafts",
     "slug": "weevcrafts-mobile",
     "owner": "weevcrafts",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "weevcrafts",
@@ -22,7 +22,20 @@
     "android": {
       "package": "com.weevcrafts.mobile",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 3
+      "versionCode": 4,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "category": ["BROWSABLE", "DEFAULT"],
+          "data": [
+            { "scheme": "https", "host": "weevcrafts.com", "pathPrefix": "/products" },
+            { "scheme": "https", "host": "www.weevcrafts.com", "pathPrefix": "/products" },
+            { "scheme": "https", "host": "weevcrafts.com", "pathPrefix": "/makers" },
+            { "scheme": "https", "host": "www.weevcrafts.com", "pathPrefix": "/makers" }
+          ]
+        }
+      ]
     },
     "ios": {
       "bundleIdentifier": "com.weevcrafts.mobile",

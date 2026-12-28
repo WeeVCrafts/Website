@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	emailadapter "github.com/wecratfs/commerce/internal/adapters/email"
 	firebaseadapter "github.com/wecratfs/commerce/internal/adapters/firebase"
 	localpayment "github.com/wecratfs/commerce/internal/adapters/localpayment"
+	localpayout "github.com/wecratfs/commerce/internal/adapters/localpayout"
 	"github.com/wecratfs/commerce/internal/adapters/meilisearch"
 	metacloudadapter "github.com/wecratfs/commerce/internal/adapters/metacloud"
 	metricsadapter "github.com/wecratfs/commerce/internal/adapters/metrics"
@@ -31,6 +33,7 @@ import (
 	"github.com/wecratfs/commerce/internal/adapters/photograph"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	razorpayadapter "github.com/wecratfs/commerce/internal/adapters/razorpay"
+	razorpayxpayout "github.com/wecratfs/commerce/internal/adapters/razorpayx"
 	redisadapter "github.com/wecratfs/commerce/internal/adapters/redis"
 	storageadapter "github.com/wecratfs/commerce/internal/adapters/storage"
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
@@ -464,11 +467,6 @@ func main() {
 			return marketplaceRepository.RecoverCheckout(sendCtx, emailSender, cfg.PublicURL)
 		})
 	}
-	if cfg.CheckoutEnabled && cfg.CheckoutRecoveryEmails {
-		worker.RegisterDurablePeriodic(workerContext, 5*time.Minute, "checkout-recovery", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
-			return marketplaceRepository.RecoverCheckout(ctx, emailSender, cfg.PublicURL)
-		})
-	}
 	worker.RegisterDurablePeriodic(workerContext, 30*time.Second, "sms-notifications", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
 		_, err := smsProcessor.Process(ctx, 5)
 		if err != nil {
@@ -488,12 +486,48 @@ func main() {
 		worker.RegisterDurablePeriodic(workerContext, 30*time.Second, "whatsapp-notifications", marketplaceRepository, durableHandlers, durableHandlers["whatsapp-notifications"])
 	}
 	worker.RegisterDurablePeriodic(workerContext, 15*time.Minute, "weekly-settlement-batches", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
-		_, err := postgres.CreateWeeklySettlementBatches(ctx, pool, time.Now())
+		provider := ""
+		if strings.EqualFold(cfg.PayoutMode, "local") {
+			provider = "local"
+		}
+		_, err := postgres.CreateWeeklySettlementBatchesWithProvider(ctx, pool, time.Now(), provider)
 		if err != nil {
 			logger.Warn("weekly settlement batch creation failed", "error", err)
 		}
 		return err
 	})
+	if strings.EqualFold(cfg.PayoutMode, "local") {
+		payoutGateway := localpayout.NewGateway()
+		payoutProvider := cfg.PayoutProvider
+		if payoutProvider == "" {
+			payoutProvider = "local"
+		}
+		payoutDispatcher := postgres.NewPayoutDispatcher(pool, payoutGateway, payoutProvider)
+		worker.RegisterDurablePeriodic(workerContext, time.Minute, "automatic-payout-dispatch", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
+			_, err := payoutDispatcher.Dispatch(ctx, 10)
+			if err != nil {
+				logger.Warn("automatic payout dispatch requires attention", "error", err)
+			}
+			return err
+		})
+		logger.Info("local deterministic payout mode enabled", "provider", payoutProvider)
+	}
+	if strings.EqualFold(cfg.PayoutMode, "provider") && strings.EqualFold(cfg.PayoutProvider, "razorpayx") {
+		if strings.TrimSpace(cfg.RazorpayPayoutKeyID) == "" || strings.TrimSpace(cfg.RazorpayPayoutKeySecret) == "" || strings.TrimSpace(cfg.RazorpayPayoutAccount) == "" || strings.TrimSpace(cfg.RazorpayPayoutWebhookSecret) == "" {
+			logger.Warn("RazorpayX payout mode is configured but payout credentials, debit account or webhook secret are missing; automatic payouts remain disabled")
+		} else {
+			payoutGateway := razorpayxpayout.NewGateway(cfg.RazorpayPayoutKeyID, cfg.RazorpayPayoutKeySecret, cfg.RazorpayPayoutAccount, cfg.RazorpayBaseURL, cfg.RazorpayPayoutBankMode)
+			payoutDispatcher := postgres.NewPayoutDispatcher(pool, payoutGateway, "razorpayx")
+			worker.RegisterDurablePeriodic(workerContext, time.Minute, "automatic-payout-dispatch", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
+				_, err := payoutDispatcher.Dispatch(ctx, 10)
+				if err != nil {
+					logger.Warn("RazorpayX automatic payout dispatch requires attention", "error", err)
+				}
+				return err
+			})
+			logger.Info("RazorpayX automatic payout mode enabled", "provider", "razorpayx", "bank_mode", cfg.RazorpayPayoutBankMode)
+		}
+	}
 	worker.RegisterDurablePeriodic(workerContext, 10*time.Minute, "featured-popularity-refresh", marketplaceRepository, durableHandlers, searchRepository.RefreshFeaturedPopularity)
 	worker.RegisterDurablePeriodic(workerContext, 15*time.Minute, "analytics-refresh", marketplaceRepository, durableHandlers, marketplaceRepository.RefreshFulfillmentAnalytics)
 	worker.RegisterDurablePeriodic(workerContext, time.Minute, "payment-reconciliation", marketplaceRepository, durableHandlers, func(ctx context.Context) error {
@@ -619,6 +653,17 @@ func main() {
 		w.Header().Set("Cache-Control", "public, max-age=3600")
 		_, _ = fmt.Fprintf(w, `{"applinks":{"apps":[],"details":[{"appID":"%s.com.weevcrafts.mobile","paths":["/products/*","/makers/*","/orders/*","/verify-email","/reset-password"]}]}}`, teamID)
 	})
+	mux.HandleFunc("/.well-known/assetlinks.json", func(w http.ResponseWriter, r *http.Request) {
+		fingerprint := strings.TrimSpace(os.Getenv("WECRATFS_ANDROID_SHA256_CERT_FINGERPRINT"))
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if fingerprint == "" {
+			// Keep the well-known URL healthy without asserting an unverified key.
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.weevcrafts.mobile","sha256_cert_fingerprints":[%q]}}]`, fingerprint)
+	})
 	registerRoleGuide(mux)
 	mux.HandleFunc("/feeds/google-merchant.xml", feedHandler)
 	mux.HandleFunc("/api/v1/products", apiHandler.Products)
@@ -686,6 +731,10 @@ func main() {
 		mux.Handle("/api/v1/local/", apiTransport.NewLocalDemoHandler(pool, sessionService))
 	}
 	mux.Handle("/webhooks/razorpay", webhookTransport.NewRazorpayHandler(paymentService))
+	if strings.EqualFold(cfg.PayoutMode, "provider") && strings.EqualFold(cfg.PayoutProvider, "razorpayx") && strings.TrimSpace(cfg.RazorpayPayoutWebhookSecret) != "" {
+		payoutGateway := razorpayxpayout.NewGatewayWithWebhookSecret(cfg.RazorpayPayoutKeyID, cfg.RazorpayPayoutKeySecret, cfg.RazorpayPayoutAccount, cfg.RazorpayBaseURL, cfg.RazorpayPayoutBankMode, cfg.RazorpayPayoutWebhookSecret)
+		mux.Handle(webhookTransport.RazorpayXPayoutCallbackPath, webhookTransport.NewRazorpayXPayoutHandler(payoutGateway, postgres.NewPayoutWebhookRepository(pool)))
+	}
 	mux.Handle(webhookTransport.ResendCallbackPath, webhookTransport.ResendCallback(cfg.ResendWebhookSecret, emailDeliveryRepository.RecordEmailDeliveryEvent))
 	if cfg.WhatsApp.Meta.WebhookVerifyToken != "" || metaAppSecret != "" {
 		mux.Handle(webhookTransport.MetaWhatsAppCallbackPath, webhookTransport.MetaWhatsAppCallback(cfg.WhatsApp.Meta.WebhookVerifyToken, metaAppSecret, whatsAppRepository.RecordWhatsAppDeliveryEvent))
@@ -782,6 +831,7 @@ func main() {
 	portalHandler.SetAuthService(authService)
 	portalHandler.SetSupportAttachmentService(supportAttachmentService)
 	storefrontHandler := webHandlers.NewLiveStorefrontHandler(catalogService, searchService, cartService, orderService, sessionService, pool, cfg.PaymentMode, cfg.RazorpayKeyID, cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "", webHandler, cfg.NoPaymentDemo, cfg.PublicURL, supportAttachmentService)
+	storefrontHandler.SetDeliveryChecker(productDelivery)
 	storefrontHandler.SetCheckoutAvailability(cfg.Environment == "production", cfg.CheckoutEnabled)
 	storefrontHandler.SetCloudflareAnalyticsToken(cfg.CloudflareAnalyticsToken)
 	storefrontHandler.SetProfileStorage(mediaStorage)

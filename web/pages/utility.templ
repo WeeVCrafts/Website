@@ -290,7 +290,7 @@ templ InfoPage(p viewmodels.CustomerPage) {
         <img src="/assets/images/customer/maker-mithila.webp" alt="Madhubani tree painting" width="1254" height="1254"/>
       </div>
       if p.Route == "/faq" {
-        @FaqContent()
+        @FaqContent(p)
       } else if p.Route == "/contact" {
         @ContactContent(p)
       } else if p.Route == "/our-story" || p.Route == "/about" || p.Route == "/sustainability" || p.Route == "/press" || p.Route == "/careers" {
@@ -302,18 +302,12 @@ templ InfoPage(p viewmodels.CustomerPage) {
   }
 }
 
-templ FaqContent() {
+templ FaqContent(p viewmodels.CustomerPage) {
   <div class="faq-list">
-    <details open><summary>How do I know a product is handmade?
-    	@components.Icon("expand_more")</summary><p>Each maker profile shares their location, process and product story.</p></details>
-    <details><summary>How long does delivery take?
-    	@components.Icon("expand_more")</summary><p>Check the product delivery estimate and your saved order tracking updates. Current marketplace instructions appear in <a href="/shipping">shipping information</a>.</p></details>
-    <details><summary>Can I return an order?
-    	@components.Icon("expand_more")</summary><p>Handmade and handloom products are generally not eligible for change-of-mind returns. However, if you receive a damaged, defective, or incorrect product, report it within 48 hours of delivery with unboxing photos or video. See our <a href="/returns-replacements-authenticity">returns &amp; refunds policy</a> to review complete details.</p></details>
-    <details><summary>Do you deliver in India?
-    	@components.Icon("expand_more")</summary><p>We deliver to serviceable PIN codes across India. Check delivery availability on the product page or at checkout.</p></details>
-    <details><summary>How can I sell on Weevcrafts?
-    	@components.Icon("expand_more")</summary><p>Start your seller application and prepare your verification documents.</p></details>
+    for index, item := range faqEntries(p.UserLanguage) {
+      <details open?={ index == 0 }><summary>{ item.Question }
+	    @components.Icon("expand_more")</summary><p>{ item.Answer }</p></details>
+    }
   </div>
   <section class="info-contact-strip">@components.Icon("support_agent")<div><h2>Still need a hand?</h2><p>Our customer care team can help with an order, return or product question.</p></div><a class="primary-button" href="/contact">Contact us</a></section>
 }
@@ -364,30 +358,8 @@ templ StoryContent() {
 
 templ PolicyContent(p viewmodels.CustomerPage) {
   <article class="utility-card policy-copy">
-    if p.Route == "/shipping" {
-      @PolicySection("Domestic delivery", p.ShippingInformation)
-      @PolicySection("Delivery coverage", "Orders are delivered only to serviceable PIN codes within India.")
-      @PolicySection("Careful packing", "Fragile objects receive protective packing, while textiles are folded and wrapped to help them arrive ready to enjoy.")
-    } else if p.Route == "/size-guide" {
-      @PolicySection("Sarees and textiles", "Product pages list the fabric, length, width and care instructions. Handmade pieces may carry small variations.")
-      @PolicySection("Home and decor", "Check the listed dimensions against the space where the piece will live.")
-      @PolicySection("Need help choosing?", "Contact us with the product name and what you are looking for.")
-    } else if p.Route == "/terms" {
-      @PolicySection("Using the marketplace", "Customers provide accurate account details and use the marketplace lawfully. Makers provide honest product information and fulfilment updates.")
-      @PolicySection("Craft and product claims", "Listings should describe materials, origin, dimensions and care accurately.")
-      @PolicySection("Questions and disputes", "Start with customer care so we can understand the situation and help the relevant parties.")
-    } else if p.Route == "/privacy" {
-      @PolicySection("What we use", "Account, delivery, order and preference information helps us provide the service. Support teams only receive the context they need.")
-      @PolicySection("Your profile", "We save your name and phone number as account details. A profile photo is optional and stays private to your signed-in account. You can replace or remove it from Profile.")
-      @PolicySection("Account sign-in", "Google Firebase processes Google sign-in for customers and sellers and may also process account email and password sign-in. Your email and sign-in profile name are shared with this identity service. Profile phone numbers, private photos and commerce records remain in our application storage.")
-      @PolicySection("Optional browser services", "Browser notifications require your permission and use a private delivery token to send generic account-update notices. You can disable them from Notifications. Optional Firebase performance diagnostics collect technical page, device and network information only after you enable them for a visit; we do not add your name, email, phone or order details to diagnostics.")
-      @PolicySection("Account deletion", "Deletion clears your profile phone and photo and removes saved account details. Order, payment and consent history may be retained under the applicable record-retention requirements.")
-      @PolicySection("Your choices", "Visit privacy preferences to review communication choices or request access, correction or deletion.")
-      @PolicySection("Questions or grievances", "Contact our team with a privacy question and we will route it correctly.")
-    } else {
-      @PolicySection("Start with a story", "Explore categories, browse maker storefronts and choose pieces that feel right for your home or wardrobe.")
-      @PolicySection("Shop with confidence", "Product listings include maker information, product details, delivery expectations and care guidance.")
-      @PolicySection("Need anything else?", "Read the FAQs or contact our team.")
+    for _, section := range policySections(p) {
+      @PolicySection(section.Title, section.Copy)
     }
   </article>
 }

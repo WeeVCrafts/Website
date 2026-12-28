@@ -83,28 +83,28 @@ type SellerStaffMember struct {
 }
 
 type ProductDraftInput struct {
-	ShippingParcel         *ParcelDimensions
-	UseSellerParcelDefault bool
-	SearchTags             []string
-	FeaturedPinned         *bool
-	CategorySlugs          []string
-	FeaturedRank           *int
-	Slug                   string
-	BrandSlug              string
-	BrandName              string
-	CategorySlug           string
-	CategoryName           string
-	Name                   string
-	Description            string
-	PriceCents             int64
-	CostPriceCents         *int64
-	CompareAtCents         *int64
-	SKU                    string
-	InitialStock           int
-	PreparationDays        *int
-	Returnable             bool
-	ReturnWindowDays       int
-	DraftStock             *DraftStockChange
+	ShippingParcel           *ParcelDimensions
+	UseSellerParcelDefault   bool
+	SearchTags               []string
+	FeaturedPinned           *bool
+	CategorySlugs            []string
+	FeaturedRank             *int
+	Slug                     string
+	BrandSlug                string
+	BrandName                string
+	CategorySlug             string
+	CategoryName             string
+	Name                     string
+	Description              string
+	PriceCents               int64
+	CostPriceCents           *int64
+	CompareAtCents           *int64
+	SKU                      string
+	InitialStock             int
+	PreparationDays          *int
+	Returnable               bool
+	ReturnWindowDays         int
+	DraftStock               *DraftStockChange
 	DeliveryLabel            string
 	ImageURL                 string
 	ProductType              string
@@ -337,6 +337,7 @@ type Order struct {
 }
 
 type OrderItem struct {
+	ID             int64  `json:"id"`
 	ProductName    string `json:"product_name"`
 	SKU            string `json:"sku"`
 	Quantity       int    `json:"quantity"`

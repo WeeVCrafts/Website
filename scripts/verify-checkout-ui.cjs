@@ -2,14 +2,22 @@ const {chromium}=require('@playwright/test');const assert=require('node:assert/s
 const {output}=require('./ui-ux-qa-paths.cjs');
 async function main(){
  await fs.mkdir(output,{recursive:true});
- const browser=await chromium.launch();const context=await browser.newContext({baseURL:'http://127.0.0.1:18080',viewport:{width:390,height:844}});const page=await context.newPage();
+ const browser=await chromium.launch();const context=await browser.newContext({baseURL:process.env.WEEVCRAFTS_BASE_URL || 'http://127.0.0.1:19080',viewport:{width:390,height:844}});const page=await context.newPage();
  let creations=0;const errors=[];page.on('pageerror',error=>errors.push(error.message));
  try{
   assert((await context.request.post('/api/v1/auth/login',{data:{email:'demo.customer07@weevcrafts.local',password:'WeeVCrafts-Demo-2026!'}})).ok());
   await page.goto('/products/blue-pottery');await page.waitForFunction(()=>window.weevcraftsBackend);
-  await page.locator('.mobile-buy-bar button').last().click();await page.waitForURL(url=>url.pathname==='/checkout');
+  await page.locator('.mobile-buy-bar button').last().click();await page.waitForURL(url=>url.pathname==='/checkout');await page.waitForTimeout(1200);
   const fields={recipient_name:'UI QA Customer',phone:'9876543210',line1:'10 Isolated QA Street',city:'Bengaluru',state:'Karnataka',postal_code:'560034'};
-  for(const [name,value]of Object.entries(fields))await page.locator('#checkout-address-form [name="'+name+'"]').fill(value);
+  const fillAddress=async()=>{
+    const form=page.locator('#checkout-address-form');
+    if(!(await form.isVisible())) {
+      await page.locator('[data-checkout-step="1"]').click();
+      await form.waitFor({state:'visible'});
+    }
+    for(const [name,value]of Object.entries(fields))await form.locator('[name="'+name+'"]').fill(value);
+  };
+  await fillAddress();
   await page.getByRole('button',{name:'Continue to review',exact:true}).click();
   await page.getByRole('heading',{name:'Review and pay',exact:true}).waitFor();
   assert.match(await page.locator('.checkout-card[data-step="2"]').textContent(),/local|simulat/i);
@@ -23,8 +31,8 @@ async function main(){
   const link=page.getByRole('link',{name:'View order',exact:true});await link.click();await page.waitForURL(/\/orders\/[^/]+$/);
   // Fail only the local simulated capture. The saved order must remain pending,
   // and retry must reuse it rather than creating another order.
-  await page.goto('/products/blue-pottery');await page.locator('.mobile-buy-bar button').last().click();await page.waitForURL(url=>url.pathname==='/checkout');
-  for(const [name,value]of Object.entries(fields))await page.locator('#checkout-address-form [name="'+name+'"]').fill(value);
+  await page.goto('/products/blue-pottery');await page.locator('.mobile-buy-bar button').last().click();await page.waitForURL(url=>url.pathname==='/checkout');await page.waitForTimeout(1200);
+  await fillAddress();
   await page.getByRole('button',{name:'Continue to review',exact:true}).click();
   await page.getByRole('heading',{name:'Review and pay',exact:true}).waitFor();
   await page.route('**/api/v1/payments/demo-capture/*',route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":{"message":"QA simulated provider unavailable"}}'}));

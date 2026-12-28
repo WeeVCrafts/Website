@@ -1500,7 +1500,7 @@ func (r *CommerceRepository) GetOrder(ctx context.Context, userID int64, orderNu
 	}
 	detail.ItemProgress = progress
 	for _, x := range progress {
-		detail.Items = append(detail.Items, domaincommerce.OrderItem{ProductName: x.Name, SKU: x.SKU, Quantity: x.Ordered, UnitPriceCents: x.UnitPriceCents, LineTotalCents: x.OriginalCents})
+		detail.Items = append(detail.Items, domaincommerce.OrderItem{ID: x.ID, ProductName: x.Name, SKU: x.SKU, Quantity: x.Ordered, UnitPriceCents: x.UnitPriceCents, LineTotalCents: x.OriginalCents})
 	}
 	fulfillmentRows, err := r.pool.Query(ctx, `
 		SELECT s.display_name, COALESCE(sf.status, 'pending'), COALESCE(sf.carrier, ''), COALESCE(sf.tracking_number, ''),

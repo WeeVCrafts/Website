@@ -772,7 +772,7 @@ func ListingCollections() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "<div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 66, "<div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p><a class=\"text-link\" href=\"/gift-finder\">Find a gift by occasion and budget</a></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

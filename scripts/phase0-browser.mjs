@@ -71,6 +71,18 @@ try {
     console.log(name,'PASS',elapsed,'ms including fonts');
   }
 
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+'/products',{waitUntil:'domcontentloaded',timeout:60000});
+  await page.locator('[data-filter-open]').click();
+  for (const slug of ['crafts','wellness']) {
+    await page.locator(`[data-filter-panel] input[name="category"][value="${slug}"]`).waitFor({state:'visible'});
+  }
+  await page.locator('[data-filter-panel] input[name="category"][value="crafts"]').check();
+  await page.waitForURL(/category=crafts/);
+  assert.ok(await page.locator('.product-card').count() > 0, 'Public stocked category filter should return products');
+  await page.keyboard.press('Escape');
+  console.log('Public populated category filters PASS');
+
   const password=readFileSync('cmd/seed-demo/main.go','utf8').match(/const demoPassword = "([^"]+)"/)[1];
   const credentials={email:'demo.customer02@weevcrafts.local', password};
   const session=readSession(await workspaceRequest('/auth/login',{method:'POST',body:credentials}));

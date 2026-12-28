@@ -26,6 +26,7 @@ templ ProfileEditor(p viewmodels.CustomerPage) {
    <label>Phone number (optional)<input name="phone" value={ p.UserPhone } type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="+91 98765 43210"/><small>Optional — include your country code, for example +91.</small></label>
    <label>Email address<input name="email" type="email" value={ p.UserEmail } disabled/></label>
    <label>Member since<input value={ p.MemberSince } disabled/></label>
+   <label>Language<select name="language"><option value="en" selected?={ p.UserLanguage == "en" }>English</option><option value="hi" selected?={ p.UserLanguage == "hi" }>हिन्दी</option><option value="te" selected?={ p.UserLanguage == "te" }>తెలుగు</option></select><small>Choose English, Hindi or Telugu for supported customer copy.</small></label>
    <button class="primary-button" type="submit">Save changes</button>
   </form>
   <p class="muted">Email changes require verification. Contact support if you need to update your email address.</p>

@@ -105,3 +105,22 @@ Each burst starts all clients together for 30 seconds. Host Node ramps run 60 se
 Across these 154,790 mixed reads there were zero request failures. The first synchronized Docker waves passed at 250 and 500 users with p95 of 398 and 474 ms respectively. The 500-user Docker repeat met each endpoint target but its initial 500 requests separately reached p95 of 753 ms and p99 of 770 ms. The host Go first wave reached 988 and 1,003 ms respectively. The sustained Docker run used `bash scripts/web-burst.sh 500 ramp` with 60 seconds at full load after ramping. Logs remain under `.tmp/web-review/` with prefixes internal8, run8, cooled8, check8, go8 and ramp8.
 
 **Hold for peak latency.** The 250-user host repeat passed. The 500-user Node host tests remained above target, including after cooldown. CPU speed limits varied and the clients differ in implementation. These comparisons cannot attribute all variation to Docker forwarding or the load generator. The synchronized cold start is not consistently below target. These are browsing tests with a small catalogue, not concurrent checkout or production capacity measurements.
+
+## 27 December 2026 · Current candidate isolated burst retest
+
+The current dirty checkout was rebuilt as `weevqa-app:a2716f7` and exercised
+inside the private `weevqa_default` network with the independent burst client.
+The runner was corrected to launch the configured QA image tag instead of the
+container's platform-specific OCI image ID; the application image and runtime
+were unchanged by that harness fix.
+
+| Shape | Users | Duration | Requests | Errors | Worst p95 | Worst p99 | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Cold burst | 500 | 30 s | 12,025 | 0 | 69 ms | 466 ms | PASSED |
+| 30 s ramp + 60 s steady | 500 | 90 s | 30,102 | 0 | 40 ms | 73 ms | PASSED |
+
+Both runs covered the homepage, in-stock catalogue, product detail, search and
+product API paths. This is strong local evidence for the current candidate's
+anonymous browsing path, but it is not a production-capacity result and does
+not cover simultaneous payment or seller operations. Final rollback rehearsal
+and provider/device gates remain separate.

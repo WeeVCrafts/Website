@@ -2,7 +2,7 @@
 const {chromium, request} = require('@playwright/test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const target = 'http://127.0.0.1:18080';
+const target = process.env.WEEVCRAFTS_BASE_URL || 'http://127.0.0.1:19080';
 const {output} = require('./ui-ux-qa-paths.cjs');
 async function main() {
   await fs.mkdir(output,{recursive:true});
@@ -59,7 +59,7 @@ async function main() {
     });
     await check('forced colors and reduced motion retain active controls',async()=>{
       await page.setViewportSize({width:390,height:844});await page.emulateMedia({forcedColors:'active',reducedMotion:'reduce'});await page.goto('/');
-      await page.locator('[data-hero-select="1"]').press('Enter');assert.equal(await page.locator('[data-hero-count]').textContent(),'2 / 3');
+      await page.locator('[data-hero-select="1"]').press('Enter');await page.waitForFunction(()=>document.querySelector('[data-hero-count]')?.textContent==='2 / 5');assert.equal(await page.locator('[data-hero-count]').textContent(),'2 / 5');
       assert.equal(await page.locator('[data-hero-select="1"]').evaluate(element=>getComputedStyle(element).transitionDuration),'0s');
       await page.goto('/products');await page.locator('[data-filter-open]').press('Enter');await page.keyboard.press('Escape');
       await page.emulateMedia({forcedColors:'none',reducedMotion:'no-preference'});
@@ -102,25 +102,25 @@ async function main() {
         return {videoRequests,fixture:'browser-only media plus maintained local video test file'};
       }finally {await mediaContext.close();}
     });
-    await check('seller file preview, invalid type, failure retains retry selection',async()=>{
+    await check('seller file preview, invalid type, failure retains retry action',async()=>{
       const seller=await browser.newContext({baseURL:target,storageState:states.seller,viewport:{width:390,height:844}});
       try {const editor=await seller.newPage();await editor.goto('/seller-admin/products');
         const edit=editor.locator('a[href*="/seller-admin/products/"][href$="/edit"]').first();await edit.click();
         const file=editor.locator('[data-media-file]');await file.setInputFiles({name:'invalid.txt',mimeType:'text/plain',buffer:Buffer.from('QA')});
-        await editor.locator('[data-media-upload]').click();assert.match(await editor.locator('[data-media-status]').textContent(),/JPEG/);
-        await file.setInputFiles('web/assets/images/customer/blue-tote.webp');
-        assert.match(await editor.locator('[data-media-selection] figcaption').textContent(),/blue-tote.webp.*MiB/);
+        const invalid=editor.locator('.sr-progress-queue .sr-upload-row').filter({hasText:'invalid.txt'});
+        await invalid.waitFor();assert.match(await invalid.textContent(),/invalid|JPEG/i);assert(await invalid.getByRole('button',{name:'Retry',exact:true}).isVisible());
         let posts=0;await editor.route('**/api/v1/seller/products/media-url',route=>{posts++;return route.fulfill({status:503,contentType:'application/json',body:'{"message":"QA unavailable"}'});});
-        await editor.locator('[data-media-upload]').click();await editor.waitForFunction(()=>document.querySelector('[data-media-status]').textContent.includes('could not be prepared'));
-        assert.equal(posts,1);assert(await editor.locator('[data-media-upload]').isEnabled());assert(await file.isEnabled());
-        assert.equal(await file.evaluate(input=>input.files[0].name),'blue-tote.webp');
-        return 'No real storage upload or product mutation; prepare failure intercepted';
+        await file.setInputFiles('web/assets/images/customer/blue-tote.webp');
+        const unavailable=editor.locator('.sr-progress-queue .sr-upload-row').filter({hasText:'blue-tote.webp'});
+        await unavailable.waitFor();await editor.waitForFunction(()=>Array.from(document.querySelectorAll('.sr-progress-queue .sr-upload-row')).some(row=>row.textContent.includes('blue-tote.webp')&&/rejected|unavailable|could not/i.test(row.textContent)));
+        assert.equal(posts,1);assert(await unavailable.getByRole('button',{name:'Retry',exact:true}).isVisible());
+        return 'No real storage upload or product mutation; invalid type and prepare failure retain retry actions';
       }finally {await seller.close();}
     });
     await check('current role fields, permission summary and audit table keep native semantics',async()=>{
       const admin=await browser.newContext({baseURL:target,storageState:states.super,viewport:{width:390,height:844}});
       try {const roles=await admin.newPage();await roles.goto('/super-admin/users');
-        const values=await roles.locator('.role-assignment-form select[name="role"]').first().locator('option').evaluateAll(options=>options.map(option=>option.value));
+        const values=await roles.locator('.role-user-create-form select[name="role"]').first().locator('option').evaluateAll(options=>options.map(option=>option.value));
         assert.deepEqual(values,['customer','seller','admin','super_admin']);
         await roles.goto('/super-admin/roles');await roles.getByText('Role permissions',{exact:true}).click();
         const matrix=roles.locator('.ui-table-region[aria-label="Role and permission matrix"]');
@@ -132,11 +132,17 @@ async function main() {
         await roles.screenshot({path:output+'/role-permissions-390.png'});
       }finally {await admin.close();}
     });
-    await check('owned seller order detail, print actions, reflow and full font fallback',async()=>{
+    await check('seller order workspace, documents, reflow and full font fallback',async()=>{
       const seller=await browser.newContext({baseURL:target,storageState:states.seller});
       try {const detail=await seller.newPage();assert.equal((await detail.goto('/seller-admin/orders/WCDEMO1001')).status(),200);
-        assert.equal(await detail.locator('[data-print-kind]').count(),3);
-        assert(await detail.locator('.ui-table-region[aria-label="Seller order items"] th[scope="col"]').count()>0);
+        assert(await detail.locator('[data-order-workspace]').isVisible());
+        assert.equal(await detail.locator('.commerce-tabs a').count(),5);
+        assert(await detail.locator('.ui-table-region[aria-label="Order item quantities"] th[scope="col"]').count()>0);
+        const documents=detail.locator('.commerce-tabs a').filter({hasText:'Documents'});assert.equal(await documents.count(),1);
+        await documents.click();await detail.waitForURL(/tab=documents/);
+        assert.equal((await detail.locator('.commerce-tabs a[aria-current="page"]').textContent()).trim(),'Documents');
+        assert(await detail.locator('.fulfillment-operations').isVisible());
+        assert.match(await detail.locator('.fulfillment-operations').textContent(),/Invoices|documents/i);
         for(const width of [320,360,390,430,768,1024,1440]) {await detail.setViewportSize({width,height:844});assert.equal(await detail.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);}
         await detail.setViewportSize({width:390,height:844});await detail.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
         const violations=await detail.evaluate(async()=> (await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21aa','wcag22aa']}})).violations.map(item=>item.id));assert.deepEqual(violations,[]);
@@ -145,7 +151,7 @@ async function main() {
         assert(resources.some(url=>url.includes('inter-latin.woff2')));assert(resources.some(url=>url.includes('inter-variable.woff2')));
         assert.equal(new Set(resources).size,resources.length,'Font preload/CSS URLs must not duplicate');
         await detail.screenshot({path:output+'/seller-order-detail-390.png'});
-        return {widths:7,print:'controls present; native print dialog not driven',font:'Latin fast path plus full supported-character fallback'};
+        return {widths:7,documents:'seller-scoped documents tab rendered; payment-gated invoice state checked',font:'Latin fast path plus full supported-character fallback'};
       }finally {await seller.close();}
     });
     await check('notification read/unread text, scoped action and foreign-owner rejection',async()=>{
@@ -163,7 +169,7 @@ async function main() {
         const csrf=await foreign.locator('form[action="/logout"] [name="csrf_token"]').first().inputValue();
         // The current server uses 404 to avoid disclosing another owner's row.
         assert.equal((await other.request.post('/notifications/read',{form:{notification_id:id,csrf_token:csrf},maxRedirects:0})).status(),404);
-        await item.getByRole('button',{name:'Mark as read',exact:true}).click();await view.waitForURL('**/notifications');
+        await item.getByRole('button',{name:/Mark as read/}).click();await view.waitForURL('**/notifications');
         await view.locator('.notification-card').filter({has:view.getByRole('heading',{name:'UI QA unread state',exact:true})}).locator('.notification-read').waitFor();
       }finally {await inbox.close();await other.close();}
     });

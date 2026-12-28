@@ -37,6 +37,8 @@ func (h *Handler) servePublic(w http.ResponseWriter, r *http.Request, path strin
 		h.publicBrands(w, r)
 	case path == "/public/search/suggest":
 		h.publicSearchSuggest(w, r)
+	case path == "/public/gift-finder":
+		h.publicGiftFinder(w, r)
 	case strings.HasPrefix(path, "/public/products/"):
 		slug := strings.TrimPrefix(path, "/public/products/")
 		h.publicProductDetail(w, r, slug)
@@ -47,6 +49,104 @@ func (h *Handler) servePublic(w http.ResponseWriter, r *http.Request, path strin
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Public mobile endpoint not found.")
 	}
+}
+
+// publicGiftFinder keeps gifting discovery server-authoritative. Budget and
+// stock are applied by the catalogue search service, while a postal code and
+// needed-by date cause each returned product to be checked by the configured
+// delivery reader before it is marked confirmed.
+func (h *Handler) publicGiftFinder(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Search == nil {
+		writeError(w, http.StatusServiceUnavailable, "SEARCH_UNAVAILABLE", "Gift finder is temporarily unavailable.")
+		return
+	}
+	query := r.URL.Query()
+	occasion := strings.ToLower(strings.TrimSpace(query.Get("occasion")))
+	maxPrice, _ := strconv.ParseInt(strings.TrimSpace(query.Get("max_price_cents")), 10, 64)
+	if maxPrice == 0 {
+		if rupees, parseErr := strconv.ParseInt(strings.TrimSpace(query.Get("max_price")), 10, 64); parseErr == nil && rupees > 0 {
+			maxPrice = rupees * 100
+		}
+	}
+	if maxPrice < 0 {
+		maxPrice = 0
+	}
+	postalCode := strings.TrimSpace(query.Get("postal_code"))
+	neededByRaw := strings.TrimSpace(query.Get("needed_by"))
+	var neededBy time.Time
+	if neededByRaw != "" {
+		parsed, err := time.Parse("2006-01-02", neededByRaw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_NEEDED_BY", "Use a needed-by date in YYYY-MM-DD format.")
+			return
+		}
+		neededBy = parsed.UTC()
+		if neededBy.Before(time.Now().UTC().Truncate(24 * time.Hour)) {
+			writeError(w, http.StatusBadRequest, "INVALID_NEEDED_BY", "The needed-by date must be today or later.")
+			return
+		}
+	}
+	if postalCode != "" && (len(postalCode) != 6 || postalCode[0] == '0' || strings.Trim(postalCode, "0123456789") != "") {
+		writeError(w, http.StatusBadRequest, "INVALID_POSTAL_CODE", "Enter a six-digit Indian PIN code.")
+		return
+	}
+	occasionQuery := map[string]string{
+		"birthday":     "gift",
+		"housewarming": "home",
+		"wedding":      "gift",
+		"thank-you":    "gift",
+		"thank_you":    "gift",
+	}[occasion]
+	searchOptions := ports.ProductSearchOptions{
+		Query: occasionQuery, MaxPriceCents: maxPrice, InStock: true, DatabaseOnly: true,
+		Sort: "price_asc", Limit: 12,
+	}
+	products, total, _, err := h.deps.Search.SearchWithFilters(r.Context(), searchOptions)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "SEARCH_UNAVAILABLE", "Gift finder is temporarily unavailable.")
+		return
+	}
+	// Occasion vocabulary is advisory. If the indexed catalogue has no exact
+	// occasion matches, keep the budget/stock promise and return curated
+	// in-stock alternatives rather than an avoidable blank state.
+	if total == 0 && occasionQuery != "" {
+		searchOptions.Query = ""
+		products, _, _, err = h.deps.Search.SearchWithFilters(r.Context(), searchOptions)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "SEARCH_UNAVAILABLE", "Gift finder is temporarily unavailable.")
+			return
+		}
+	}
+	status := "not_checked"
+	if postalCode != "" && !neededBy.IsZero() {
+		status = "delivery_unavailable"
+		confirmed := make([]domaincatalog.Product, 0, len(products))
+		for _, product := range products {
+			if h.deps.DeliveryChecker == nil {
+				continue
+			}
+			result, deliveryErr := h.deps.DeliveryChecker.ProductDelivery(r.Context(), product.Slug, product.VariantID, 1, postalCode)
+			if deliveryErr != nil || !strings.EqualFold(result.State, "available") {
+				continue
+			}
+			prepDays := 0
+			if result.PreparationDays != nil {
+				prepDays = *result.PreparationDays
+			}
+			readyBy := time.Now().UTC().AddDate(0, 0, prepDays+result.TransitDays)
+			if !readyBy.After(neededBy.Add(24 * time.Hour)) {
+				confirmed = append(confirmed, product)
+			}
+		}
+		products = confirmed
+		if len(products) > 0 {
+			status = "delivery_confirmed"
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
+		"occasion": occasion, "max_price_cents": maxPrice, "postal_code": postalCode,
+		"needed_by": neededByRaw, "delivery_status": status, "products": products,
+	}})
 }
 
 func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +229,7 @@ func (h *Handler) publicBootstrap(w http.ResponseWriter, r *http.Request) {
 			"categories":          categories,
 			"hero_slides":         heroSlides,
 			"hero_motion":         heroConfig.HeroMotion,
+			"supported_languages": []map[string]string{{"code": "en", "label": "English"}, {"code": "hi", "label": "हिन्दी"}, {"code": "te", "label": "తెలుగు"}},
 			"settings": map[string]any{
 				"support_email":        settings.SupportEmail,
 				"shipping_information": settings.ShippingInformation,
@@ -628,21 +729,95 @@ func (h *Handler) publicPolicies(w http.ResponseWriter, r *http.Request) {
 			settings = s
 		}
 	}
+	language := publicLanguage(r)
+	sections, faq := localizedPublicPolicies(language)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
+			"language":             language,
 			"support_email":        settings.SupportEmail,
-			"shipping_information": settings.ShippingInformation,
-			"sections": []map[string]string{
-				{"slug": "shipping", "title": "Shipping & Handcrafted Dispatch", "summary": "Items ship directly from artisan studios across India. Parcel delivery quotes calculate per craft weight & destination PIN code."},
-				{"slug": "returns", "title": "Returns, Claims & Cancellations", "summary": "Eligible handloom & ceramic items accept damage, defect, or mismatch claims within the live policy window with photographic evidence."},
+			"shipping_information": localizedShippingInformation(settings.ShippingInformation, language),
+			"sections":             sections,
+			"faq":                  faq,
+		},
+	})
+}
+
+func publicLanguage(r *http.Request) string {
+	value := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang")))
+	if value == "" {
+		value = strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Accept-Language"), ",")[0]))
+		value = strings.Split(value, "-")[0]
+	}
+	switch value {
+	case "hi", "te":
+		return value
+	default:
+		return "en"
+	}
+}
+
+func localizedShippingInformation(value, language string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	switch language {
+	case "hi":
+		return "सामान भारत भर के कारीगर स्टूडियो से भेजे जाते हैं। पार्सल डिलीवरी का अनुमान वस्तु के वजन और आपके PIN कोड के आधार पर निकाला जाता है।"
+	case "te":
+		return "వస్తువులు భారతదేశంలోని కళాకారుల స్టూడియోల నుంచి నేరుగా పంపబడతాయి. పార్సెల్ డెలివరీ అంచనా వస్తువు బరువు మరియు మీ PIN కోడ్ ఆధారంగా లెక్కించబడుతుంది."
+	default:
+		return "Items ship directly from artisan studios across India. Parcel delivery quotes calculate per craft weight and destination PIN code."
+	}
+}
+
+func localizedPublicPolicies(language string) ([]map[string]string, []map[string]string) {
+	copy := map[string]struct {
+		sections []map[string]string
+		faq      []map[string]string
+	}{
+		"en": {
+			sections: []map[string]string{
+				{"slug": "shipping", "title": "Shipping & Handcrafted Dispatch", "summary": "Items ship directly from artisan studios across India. Parcel delivery quotes calculate per craft weight and destination PIN code."},
+				{"slug": "returns", "title": "Returns, Claims & Cancellations", "summary": "Eligible handloom and ceramic items accept damage, defect, or mismatch claims within the live policy window with photographic evidence."},
 				{"slug": "sustainability", "title": "Artisan Craft & Sustainability", "summary": "Every purchase sustains natural dyes, hand-spun fibres, small-batch kilns, and verified rural craftspeople."},
 				{"slug": "privacy", "title": "Privacy & Data Rights", "summary": "Manage consents, marketing preferences, export requests, and account deletion directly in Privacy Center."},
 			},
-			"faq": []map[string]string{
-				{"q": "How do I track an order shipped by an artisan?", "a": "Open Orders -> tap your order -> open Tracking & Packages to see courier AWB scans and delivery updates."},
-				{"q": "Can I combine items from multiple makers?", "a": "Yes! Multi-maker carts automatically split into tracked maker packages at checkout with transparent per-studio shipping quotes."},
-				{"q": "How do I sell on WeevCrafts?", "a": "Register with the Seller studio account flow in the app, verify your phone via OTP, and complete your storefront & bank setup."},
+			faq: []map[string]string{
+				{"q": "How do I track an order shipped by an artisan?", "a": "Open Orders, tap your order, and open Tracking & Packages to see courier AWB scans and delivery updates."},
+				{"q": "Can I combine items from multiple makers?", "a": "Yes. Multi-maker carts split into tracked maker packages at checkout with transparent per-studio shipping quotes."},
+				{"q": "How do I sell on WeevCrafts?", "a": "Register through the Seller studio flow, verify your phone by OTP, and complete your storefront and bank setup."},
 			},
 		},
-	})
+		"hi": {
+			sections: []map[string]string{
+				{"slug": "shipping", "title": "शिपिंग और हस्तनिर्मित डिस्पैच", "summary": "सामान भारत भर के कारीगर स्टूडियो से सीधे भेजे जाते हैं। पार्सल डिलीवरी का अनुमान वस्तु के वजन और गंतव्य PIN कोड के आधार पर निकाला जाता है।"},
+				{"slug": "returns", "title": "रिटर्न, दावे और रद्दीकरण", "summary": "योग्य हथकरघा और सिरेमिक वस्तुओं के लिए नीति अवधि में नुकसान, खराबी या गलत वस्तु के दावे फोटो प्रमाण के साथ स्वीकार किए जाते हैं।"},
+				{"slug": "sustainability", "title": "कारीगर शिल्प और स्थिरता", "summary": "हर खरीद प्राकृतिक रंगों, हाथ से काते रेशों, छोटे बैच की भट्टियों और सत्यापित ग्रामीण कारीगरों को सहारा देती है।"},
+				{"slug": "privacy", "title": "गोपनीयता और डेटा अधिकार", "summary": "सहमति, मार्केटिंग विकल्प, डेटा निर्यात और खाता हटाने के अनुरोध सीधे प्राइवेसी सेंटर में प्रबंधित करें।"},
+			},
+			faq: []map[string]string{
+				{"q": "कारीगर द्वारा भेजे गए ऑर्डर को कैसे ट्रैक करें?", "a": "Orders खोलें, अपना ऑर्डर चुनें और Tracking & Packages खोलकर कूरियर AWB स्कैन और डिलीवरी अपडेट देखें।"},
+				{"q": "क्या मैं कई कारीगरों की वस्तुएं एक साथ मंगा सकता हूं?", "a": "हां। चेकआउट पर कई कारीगरों वाली कार्ट अलग-अलग ट्रैक किए गए पैकेज में बंटती है और हर स्टूडियो की शिपिंग लागत साफ दिखाई जाती है।"},
+				{"q": "WeevCrafts पर कैसे बेचें?", "a": "Seller studio flow से पंजीकरण करें, OTP से फोन सत्यापित करें और अपनी स्टोरफ्रंट तथा बैंक जानकारी पूरी करें।"},
+			},
+		},
+		"te": {
+			sections: []map[string]string{
+				{"slug": "shipping", "title": "షిప్పింగ్ మరియు హస్తకళ డిస్పాచ్", "summary": "వస్తువులు భారతదేశంలోని కళాకారుల స్టూడియోల నుంచి నేరుగా పంపబడతాయి. పార్సెల్ డెలివరీ అంచనా వస్తువు బరువు మరియు గమ్యస్థాన PIN కోడ్ ఆధారంగా లెక్కించబడుతుంది."},
+				{"slug": "returns", "title": "రిటర్న్‌లు, క్లెయిమ్‌లు మరియు రద్దులు", "summary": "అర్హత ఉన్న హ్యాండ్‌లూమ్ మరియు సిరామిక్ వస్తువులకు విధాన కాలంలో నష్టం, లోపం లేదా తప్పు వస్తువు క్లెయిమ్‌లను ఫోటో ఆధారాలతో స్వీకరిస్తాము."},
+				{"slug": "sustainability", "title": "కళాకారుల శిల్పం మరియు స్థిరత్వం", "summary": "ప్రతి కొనుగోలు సహజ రంగులు, చేతితో నేసిన తంతువులు, చిన్న బ్యాచ్ భట్టీలు మరియు ధృవీకరించిన గ్రామీణ కళాకారులకు మద్దతు ఇస్తుంది."},
+				{"slug": "privacy", "title": "గోప్యత మరియు డేటా హక్కులు", "summary": "సమ్మతులు, మార్కెటింగ్ ఎంపికలు, డేటా ఎగుమతి మరియు ఖాతా తొలగింపు అభ్యర్థనలను Privacy Centerలో నిర్వహించండి."},
+			},
+			faq: []map[string]string{
+				{"q": "కళాకారుడు పంపిన ఆర్డర్‌ను ఎలా ట్రాక్ చేయాలి?", "a": "Orders తెరిచి, మీ ఆర్డర్‌ను ఎంచుకుని, Tracking & Packagesలో కూరియర్ AWB స్కాన్‌లు మరియు డెలివరీ నవీకరణలను చూడండి."},
+				{"q": "వేర్వేరు కళాకారుల వస్తువులను ఒకే ఆర్డర్‌లో కలపవచ్చా?", "a": "అవును. చెక్‌అవుట్‌లో బహుళ కళాకారుల కార్ట్ ట్రాక్ చేయగల ప్యాకేజీలుగా విడిపోతుంది; ప్రతి స్టూడియో షిప్పింగ్ ఖర్చు స్పష్టంగా చూపబడుతుంది."},
+				{"q": "WeevCraftsలో ఎలా అమ్మాలి?", "a": "Seller studio ద్వారా నమోదు చేసి, OTPతో ఫోన్ ధృవీకరించి, మీ స్టోర్‌ఫ్రంట్ మరియు బ్యాంక్ సెటప్ పూర్తి చేయండి."},
+			},
+		},
+	}
+	selected, ok := copy[language]
+	if !ok {
+		selected = copy["en"]
+	}
+	return selected.sections, selected.faq
 }

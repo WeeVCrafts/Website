@@ -3,8 +3,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {output}=require('./ui-ux-qa-paths.cjs');
-const target=process.env.WEEVCRAFTS_BASE_URL||'http://127.0.0.1:18080';
-if(target!=='http://127.0.0.1:18080')throw new Error('Auth checks require the isolated UI QA preview.');
+const target=process.env.WEEVCRAFTS_BASE_URL||'http://127.0.0.1:19080';
+if(!/^http:\/\/127\.0\.0\.1:(?:18080|19080)$/.test(target))throw new Error('Auth checks require the isolated local UI QA preview.');
 const report={target,browsers:{},scope:'Public discovery and existing protected actions; demo fixtures/intercepted failures only.'};
 async function main(){
  await fs.mkdir(output,{recursive:true});
@@ -43,8 +43,10 @@ async function main(){
    for(const protectedRoute of ['/account','/orders','/wishlist']){
     const response=await context.request.get(protectedRoute,{maxRedirects:0});assert.equal(response.status(),303);
    }
-   // The isolated preview retains the current closed checkout release gate.
-   assert.equal((await context.request.get('/checkout',{maxRedirects:0})).status(),503);
+   // A guest may discover checkout, but a protected checkout session redirects to sign-in.
+   const checkoutResponse=await context.request.get('/checkout',{maxRedirects:0});
+   assert.equal(checkoutResponse.status(),303);
+   assert.match(checkoutResponse.headers().location||'',/^\/login\?next=%2Fcheckout/);
    assert.equal((await context.request.get('/api/v1/orders')).status(),401);
   });
   await check('login/signup navigation keeps return path; account exit never gates browsing',async()=>{
@@ -113,7 +115,7 @@ async function main(){
     await create.getByLabel('Email address',{exact:true}).fill('ui-auth-review-'+Date.now()+'@weevcrafts.local');
     await create.getByLabel('Phone number',{exact:true}).fill('9876543210');
     await create.getByLabel('Password',{exact:true}).fill('WeeVCrafts-Demo-2026!');
-    await create.locator('[name=consent]').check();
+    await create.locator('[data-backend-auth=register] [name=consent]').check();
     await create.locator('[data-backend-auth=register]').getByRole('button',{name:'Create account',exact:true}).click();
     await create.waitForURL(target+'/products/blue-tote',{timeout:30000});
     await expect(create.locator('form[action="/logout"]').first()).toBeAttached();

@@ -101,6 +101,19 @@ func TestSearchServiceUsesEngineAndHydratesFromDatabase(t *testing.T) {
 	}
 }
 
+func TestSearchServiceExpandsRegionalCraftTermsBeforeIndexLookup(t *testing.T) {
+	repository := &searchRepository{hydrated: []domain.Product{{Slug: "handloom-saree"}}}
+	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"handloom-saree"}, Total: 1}}
+	service := NewSearchServiceWithEngine(repository, nil, engine)
+
+	if _, _, err := service.Search(context.Background(), "చేనేత साड़ी", "", 24, 0); err != nil {
+		t.Fatalf("regional search: %v", err)
+	}
+	if engine.calls != 1 || engine.request.Query != "handloom saree" {
+		t.Fatalf("regional terms were not expanded: calls=%d query=%q", engine.calls, engine.request.Query)
+	}
+}
+
 func TestSearchServiceUsesDatabaseForEmptyQueryOrDatabaseOnly(t *testing.T) {
 	repository := &searchRepository{searchProducts: []domain.Product{{Slug: "soap"}}, searchTotal: 1}
 	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"soap"}, Total: 1}}

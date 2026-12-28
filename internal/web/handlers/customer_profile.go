@@ -256,7 +256,11 @@ func (h *LiveStorefrontHandler) saveCustomerProfile(w http.ResponseWriter, r *ht
 		return
 	}
 	name, phone := strings.TrimSpace(r.Form.Get("name")), strings.TrimSpace(r.Form.Get("phone"))
-	if !validProfile(name, phone) {
+	language := strings.TrimSpace(strings.ToLower(r.Form.Get("language")))
+	if language == "" {
+		language = "en"
+	}
+	if !validProfile(name, phone) || (language != "en" && language != "hi" && language != "te") {
 		h.profileError(w, r, "Enter a name of 2 to 100 characters. Phone is optional (7 to 15 digits if provided).", 422)
 		return
 	}
@@ -320,8 +324,8 @@ func (h *LiveStorefrontHandler) saveCustomerProfile(w http.ResponseWriter, r *ht
 			return ports.ErrForbidden
 		}
 		if _, err := tx.Exec(ctx, `UPDATE users
-			SET display_name=$1,phone=$2,phone_verified_at=CASE WHEN phone IS DISTINCT FROM $2 THEN NULL ELSE phone_verified_at END,updated_at=NOW()
-			WHERE id=$3`, name, phone, userID); err != nil {
+			SET display_name=$1,phone=$2,preferred_language=$4,phone_verified_at=CASE WHEN phone IS DISTINCT FROM $2 THEN NULL ELSE phone_verified_at END,updated_at=NOW()
+			WHERE id=$3`, name, phone, userID, language); err != nil {
 			return err
 		}
 		if remove {
@@ -424,8 +428,8 @@ func (h *LiveStorefrontHandler) CleanupAvatars(ctx context.Context) error {
 
 // A minimal identity summary is needed on every storefront page; loading all
 // orders and addresses solely for the header would expose and query too much.
-func (h *LiveStorefrontHandler) loadProfileSummary(ctx context.Context, userID int64, pageName, phone *string, hasPhoto *bool) error {
-	return h.pool.QueryRow(ctx, `SELECT display_name,phone,EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1) FROM users WHERE id=$1 AND status='active'`, userID).Scan(pageName, phone, hasPhoto)
+func (h *LiveStorefrontHandler) loadProfileSummary(ctx context.Context, userID int64, pageName, phone, language *string, hasPhoto *bool) error {
+	return h.pool.QueryRow(ctx, `SELECT display_name,phone,COALESCE(preferred_language,'en'),EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1) FROM users WHERE id=$1 AND status='active'`, userID).Scan(pageName, phone, language, hasPhoto)
 }
 
 func (h *LiveStorefrontHandler) LoadUserProfile(ctx context.Context, userID int64) (email, phone, name string, hasPhoto bool, err error) {

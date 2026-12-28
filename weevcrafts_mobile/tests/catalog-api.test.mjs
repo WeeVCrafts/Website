@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { CatalogError, catalogOrigin, getPublicBootstrap, getPublicMakers, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
+import { CatalogError, catalogOrigin, getPublicBootstrap, getPublicMakers, getPublicPolicies, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
 
 globalThis.__DEV__ = false;
 const originalOrigin = process.env.EXPO_PUBLIC_API_URL;
@@ -89,4 +89,16 @@ test('compact home accepts legacy servers and requests only eight maker previews
   assert.deepEqual(await getPublicMakers(signal, undefined, 8), []);
   globalThis.fetch = async () => Response.json({ data: { ...legacy, categories: 'wrong' } });
   await assert.rejects(getPublicBootstrap(signal), /marketplace home/);
+});
+
+test('public policies request the selected regional language', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async url => {
+    const request = new URL(url);
+    assert.equal(request.pathname, '/api/v1/mobile/public/policies');
+    assert.equal(request.searchParams.get('lang'), 'te');
+    return Response.json({ data: { language: 'te', sections: [], faq: [] } });
+  };
+  const result = await getPublicPolicies(new AbortController().signal, 'te');
+  assert.equal(result.language, 'te');
 });

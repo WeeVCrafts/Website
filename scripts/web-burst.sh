@@ -5,7 +5,10 @@ cd "$(dirname "$0")/.."
 [[ $(docker port weevqa-gateway-1 8080/tcp) == 127.0.0.1:19080 ]]
 [[ $(docker exec weevqa-app-1 printenv WECRATFS_PAYMENT_MODE) == local ]]
 [[ $(docker network inspect weevqa_default -f '{{.Internal}}') == true ]]
-image() { docker inspect -f '{{.Image}}' weevqa-app-1; }
+# Use the configured QA image reference rather than the container's platform
+# image ID. Buildx may attach an OCI index ID to the container, which is not a
+# runnable name for `docker run` on every Docker Desktop architecture.
+image() { docker inspect -f '{{.Config.Image}}' weevqa-app-1; }
 candidate=$(image)
 echo "$candidate"
 mkdir -p .tmp/web-review

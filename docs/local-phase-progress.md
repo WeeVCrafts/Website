@@ -183,3 +183,200 @@ Local implementation and measurements for connectivity, catalogue performance, w
 ### 25 December 2026 · Docker restart and retest
 
 [Peak traffic retest](web-reliability-verification.md#measurements-after-restart) records the image, anonymous compression, cache invalidation, recovery results and remaining peak latency failures. No request failures in the final mixed load runs. Keep promotion on hold pending consistent 500-user latency.
+
+### 27 December 2026 · Commission, payout and language follow-up
+
+The local implementation now enforces the owner-set commission priority of
+product → seller → category → standard 15%, with scoped exceptions bounded to
+9–15% and a corrected SQL resolver that only considers the requested product
+and seller. Automatic Wednesday batches use the configurable seller cap,
+defaulting to ₹10,000, and may enter the provider path only for a verified
+seller recipient with a provider-issued recipient ID. A provider-neutral
+bank/UPI boundary, deterministic local adapter, idempotent lookup-before-retry
+dispatcher, signed RazorpayX payout callbacks, hold recheck and audited paid
+transition are covered in `docs/payout-automation.md`; live dispatch remains
+disabled until the owner supplies approved credentials, recipient onboarding,
+IP allowlisting and a sandbox transfer.
+
+English, Hindi and Telugu are now persisted on web and mobile profiles, exposed
+in the mobile account surface, and used for regional navigation labels and INR
+formatting. Public mobile policies now accept `lang=en|hi|te`, and the
+server-rendered shipping, size-guide, terms, privacy and FAQ pages use reviewed
+regional copy with English fallback. The mobile and web regression suites cover
+all three language values and fallback behavior. Seller operations dashboards
+and seller-authored content remain source-language content until terminology is
+approved.
+
+Common Hindi and Telugu craft/category search terms now expand to the existing
+English indexed vocabulary before PostgreSQL or Meilisearch lookup, with a
+focused regression test. The glossary remains intentionally reviewable and
+should grow only with approved product terminology.
+
+The catalogue filter keeps the curated top navigation while exposing every
+public category with approved products, including categories such as crafts and
+wellness that are not part of the primary navigation. Stocked catalogue items
+are therefore discoverable without relying on search alone.
+
+The corrected candidate was rebuilt in the disposable `weevqa` stack on 27
+December. `bash scripts/phase0.sh verify` passed PostgreSQL/Redis readiness,
+Garage write/restore/checksum/cleanup, Mailpit, Meilisearch, Chromium and
+WebKit storefront journeys, signed-in web/mobile cart parity, role access and
+sanitized browser monitoring. Fresh extended integration runs passed on
+PostgreSQL 17 and 18, including the verified-recipient local bank payout path,
+and both dump/restore comparisons matched all 11 protected tables. The latest
+Chromium and WebKit evidence is under `.tmp/phase0/run-1798393405828` and
+`.tmp/phase0/run-1798393413999`; the browser probe also verified populated
+`crafts` and `wellness` filters return products. A direct axe scan of the
+current home and Seller dashboard at 390px reported no WCAG 2.x violations.
+The same direct 390px axe run reported no violations on the localized policy
+routes `/privacy`, `/terms`, `/shipping`, and `/faq`.
+
+The localized public policies endpoint was also checked against the rebuilt
+gateway for `lang=en`, `lang=hi`, `lang=te`, and an unsupported value. The
+response returned reviewed English, Hindi, and Telugu section/FAQ copy and
+correctly fell back to English for the unsupported value. Server-rendered
+policy and FAQ helpers have matching EN/HI/TE unit/render tests.
+
+The final race-enabled check passed for the RazorpayX payout adapter, signed
+payout webhook transport and payout configuration packages. No data race was
+reported in those callback or configuration paths.
+
+The current isolated 500-user cold burst and 90-second ramp both passed with
+zero errors and stayed within the documented local percentile thresholds. The
+remaining release holds are intentionally external: no authorized live
+bank/UPI provider sandbox or credentials, no physical iPhone or release-signed
+Android deep-link check, and no final rollback approval. The disposable
+app-container restart rehearsal
+passed the full Phase 0 verifier. No GitHub push or deployment was performed.
+
+### 27 December 2026 · Native simulator and wireless Android continuation
+
+The native gate was executed locally against the same disposable Docker
+candidate. The iOS Debug build succeeded with Xcode, installed on the iPhone 17
+simulator, bundled from Metro and rendered the branded home/catalog screen with
+live maker/product data. The Android debug build completed with Gradle (530
+tasks) and installed on the authorized wireless `moto g85 5G` as an isolated
+`com.weevcrafts.mobile.local` QA package so the Play-installed
+`com.weevcrafts.mobile` was not touched. Metro was reached through a temporary
+ADB reverse tunnel; the home/catalog screen rendered, Explore navigation opened
+the search/sort/filter catalog, and a focused logcat scan found no fatal or JS
+errors. The offline Pixel_4 and Fast_Phone AVD processes were closed at the
+owner's request. Temporary debug package/Firebase edits were reverted after the
+check.
+
+Native evidence now changes the local status from “no simulator/device run” to
+Android wireless and iOS simulator **PASSED**. Physical iPhone validation,
+release signing and asset-links SHA-256 verification, APNs/FCM delivery,
+camera/picker checks, live payment/provider calls, production writes and
+rollback rehearsal remain open. No GitHub push or deployment was performed.
+
+### 28 December 2026 · Growth slice resumed and locally verified
+
+The Phase 7 growth slice was resumed after the owner's pause. The gift finder
+is now verified on the server-rendered storefront and mobile public API: occasion
+and budget filters use the catalogue search service, the empty occasion result
+falls back to in-stock budget candidates, and a PIN plus needed-by date uses the
+configured delivery reader before results are marked confirmed or unavailable.
+The web surface is `/gift-finder`; the mobile customer home links to the same
+workflow.
+
+Recently viewed products and comparison state are account-scoped on mobile and
+browser-local on the web. Both surfaces expose a clear-history action. Out of
+stock products can create a persistent stock alert; the new PostgreSQL alert
+table, back-in-stock trigger, notification deduplication and unsubscribe path
+were exercised against the disposable QA database. Existing maker follows and
+maker-story notification preferences provide the maker-alert path. No
+representative history exists for personalized ranking or inventory forecasting,
+so those experiments remain intentionally deferred behind curated results and
+simple stock thresholds.
+
+Focused Go tests for mobile transport, web handlers, templ pages and PostgreSQL
+adapters passed. The mobile OpenAPI generation, 24 contract/unit tests,
+typecheck and lint passed. The Docker candidate was rebuilt from the current
+working tree, and the Phase 0 verifier passed in Chromium and WebKit with cart
+parity, category filters, role access and monitoring checks. A direct QA probe
+confirmed stock-alert subscription, back-in-stock notification creation,
+automatic one-shot deactivation and unsubscribe suppression. Native physical
+phone checks, production provider calls, release signing, deployment and
+GitHub push remain out of scope for this local checkpoint.
+
+### 28 December 2026 · Final full-suite recheck after growth UI wiring
+
+The generated Templ output and storefront JavaScript were regenerated, then the
+current candidate was rebuilt as Docker image `weevqa-app:a2716f7`. The stack
+reported healthy PostgreSQL, Redis, Garage, Mailpit, Meilisearch and application
+containers. `bash scripts/phase0.sh verify` passed on Chromium and WebKit,
+including readiness, storage restore/checksum, catalogue indexing, cart parity,
+category filters, role access and sanitized monitoring; evidence is under
+`.tmp/phase0/run-1798430382670` and `.tmp/phase0/run-1798430391243`.
+
+The new web comparison control was exercised at a 390px viewport: selecting a
+product sets `aria-pressed=true` and opens the comparison dialog. `go test ./...`,
+`go vet ./...`, `bash scripts/check-mobile-contracts.sh`, `go test ./web/pages`,
+`npm run assets:js` and `git diff --check` all passed. The mobile contract runner
+reported 24/24 tests, TypeScript typecheck and lint passed, and the disposable QA
+database probe still confirms one-shot back-in-stock notification creation and
+unsubscribe suppression.
+
+This raises local implementation and verification to approximately **95%**. The
+remaining percentage is release readiness rather than unimplemented customer
+flows: physical iPhone/Android integration, release signing and asset links,
+APNs/FCM/camera/picker checks, live payment/payout/carrier and messaging
+sandboxes, external Sentry delivery, independent-host recovery/failover
+rehearsal, and the separately authorized push/deployment decision remain open.
+No GitHub push, Coolify deployment, production write or store submission was
+made.
+
+### 28 December 2026 · Final local candidate recovery and full regression
+
+The resumed local goal was taken through the complete browser and mobile
+regression pass without pushing or deploying. The current `main` checkout stays
+the only working checkout. The disposable `weevqa` stack remained isolated;
+two synthetic notification rows used by the recovery test were inserted only
+in that QA database.
+
+The final focused recovery suite passed **12/12** checks: search and backend
+error recovery, 200% text enlargement and 640px reflow, short viewport focus,
+forced-colors and reduced-motion controls, no-JavaScript discovery, deferred
+image/video failure and retry, seller upload validation and retry retention,
+role/audit semantics, the v2 seller Documents workspace, notification
+read/unread ownership, and failed-purchase state retention. The dual-engine
+core suite passed on Chromium and WebKit across the customer, seller, admin,
+Super Admin and guest route matrices with no reported axe violations or
+horizontal overflow. The missing-media fixture correctly exercised the
+server-provided fallback image rather than an artificial broken-image state.
+
+The shopping suite passed on Chromium, Firefox and WebKit. Checkout passed with
+two isolated local orders and verified duplicate activation prevention, address
+retention, authoritative confirmation, refresh recovery, pending failed capture
+and retry reuse. Auth/discovery passed on Chromium and WebKit, including
+protected-intent return paths, labelled errors, duplicate guards, no-JavaScript
+forms and unavailable-provider fallback. `bash scripts/phase0.sh verify` passed
+again on Chromium and WebKit for PostgreSQL/Redis readiness, Garage
+write/restore/checksum, Mailpit, Meilisearch indexing, cart parity, category
+filters, role access and sanitized monitoring; the latest browser evidence is
+under `.tmp/phase0/run-1798435411117` and `.tmp/phase0/run-1798435382153`.
+
+The mobile contract gate passed **24/24** tests, OpenAPI generation, TypeScript
+typecheck and Expo lint. The existing local native evidence remains valid:
+iOS simulator render and the isolated wireless Android QA package render both
+passed; the owner's AVD processes remain closed. Go tests, `go vet`, templ/CSS/
+SQL generation checks, architecture checks, `git diff --check`, the local
+performance probe and `govulncheck` (no vulnerabilities after the `x/net`
+upgrade) are clean.
+
+The standard commission is now documented as 15% by default with explicit Super
+Admin exceptions and priority **Product → Seller → Category → Standard 15%**.
+Hybrid automatic weekly payouts use a configurable default seller cap of
+₹10,000, provider-neutral bank/UPI execution and callback/idempotency controls;
+live dispatch remains gated until provider evidence is supplied. English,
+Hindi and Telugu are wired as the initial language set. Customer, seller and
+Super Admin UX remains additive to the approved branding and shared workflows.
+
+This brings local implementation and verification to approximately **98%**.
+The remaining gap is external release readiness: physical iPhone/Android
+checks, release signing and asset links, APNs/FCM/camera/picker checks, live
+payment/payout/carrier/messaging provider sandboxes and credentials, external
+Sentry delivery, independent-host failover/rollback rehearsal and the owner's
+separate push/deployment decision. No GitHub push, Coolify deployment,
+production write or store submission was made.

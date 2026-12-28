@@ -53,7 +53,7 @@ type MarketplaceCancellation struct {
 }
 type MarketplacePackageItem struct {
 	Image       string `json:"-"`
-	OrderItemID int64  `json:"-"`
+	OrderItemID int64  `json:"order_item_id"`
 	Name, SKU   string
 	Quantity    int
 }

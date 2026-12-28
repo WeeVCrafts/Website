@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readSession, requiresSignIn, workspaceRequest } from '../src/api/workspace.ts';
 import { canOpenSection, isCompanyRole, workspaceFor } from '../src/features/workspace/roles.ts';
+import { formatINR, localizedSectionTitle, supportedLanguages, translate } from '../src/i18n/index.ts';
 
 const roles = {
   customer: [
@@ -87,6 +88,7 @@ const roles = {
     'users',
     'categories',
     'commissions',
+    'payoutControls',
     'fulfillmentSetup',
     'shippingReadiness',
     'readiness',
@@ -186,4 +188,14 @@ test('mobile requests use the configured shared origin and explicit bearer witho
     }),
     (error) => requiresSignIn(error) && error.message === 'Sign in again.',
   );
+});
+
+test('regional language catalog keeps navigation, currency and fallback text usable', () => {
+  assert.deepEqual(supportedLanguages.map((language) => language.value), ['en', 'hi', 'te']);
+  for (const language of ['en', 'hi', 'te']) {
+    assert.notEqual(translate('language', language), 'language');
+    assert.match(formatINR(125050, language), /1,250|१,२५०|1,250/);
+    assert.notEqual(localizedSectionTitle('orders', language), 'orders');
+  }
+  assert.equal(translate('missing_key', 'te'), 'missing_key');
 });

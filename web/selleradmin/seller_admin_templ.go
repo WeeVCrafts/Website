@@ -540,7 +540,7 @@ func SellerHeader(p viewmodels.SellerAdminPage) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		if p.CanProductWrite {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "<a class=\"seller-button primary sr-header-cta\" href=\"/seller-admin/products/new\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">add</span><span>Add Product</span></a> ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 43, "<a class=\"seller-button primary sr-header-cta\" href=\"/seller-admin/products/new\" aria-label=\"Add product\"><span class=\"material-symbols-outlined\" aria-hidden=\"true\">add</span><span>Add Product</span></a> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

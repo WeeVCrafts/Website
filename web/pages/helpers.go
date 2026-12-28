@@ -55,6 +55,17 @@ func privacyConsentAction(enabled bool, purpose string) string {
 
 func privacyRequestID(value int64) string { return strconv.FormatInt(value, 10) }
 
+func customerLocale(language string) string {
+	switch strings.ToLower(strings.TrimSpace(language)) {
+	case "hi":
+		return "hi-IN"
+	case "te":
+		return "te-IN"
+	default:
+		return "en-IN"
+	}
+}
+
 func pageIsIndexable(p viewmodels.CustomerPage) bool {
 	if p.StorefrontPage != nil {
 		return !p.StorefrontPage.Hidden
@@ -121,7 +132,7 @@ func websiteStructuredData(p viewmodels.CustomerPage) string {
 					"telephone":         "+91-8374632008",
 					"contactType":       "customer service",
 					"areaServed":        "IN",
-					"availableLanguage": []string{"en", "hi"},
+					"availableLanguage": []string{"en", "hi", "te"},
 				},
 			},
 		},
@@ -1259,7 +1270,7 @@ func customerSupportURL(number string) string {
 
 func listingPath(p viewmodels.CustomerPage) string {
 	switch p.Route {
-	case "/featured-products", "/search", "/deals":
+	case "/featured-products", "/search", "/gift-finder", "/deals":
 		return p.Route
 	}
 	return "/products"

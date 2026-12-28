@@ -38,6 +38,26 @@ func TestHomepageTrustRendersOnceAfterCollections(t *testing.T) {
 	}
 }
 
+func TestDocumentUsesPersistedCustomerLocale(t *testing.T) {
+	for _, test := range []struct {
+		language string
+		want     string
+	}{
+		{language: "", want: "en-IN"},
+		{language: "hi", want: "hi-IN"},
+		{language: "te", want: "te-IN"},
+		{language: "unsupported", want: "en-IN"},
+	} {
+		var out bytes.Buffer
+		if err := Document(viewmodels.CustomerPage{Route: "/", UserLanguage: test.language}).Render(context.Background(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), `<html lang="`+test.want+`"`) {
+			t.Fatalf("language %q did not render %q", test.language, test.want)
+		}
+	}
+}
+
 func TestHomepageKeepsSellerPriceWithoutDeliveryAddress(t *testing.T) {
 	product := viewmodels.Product{ID: 1, VariantID: 1, Slug: "craft", Name: "Craft", Price: "INR 139.00", PriceCents: 13900, CompareAt: "INR 169.00", InStock: true}
 	var out bytes.Buffer

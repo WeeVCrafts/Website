@@ -84,6 +84,10 @@ export default function BrowseScreen() {
           <Feather name="search" size={17} color={colors.muted} aria-hidden />
           <Text style={styles.searchPlaceholder}>Find a craft or maker</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open gift finder" onPress={() => router.push('/gift-finder' as never)} style={styles.giftFinderLink}>
+          <Feather name="gift" size={15} color={colors.clay} aria-hidden />
+          <Text style={styles.giftFinderText}>Need a gift? Find one by occasion and budget</Text>
+        </Pressable>
       </View>
 
       <CatalogGrid
@@ -218,6 +222,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.body,
     fontSize: 14.5,
   },
+  giftFinderLink: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, paddingHorizontal: 4 },
+  giftFinderText: { color: colors.clay, fontFamily: fonts.strong, fontSize: 12.5 },
   header: { gap: 12, paddingTop: 4, paddingBottom: 8 },
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: {

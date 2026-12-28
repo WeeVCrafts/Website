@@ -18,6 +18,24 @@ func (c Config) ValidateRuntimeSecurity() error {
 }
 
 func (c Config) validateSecurity(reportCommerceSetup bool) error {
+	if c.PayoutMode != "" && c.PayoutMode != "disabled" && c.PayoutMode != "local" && c.PayoutMode != "provider" {
+		return errors.New("payout mode must be disabled, local or provider")
+	}
+	if c.PayoutMode == "provider" && strings.TrimSpace(c.PayoutProvider) == "" {
+		return errors.New("provider payout mode requires a provider name")
+	}
+	if c.PayoutMode == "provider" && strings.EqualFold(c.PayoutProvider, "razorpayx") {
+		bankMode := strings.ToUpper(strings.TrimSpace(c.RazorpayPayoutBankMode))
+		if bankMode == "" {
+			bankMode = "NEFT"
+		}
+		if bankMode != "NEFT" && bankMode != "IMPS" && bankMode != "RTGS" {
+			return errors.New("RazorpayX payout bank mode must be NEFT, IMPS or RTGS")
+		}
+		if strings.TrimSpace(c.RazorpayPayoutKeyID) == "" || strings.TrimSpace(c.RazorpayPayoutKeySecret) == "" || strings.TrimSpace(c.RazorpayPayoutAccount) == "" || strings.TrimSpace(c.RazorpayPayoutWebhookSecret) == "" {
+			return errors.New("RazorpayX payout mode requires API credentials, a debit account and a webhook secret")
+		}
+	}
 	if err := c.SMS.Validate(c.Environment, c.Staging); err != nil {
 		return err
 	}
@@ -61,6 +79,9 @@ func (c Config) validateSecurity(reportCommerceSetup bool) error {
 	}
 	if c.LocalMode || c.NoPaymentDemo {
 		return errors.New("development features are unavailable in production")
+	}
+	if c.PayoutMode == "local" {
+		return errors.New("local payout mode is unavailable in production")
 	}
 	if c.PaymentMode != "razorpay" {
 		return errors.New("production requires the Razorpay payment provider")

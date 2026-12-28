@@ -1,6 +1,6 @@
 const { chromium, firefox, webkit }=require('@playwright/test');
 const assert=require('node:assert/strict');const fs=require('node:fs/promises');
-const target='http://127.0.0.1:18080';
+const target=process.env.WEEVCRAFTS_BASE_URL || 'http://127.0.0.1:19080';
 const {output}=require('./ui-ux-qa-paths.cjs');
 async function main(){
  await fs.mkdir(output,{recursive:true});

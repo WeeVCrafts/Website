@@ -6,6 +6,36 @@ info:
 servers:
   - url: /
 paths:
+  /api/v1/mobile/public/gift-finder:
+    get:
+      summary: Find in-stock gifts by occasion, budget and delivery promise
+      parameters:
+        - {name: occasion, in: query, required: false, schema: {type: string, enum: [birthday, housewarming, wedding, thank-you]}}
+        - {name: max_price, in: query, required: false, schema: {type: integer, minimum: 0}, description: Maximum price in INR}
+        - {name: max_price_cents, in: query, required: false, schema: {type: integer, minimum: 0}, description: Maximum price in paise for native clients}
+        - {name: postal_code, in: query, required: false, schema: {type: string, pattern: '^[1-9][0-9]{5}$'}}
+        - {name: needed_by, in: query, required: false, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Curated products with explicit delivery confirmation state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [delivery_status, products]
+                    properties:
+                      occasion: {type: string}
+                      max_price_cents: {type: integer, format: int64}
+                      postal_code: {type: string}
+                      needed_by: {type: string, format: date}
+                      delivery_status: {type: string, enum: [not_checked, delivery_confirmed, delivery_unavailable]}
+                      products: {type: array, items: {type: object, additionalProperties: true}}
+        '400': {description: Invalid date or postal code}
+        '503': {description: Catalogue or delivery service unavailable}
   /api/v1/mobile/seller/fulfillment/{orderNumber}/packing-video:
     parameters:
       - {name: orderNumber, in: path, required: true, schema: {type: string}}
@@ -131,6 +161,16 @@ paths:
         default: {$ref: '#/components/responses/MobileFailure'}
     delete:
       summary: Remove commissions record
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/commission-exceptions/{scope}/{id}:
+    parameters:
+      - {name: scope, in: path, required: true, schema: {type: string, enum: [product, seller]}}
+      - {name: id, in: path, required: true, schema: {type: integer}}
+    delete:
+      summary: Remove a scoped commission exception
       security: [{mobileSession: []}]
       responses:
         '200': {description: Successful operation}
@@ -952,8 +992,28 @@ paths:
       responses:
         '201': {description: Created}
         default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/commission-exceptions:
+    post:
+      summary: Save a product or seller commission exception
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
     get:
-      summary: Read ops commissions
+      summary: Read product and seller commission exceptions
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Successful operation}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/ops/payout-controls:
+    post:
+      summary: Save seller automatic payout guardrails
+      security: [{mobileSession: []}]
+      responses:
+        '201': {description: Created}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read seller automatic payout guardrails
       security: [{mobileSession: []}]
       responses:
         '200': {description: Successful operation}
@@ -1338,6 +1398,14 @@ paths:
   /api/v1/mobile/public/policies:
     get:
       summary: Read public policies
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          description: Preferred public policy language; unsupported values fall back to English.
+          schema:
+            type: string
+            enum: [en, hi, te]
       responses:
         '200':
           description: Read public policies
@@ -1411,6 +1479,38 @@ paths:
       responses:
         '200':
           description: Read customer wishlist
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/product-alerts:
+    post:
+      summary: Subscribe to a customer product stock alert
+      security: [{mobileSession: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product_id]
+              properties:
+                product_id: {type: integer, minimum: 1}
+                alert_kind: {type: string, enum: [stock], default: stock}
+      responses:
+        '200': {description: Alert saved}
+        default: {$ref: '#/components/responses/MobileFailure'}
+    get:
+      summary: Read customer product alert subscriptions
+      security: [{mobileSession: []}]
+      responses:
+        '200': {description: Product alert subscriptions}
+        default: {$ref: '#/components/responses/MobileFailure'}
+  /api/v1/mobile/customer/product-alerts/{productId}:
+    delete:
+      summary: Unsubscribe from a customer product stock alert
+      security: [{mobileSession: []}]
+      parameters:
+        - {name: productId, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200': {description: Alert removed}
         default: {$ref: '#/components/responses/MobileFailure'}
   /api/v1/mobile/customer/addresses:
     post:

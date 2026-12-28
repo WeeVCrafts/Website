@@ -77,7 +77,7 @@ type Brand struct {
 }
 
 type Category struct {
-	InStock *int
+	InStock                           *int
 	ImagePosition                     string
 	Assigned                          bool
 	DisplayOrder                      int
@@ -142,100 +142,104 @@ type Address struct {
 }
 
 type CustomerPage struct {
-	ReturnPolicySections                             []domaincommerce.PolicySection
-	ReturnPolicyEffective                            string
-	SellerNotifications                              bool
-	NotificationFilter                               string
-	NotificationUnread                               int64
-	AccountURL                                       string
-	ProductQuantity                                  int
-	CheckoutIntentID                                 string
-	ShoppingCart                                     []CartItem
-	ShoppingCartCount                                int
-	OrderTotals                                      map[string]int
-	OrdersPageLoaded                                 bool
-	OrderListURL, SupportOrderNumber                 string
+	ReturnPolicySections                              []domaincommerce.PolicySection
+	ReturnPolicyEffective                             string
+	SellerNotifications                               bool
+	NotificationFilter                                string
+	NotificationUnread                                int64
+	AccountURL                                        string
+	ProductQuantity                                   int
+	CheckoutIntentID                                  string
+	ShoppingCart                                      []CartItem
+	ShoppingCartCount                                 int
+	OrderTotals                                       map[string]int
+	OrdersPageLoaded                                  bool
+	OrderListURL, SupportOrderNumber                  string
 	SupportSubject, SupportProofMode, SupportItemName string
-	MediaPositions                                   map[string]string
-	MediaAlt                                         map[string]string
-	Storefront                                       *storefront.Config
-	StorefrontRevision                               int64
-	StorefrontPreview                                bool
-	StorefrontTemplate                               storefront.Template
-	StorefrontPage                                   *storefront.Page
-	SectionProducts                                  map[string][]Product
-	HomeNewArrivals, HomeCategoryProducts, HomeGifts []Product
-	HomeSelectedCategory                             string
-	CatalogueEmpty                                   bool
-	UserPhone, AvatarURL, ProfileError               string
-	IsCustomer, ProfileIncomplete, HasPassword       bool
-	SocialLinks                                      []ports.SocialLink
-	SupportEmail, ShippingInformation                string
-	Sessions                                         []CustomerSession
-	Notifications                                    []CustomerNotification
-	NotificationsNextURL                             string
-	Route, Title, Query, Category, Sort, Notice      string
-	AuthError, FormUsername, FormEmail               string
-	FormName, FormPhone                              string
-	FormRole                                         string
-	FormWhatsAppPhone                                string
-	FormWhatsAppSameAsPhone                          bool
-	FormOTPToken                                     string
-	FormStoreName, FormSellerType                    string
-	FormBusinessRegistered, FormGSTRegistered        bool
-	FormLegalName, FormGSTIN                         string
-	FormWarehouseLine1, FormWarehouseLine2           string
-	FormWarehouseCity, FormWarehouseState            string
-	FormWarehousePostal                              string
-	FormPickupSameAsWarehouse                        bool
-	FormPickupLabel, FormPickupContactName           string
-	FormPickupPhone                                  string
-	FormPickupLine1, FormPickupLine2                 string
-	FormPickupCity, FormPickupState                  string
-	FormPickupPostal                                 string
-	IndianStates                                     []domaincommerce.IndianState
-	FormConsent, UsernameInvalid, FirebaseAction     bool
-	CouponCode                                       string
-	Brand, Tagline, Description                      string
-	UserName, UserEmail, MemberSince                 string
-	RoleLabel, PortalLabel                           string
-	PublicURL                                        string
-	CloudflareAnalyticsToken                         string
-	PaymentMode, PaymentPublicKey                    string
-	AccountUserID                                    int64
-	PaymentReady                                     bool
-	NoPaymentDemo                                    bool
-	CanCreateSupport, CanFollowSeller                bool
-	CSRFToken                                        string
-	RefundKey                                        string
-	Filters                                          url.Values
-	Product                                          Product
-	OrderCount                                       int
-	SavedProducts                                    []Product
-	ItemsTotal, ShippingTotal, DiscountTotal, Total  string
-	LiveDeliveryRates                                bool
-	Products                                         []Product
-	FilterCounts                                     map[string]int
-	Categories                                       []Category
-	Sellers                                          []Seller
-	Brands                                           []Brand
-	Cart                                             []CartItem
-	Orders                                           []Order
-	PaymentActivity                                  []PaymentActivity
-	SelectedOrder                                    Order
-	Returns                                          []Return
-	SupportTickets                                   []CustomerSupportTicket
-	NotificationPreferences                          NotificationPreferences
-	PrivacyCenter                                    domainprivacy.Center
-	PendingReviews, WrittenReviews, ProductReviews   []ProductReview
-	ReviewCount                                      int
-	Address                                          Address
-	Addresses                                        []Address
-	CartCount, WishlistCount                         int
-	Page, Pages, TotalResults                        int
-	CheckoutStep                                     int
-	Authenticated, Mock                              bool
-	Now                                              time.Time
+	MediaPositions                                    map[string]string
+	MediaAlt                                          map[string]string
+	Storefront                                        *storefront.Config
+	StorefrontRevision                                int64
+	StorefrontPreview                                 bool
+	StorefrontTemplate                                storefront.Template
+	StorefrontPage                                    *storefront.Page
+	SectionProducts                                   map[string][]Product
+	HomeNewArrivals, HomeCategoryProducts, HomeGifts  []Product
+	HomeSelectedCategory                              string
+	CatalogueEmpty                                    bool
+	UserPhone, UserLanguage, AvatarURL, ProfileError  string
+	IsCustomer, ProfileIncomplete, HasPassword        bool
+	SocialLinks                                       []ports.SocialLink
+	SupportEmail, ShippingInformation                 string
+	Sessions                                          []CustomerSession
+	Notifications                                     []CustomerNotification
+	NotificationsNextURL                              string
+	Route, Title, Query, Category, Sort, Notice       string
+	AuthError, FormUsername, FormEmail                string
+	FormName, FormPhone                               string
+	FormRole                                          string
+	FormWhatsAppPhone                                 string
+	FormWhatsAppSameAsPhone                           bool
+	FormOTPToken                                      string
+	FormStoreName, FormSellerType                     string
+	FormBusinessRegistered, FormGSTRegistered         bool
+	FormLegalName, FormGSTIN                          string
+	FormWarehouseLine1, FormWarehouseLine2            string
+	FormWarehouseCity, FormWarehouseState             string
+	FormWarehousePostal                               string
+	FormPickupSameAsWarehouse                         bool
+	FormPickupLabel, FormPickupContactName            string
+	FormPickupPhone                                   string
+	FormPickupLine1, FormPickupLine2                  string
+	FormPickupCity, FormPickupState                   string
+	FormPickupPostal                                  string
+	IndianStates                                      []domaincommerce.IndianState
+	FormConsent, UsernameInvalid, FirebaseAction      bool
+	CouponCode                                        string
+	Brand, Tagline, Description                       string
+	UserName, UserEmail, MemberSince                  string
+	RoleLabel, PortalLabel                            string
+	PublicURL                                         string
+	CloudflareAnalyticsToken                          string
+	PaymentMode, PaymentPublicKey                     string
+	AccountUserID                                     int64
+	PaymentReady                                      bool
+	NoPaymentDemo                                     bool
+	CanCreateSupport, CanFollowSeller                 bool
+	CSRFToken                                         string
+	RefundKey                                         string
+	Filters                                           url.Values
+	Product                                           Product
+	OrderCount                                        int
+	SavedProducts                                     []Product
+	ItemsTotal, ShippingTotal, DiscountTotal, Total   string
+	LiveDeliveryRates                                 bool
+	GiftFinder                                        bool
+	GiftFinderOccasion, GiftFinderPostalCode          string
+	GiftFinderNeededBy, GiftFinderDeliveryStatus      string
+	GiftFinderMaxPriceCents                           int64
+	Products                                          []Product
+	FilterCounts                                      map[string]int
+	Categories                                        []Category
+	Sellers                                           []Seller
+	Brands                                            []Brand
+	Cart                                              []CartItem
+	Orders                                            []Order
+	PaymentActivity                                   []PaymentActivity
+	SelectedOrder                                     Order
+	Returns                                           []Return
+	SupportTickets                                    []CustomerSupportTicket
+	NotificationPreferences                           NotificationPreferences
+	PrivacyCenter                                     domainprivacy.Center
+	PendingReviews, WrittenReviews, ProductReviews    []ProductReview
+	ReviewCount                                       int
+	Address                                           Address
+	Addresses                                         []Address
+	CartCount, WishlistCount                          int
+	Page, Pages, TotalResults                         int
+	CheckoutStep                                      int
+	Authenticated, Mock                               bool
+	Now                                               time.Time
 }
 
 type CustomerSession struct {

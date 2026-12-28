@@ -22,7 +22,9 @@ import {
 } from '@/platform/google-auth';
 import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
 import { registerNativePushToken } from '@/platform/notifications';
+import { clearGrowthHistory } from '@/platform/storage';
 import { colors, fonts } from '@/ui/theme';
+import { supportedLanguages, type SupportedLanguage, translate } from '@/i18n';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
   AccountAvatar,
@@ -49,7 +51,7 @@ function suggestUsernameFromGoogle(email?: string, displayName?: string): string
 }
 
 export function SignInView({ initialResetToken = '', initialOobCode = '' }: { initialResetToken?: string; initialOobCode?: string } = {}) {
-  const { signIn, adoptSession, guestCartToken, sessionNotice } = useAccount();
+  const { signIn, adoptSession, guestCartToken, sessionNotice, preferredLanguage, setPreferredLanguage } = useAccount();
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>(initialResetToken || initialOobCode ? 'reset' : 'login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -209,6 +211,14 @@ export function SignInView({ initialResetToken = '', initialOobCode = '' }: { in
 
   return (
     <>
+      <Card>
+        <Text style={workspaceStyles.emphasis}>Language</Text>
+        <ChipBar
+          value={preferredLanguage}
+          onChange={(value) => void setPreferredLanguage(value as SupportedLanguage)}
+          options={supportedLanguages.map((item) => ({ label: item.nativeLabel, value: item.value }))}
+        />
+      </Card>
       <Card>
         <Text accessibilityRole="header" style={studioTitle}>Welcome back</Text><Copy>Sign in to WeevCrafts</Copy>
         <Copy>Shop handcrafted goods or open your artisan studio.</Copy>
@@ -717,7 +727,7 @@ export function PasswordResetView({ initialToken = '', initialOobCode = '', onBa
 }
 
 export function ProfileAndSecurityScreen() {
-  const { account, avatarVersion, bumpAvatarVersion, request, refreshSession, signOut } = useAccount();
+  const { account, avatarVersion, bumpAvatarVersion, request, refreshSession, signOut, preferredLanguage, setPreferredLanguage } = useAccount();
   const client = useQueryClient();
   const seller = account?.role === 'seller';
   const profilePath = seller
@@ -730,6 +740,7 @@ export function ProfileAndSecurityScreen() {
 
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const [language, setLanguage] = useState<SupportedLanguage | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -738,6 +749,7 @@ export function ProfileAndSecurityScreen() {
 
   const effectiveDisplayName = displayName ?? profileQuery.data?.display_name ?? account?.displayName ?? '';
   const effectivePhone = phone ?? profileQuery.data?.phone ?? account?.phone ?? '';
+  const effectiveLanguage = language ?? (profileQuery.data?.language === 'hi' || profileQuery.data?.language === 'te' ? profileQuery.data.language : preferredLanguage);
   const hasPassword = profileQuery.data?.has_password ?? account?.hasPassword ?? true;
 
   const removeAvatar = async () => {
@@ -760,12 +772,13 @@ export function ProfileAndSecurityScreen() {
     mutationFn: () =>
       request(profilePath, {
         method: 'PATCH',
-        body: { display_name: effectiveDisplayName.trim(), phone: effectivePhone.trim() },
+        body: { display_name: effectiveDisplayName.trim(), phone: effectivePhone.trim(), language: effectiveLanguage },
       }),
     onSuccess: async () => {
       hapticSuccess();
-      setNotice('Profile saved.');
+      setNotice(translate('profileSaved', effectiveLanguage));
       setError('');
+      await setPreferredLanguage(effectiveLanguage);
       await refreshSession();
       await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     },
@@ -896,6 +909,12 @@ export function ProfileAndSecurityScreen() {
                 value={effectivePhone}
                 onChangeText={setPhone}
                 keyboardType="phone-pad"
+              />
+              <Text style={{ color: colors.ink, fontFamily: 'DMSans_600SemiBold', fontSize: 14 }}>{translate('language', effectiveLanguage)}</Text>
+              <ChipBar
+                value={effectiveLanguage}
+                onChange={(value) => setLanguage(value as SupportedLanguage)}
+                options={supportedLanguages.map((item) => ({ label: item.nativeLabel, value: item.value }))}
               />
               <View style={workspaceStyles.row}>
                 <Action
@@ -1383,6 +1402,15 @@ export function PrivacyCenterScreen() {
                 />
               </View>
               <SiteAction label="Privacy policy" path="/privacy"/>
+              {!seller ? (
+                <Action
+                  secondary
+                  label="Clear recently viewed and compare history"
+                  onPress={() => {
+                    void clearGrowthHistory(String(account?.userId ?? 'guest')).then(() => setNotice('On-device browsing history cleared.'));
+                  }}
+                />
+              ) : null}
               <Action secondary label="Consent history" onPress={()=>setHistory(true)}/>
               <SheetModal title="Consent history" visible={history} onClose={()=>setHistory(false)}>
                 {!center.consents?.length ? <Copy>No consent records.</Copy> : null}

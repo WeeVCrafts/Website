@@ -94,7 +94,7 @@ templ ListingBanner(p viewmodels.CustomerPage) {
 
 templ ListingCollections() {
 	<nav class="listing-collections" aria-label="Discover more collections">
-		<div class="listing-gift-copy">@components.Icon("redeem")<div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p></div></div>
+    <div class="listing-gift-copy">@components.Icon("redeem")<div><h2>Gift-worthy picks for every home</h2><p>Thoughtful, handmade and full of meaning.</p><a class="text-link" href="/gift-finder">Find a gift by occasion and budget</a></div></div>
 		@CollectionTile("/products?q=gift", "wooden-box.webp", "Thoughtful Gifts", "")
 		@CollectionTile("/products?q=brass", "brass-elephant.webp", "Festive Decor", "")
 		@CollectionTile("/products?q=ceramic", "ceramic-mugs.webp", "Tableware", "")

@@ -517,7 +517,7 @@ html {scroll-padding-block-start:90px;}
 .cart-layout .delivery { align-items: flex-start; }
 .cart-layout .delivery > .material-symbols-outlined { flex-shrink: 0; margin-top: 3px; }
 :is(.cart-layout, .checkout-layout) .summary > :is(p, h3) { align-items: baseline; gap: 12px; }
-:is(.cart-layout, .checkout-layout) .summary :is(b, strong) { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+:is(.cart-layout, .checkout-layout) .summary :is(b, strong) { white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; text-align: right; }
 .checkout-summary .summary-items p { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
 .checkout-summary .summary-items p > span { min-width: 0; max-width: none; overflow-wrap: anywhere; }
 .checkout-summary .summary-items p small { margin-top: 4px; text-align: left; }

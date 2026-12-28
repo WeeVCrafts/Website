@@ -16,10 +16,10 @@ func TestSellerEarningsDiscountSnapshotsAndRefundReplay(t *testing.T) {
 		name, kind, targeting               string
 		discount, first, second, commission int64
 	}{
-		{"none", "fixed", "all", 0, 10001, 10000, 3000},
-		{"rounding", "fixed", "all", 1001, 9501, 9499, 2849},
-		{"targeted", "fixed", "selected", 1001, 9000, 10000, 2900},
-		{"free shipping", "free_shipping", "all", 999, 10001, 10000, 3000},
+		{"none", "fixed", "all", 0, 10001, 10000, 2500},
+		{"rounding", "fixed", "all", 1001, 9501, 9499, 2374},
+		{"targeted", "fixed", "selected", 1001, 9000, 10000, 2400},
+		{"free shipping", "free_shipping", "all", 999, 10001, 10000, 2500},
 		{"full discount", "fixed", "all", 20001, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -40,7 +40,7 @@ func TestSellerEarningsDiscountSnapshotsAndRefundReplay(t *testing.T) {
 				t.Fatal(err)
 			}
 			if _, err := pool.Exec(ctx, `INSERT INTO commission_rules(name,category_slug,percentage_basis_points,active)
-				VALUES($1,$2,1000,true),($3,$4,2000,true)`, "snapshot-"+suffix+"-1", first.category, "snapshot-"+suffix+"-2", second.category); err != nil {
+				VALUES($1,$2,1000,true),($3,$4,1500,true)`, "snapshot-"+suffix+"-1", first.category, "snapshot-"+suffix+"-2", second.category); err != nil {
 				t.Fatal(err)
 			}
 			if err := pool.QueryRow(ctx, `INSERT INTO orders(order_number,user_id,status,subtotal_cents,shipping_cents,discount_cents,total_cents,address_snapshot,idempotency_scope,idempotency_key)

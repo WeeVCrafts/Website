@@ -4,6 +4,78 @@
  */
 
 export interface paths {
+    "/api/v1/mobile/public/gift-finder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find in-stock gifts by occasion, budget and delivery promise */
+        get: {
+            parameters: {
+                query?: {
+                    occasion?: "birthday" | "housewarming" | "wedding" | "thank-you";
+                    /** @description Maximum price in INR */
+                    max_price?: number;
+                    /** @description Maximum price in paise for native clients */
+                    max_price_cents?: number;
+                    postal_code?: string;
+                    needed_by?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Curated products with explicit delivery confirmation state */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: {
+                                occasion?: string;
+                                /** Format: int64 */
+                                max_price_cents?: number;
+                                postal_code?: string;
+                                /** Format: date */
+                                needed_by?: string;
+                                /** @enum {string} */
+                                delivery_status: "not_checked" | "delivery_confirmed" | "delivery_unavailable";
+                                products: {
+                                    [key: string]: unknown;
+                                }[];
+                            };
+                        };
+                    };
+                };
+                /** @description Invalid date or postal code */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Catalogue or delivery service unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/seller/fulfillment/{orderNumber}/packing-video": {
         parameters: {
             query?: never;
@@ -539,6 +611,47 @@ export interface paths {
                 default: components["responses"]["MobileFailure"];
             };
         };
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/commission-exceptions/{scope}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scope: "product" | "seller";
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a scoped commission exception */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    scope: "product" | "seller";
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful operation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/mobile/ops/brands/{slug}": {
@@ -4097,7 +4210,42 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read ops commissions */
+        get?: never;
+        put?: never;
+        /** Submit ops commissions */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/commission-exceptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read product and seller commission exceptions */
         get: {
             parameters: {
                 query?: never;
@@ -4118,7 +4266,61 @@ export interface paths {
             };
         };
         put?: never;
-        /** Submit ops commissions */
+        /** Save a product or seller commission exception */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/payout-controls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read seller automatic payout guardrails */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Successful operation */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        put?: never;
+        /** Save seller automatic payout guardrails */
         post: {
             parameters: {
                 query?: never;
@@ -5426,7 +5628,10 @@ export interface paths {
         /** Read public policies */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Preferred public policy language; unsupported values fall back to English. */
+                    lang?: "en" | "hi" | "te";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -5747,6 +5952,108 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/customer/product-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read customer product alert subscriptions */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Product alert subscriptions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        put?: never;
+        /** Subscribe to a customer product stock alert */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        product_id: number;
+                        /**
+                         * @default stock
+                         * @enum {string}
+                         */
+                        alert_kind?: "stock";
+                    };
+                };
+            };
+            responses: {
+                /** @description Alert saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/customer/product-alerts/{productId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Unsubscribe from a customer product stock alert */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Alert removed */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;

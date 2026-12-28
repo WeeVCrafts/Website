@@ -13,6 +13,7 @@ import {
 } from '@/api/workspace';
 import { subscribeTokenRefresh } from '@/platform/notifications';
 import { deleteSecureItem, getSecureItem, setSecureItem, STORAGE_KEYS } from '@/platform/storage';
+import type { SupportedLanguage } from '@/i18n';
 
 type ActiveAccount = AccountSession & { generation: number };
 type RequestOptions = Omit<WorkspaceRequestOptions, 'token'>;
@@ -25,6 +26,8 @@ type SessionContextValue = {
   bumpAvatarVersion: () => void;
   guestCartToken: string | null;
   setGuestCartToken: (token: string | null) => Promise<void>;
+  preferredLanguage: SupportedLanguage;
+  setPreferredLanguage: (language: SupportedLanguage) => Promise<void>;
   signIn: (identifier: string, password: string, remember?: boolean) => Promise<void>;
   adoptSession: (payload: unknown) => Promise<void>;
   refreshSession: () => Promise<void>;
@@ -44,6 +47,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [avatarVersion, setAvatarVersion] = useState(0);
   const bumpAvatarVersion = useCallback(() => setAvatarVersion((v) => v + 1), []);
   const [guestCartToken, setGuestCartState] = useState<string | null>(null);
+  const [preferredLanguage, setPreferredLanguageState] = useState<SupportedLanguage>('en');
   const active = useRef<ActiveAccount | null>(null);
   const nextGeneration = useRef(0);
 
@@ -51,6 +55,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setGuestCartState(token);
     if (token) await setSecureItem(STORAGE_KEYS.guestCartToken, token);
     else await deleteSecureItem(STORAGE_KEYS.guestCartToken);
+  }, []);
+
+  const setPreferredLanguage = useCallback(async (language: SupportedLanguage) => {
+    setPreferredLanguageState(language);
+    await setSecureItem(STORAGE_KEYS.preferredLanguage, language);
   }, []);
 
   const clearAccount = useCallback(
@@ -90,11 +99,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     (async () => {
       try {
-        const [savedToken, savedGuestCart] = await Promise.all([
+        const [savedToken, savedGuestCart, savedLanguage] = await Promise.all([
           getSecureItem(STORAGE_KEYS.sessionToken),
           getSecureItem(STORAGE_KEYS.guestCartToken),
+          getSecureItem(STORAGE_KEYS.preferredLanguage),
         ]);
         if (mounted && savedGuestCart) setGuestCartState(savedGuestCart);
+        if (mounted && (savedLanguage === 'en' || savedLanguage === 'hi' || savedLanguage === 'te')) setPreferredLanguageState(savedLanguage);
         if (savedToken) {
           const payload = await workspaceRequest<unknown>('/auth/session', {
             token: savedToken,
@@ -296,6 +307,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         bumpAvatarVersion,
         guestCartToken,
         setGuestCartToken,
+        preferredLanguage,
+        setPreferredLanguage,
         signIn,
         adoptSession,
         refreshSession,

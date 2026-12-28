@@ -678,7 +678,7 @@
     if(event.defaultPrevented || form.method.toLowerCase()!=="post" || form.matches('[hx-post],[data-native-submit]')) return;
     const action=new URL(event.submitter?.getAttribute("formaction") || form.getAttribute("action") || location.href,location.href);
     const customerForm = customerFormPath(action.pathname) || action.pathname === '/account/fulfillment/action';
-    if(action.origin!==location.origin || (!customerForm && !/^\/(admin|seller-admin|support-portal|marketplace-admin|super-admin|finance-portal|operations-portal)\//.test(action.pathname))) return;
+    if(action.origin!==location.origin || (!customerForm && !/^\/(admin|seller-admin|support-portal|marketplace-admin|super-admin|finance-portal|operations-portal)(?:\/|$)/.test(action.pathname))) return;
     event.preventDefault();
     if(form.dataset.saving) return;
     const payload=new FormData(form);

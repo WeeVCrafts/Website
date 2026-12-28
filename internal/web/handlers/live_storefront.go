@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -64,6 +65,7 @@ type LiveStorefrontHandler struct {
 	cfAnalyticsToken   string
 	supportAttachments *applicationcommerce.SupportAttachmentService
 	profileStorage     ports.ObjectStorage
+	deliveryChecker    ports.ProductDeliveryReader
 	fallback           http.Handler
 }
 
@@ -73,6 +75,10 @@ func (h *LiveStorefrontHandler) SetCheckoutAvailability(policyCheckout, enabled 
 
 func (h *LiveStorefrontHandler) SetCloudflareAnalyticsToken(token string) {
 	h.cfAnalyticsToken = strings.TrimSpace(token)
+}
+
+func (h *LiveStorefrontHandler) SetDeliveryChecker(checker ports.ProductDeliveryReader) {
+	h.deliveryChecker = checker
 }
 
 func NewLiveStorefrontHandler(catalog *applicationcatalog.Service, search *applicationcatalog.SearchService, cart *applicationcommerce.CartService, orders *applicationcommerce.OrderService, sessions *applicationauth.SessionService, pool *pgxpool.Pool, paymentMode, paymentPublicKey string, paymentConfigured bool, fallback http.Handler, noPaymentDemo ...interface{}) *LiveStorefrontHandler {
@@ -99,6 +105,31 @@ func NewLiveStorefrontHandler(catalog *applicationcatalog.Service, search *appli
 
 func paymentReady(mode string, paymentConfigured bool) bool {
 	return mode == "local" || mode == "razorpay" && paymentConfigured
+}
+
+func (h *LiveStorefrontHandler) filterGiftFinderDelivery(ctx context.Context, products []domaincatalog.Product, postalCode, neededByRaw string) []domaincatalog.Product {
+	postalCode = strings.TrimSpace(postalCode)
+	neededBy, err := time.Parse("2006-01-02", strings.TrimSpace(neededByRaw))
+	if postalCode == "" || err != nil || h.deliveryChecker == nil {
+		return products
+	}
+	neededBy = neededBy.UTC()
+	confirmed := make([]domaincatalog.Product, 0, len(products))
+	for _, product := range products {
+		result, deliveryErr := h.deliveryChecker.ProductDelivery(ctx, product.Slug, product.VariantID, 1, postalCode)
+		if deliveryErr != nil || !strings.EqualFold(result.State, "available") {
+			continue
+		}
+		prepDays := 0
+		if result.PreparationDays != nil {
+			prepDays = *result.PreparationDays
+		}
+		readyBy := time.Now().UTC().AddDate(0, 0, prepDays+result.TransitDays)
+		if !readyBy.After(neededBy.Add(24 * time.Hour)) {
+			confirmed = append(confirmed, product)
+		}
+	}
+	return confirmed
 }
 
 func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +185,10 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	}
 	if strings.HasPrefix(r.URL.Path, "/ui/seller-follow/") {
 		h.sellerFollowMutation(w, r)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, "/ui/product-alert/") {
+		h.productAlertMutation(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/ui/cart/") || strings.HasPrefix(r.URL.Path, "/ui/wishlist/") {
@@ -328,7 +363,7 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		component = pages.Brands(page)
 	case strings.HasPrefix(r.URL.Path, "/brands/"):
 		component = pages.BrandDetail(page, liveBrand(r.URL.Path, page.Brands))
-	case r.URL.Path == "/products" || r.URL.Path == "/search" || r.URL.Path == "/deals" || r.URL.Path == "/featured-products":
+	case r.URL.Path == "/products" || r.URL.Path == "/search" || r.URL.Path == "/gift-finder" || r.URL.Path == "/deals" || r.URL.Path == "/featured-products":
 		component = listingComponent
 	case strings.HasPrefix(r.URL.Path, "/products/"):
 		if strings.EqualFold(r.Header.Get("HX-Request"), "true") && r.Header.Get("HX-Target") == "product-quick-view-content" {
@@ -718,7 +753,7 @@ func (h *LiveStorefrontHandler) customerMutationActor(w http.ResponseWriter, r *
 }
 
 func (h *LiveStorefrontHandler) ownsRoute(path string) bool {
-	return strings.HasPrefix(path, "/pages/") || path == "/" || path == "/categories" || strings.HasPrefix(path, "/categories/") || path == "/makers" || path == "/brands" || strings.HasPrefix(path, "/brands/") || path == "/products" || path == "/search" || path == "/deals" || path == "/featured-products" || strings.HasPrefix(path, "/products/") || strings.HasPrefix(path, "/makers/") || isAuthRoute(path) || isCustomerAccountRoute(path) || path == "/wishlist" || path == "/cart" || path == "/checkout" || path == "/orders" || strings.HasPrefix(path, "/orders/") || path == "/tracking" || path == "/returns" || strings.HasPrefix(path, "/returns/") || path == "/payments" || strings.HasPrefix(path, "/payments/") || isInfoRoute(path)
+	return strings.HasPrefix(path, "/pages/") || path == "/" || path == "/categories" || strings.HasPrefix(path, "/categories/") || path == "/makers" || path == "/brands" || strings.HasPrefix(path, "/brands/") || path == "/products" || path == "/search" || path == "/gift-finder" || path == "/deals" || path == "/featured-products" || strings.HasPrefix(path, "/products/") || strings.HasPrefix(path, "/makers/") || isAuthRoute(path) || isCustomerAccountRoute(path) || path == "/wishlist" || path == "/cart" || path == "/checkout" || path == "/orders" || strings.HasPrefix(path, "/orders/") || path == "/tracking" || path == "/returns" || strings.HasPrefix(path, "/returns/") || path == "/payments" || strings.HasPrefix(path, "/payments/") || isInfoRoute(path)
 }
 
 func isCustomerAccountRoute(path string) bool {
@@ -811,7 +846,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			return viewmodels.CustomerPage{}, applicationcatalog.ErrProductNotFound
 		}
 	}
-	if r.URL.Path == "/products" || r.URL.Path == "/search" || r.URL.Path == "/deals" || r.URL.Path == "/featured-products" || categoryLanding {
+	if r.URL.Path == "/products" || r.URL.Path == "/search" || r.URL.Path == "/gift-finder" || r.URL.Path == "/deals" || r.URL.Path == "/featured-products" || categoryLanding {
 		currentPage = listingPage(filters.Get("page"))
 		offersOnly := r.URL.Path == "/deals"
 		categories := make([]string, 0, len(filters["category"]))
@@ -825,11 +860,23 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			}
 		}
 		searchSort := map[string]string{"price-asc": applicationcatalog.SearchSortPriceAsc, "price-desc": applicationcatalog.SearchSortPriceDesc, "newest": applicationcatalog.SearchSortNewest}[sortMode]
+		giftFinder := r.URL.Path == "/gift-finder"
+		giftQuery := query
+		if giftFinder {
+			giftQuery = map[string]string{"birthday": "gift", "housewarming": "home", "wedding": "gift", "thank-you": "gift", "thank_you": "gift"}[strings.ToLower(strings.TrimSpace(filters.Get("occasion")))]
+		}
 		options := ports.ProductSearchOptions{
 			SkipFacets: true, Featured: r.URL.Path == "/featured-products",
-			Query: query, CategorySlug: category, CategorySlugs: categories, BrandSlugs: filters["brand"], Sort: searchSort,
-			PriceRange: filters.Get("price"), InStock: r.URL.Path == "/featured-products" || hasQueryValue(filters["availability"], "in-stock"),
+			Query: giftQuery, CategorySlug: category, CategorySlugs: categories, BrandSlugs: filters["brand"], Sort: searchSort,
+			PriceRange: filters.Get("price"), InStock: giftFinder || r.URL.Path == "/featured-products" || hasQueryValue(filters["availability"], "in-stock"),
 			OffersOnly: offersOnly, DatabaseOnly: true, Limit: 24, Offset: (currentPage - 1) * 24,
+		}
+		if giftFinder {
+			if raw := strings.TrimSpace(filters.Get("max_price")); raw != "" {
+				if maxPrice, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && maxPrice >= 0 {
+					options.MaxPriceCents = maxPrice * 100
+				}
+			}
 		}
 		if sectionID := filters.Get("storefront_section"); sectionID != "" {
 			rev, e := postgres.ReadPublishedStorefront(r.Context(), h.pool)
@@ -874,6 +921,13 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		if searchErr != nil {
 			return viewmodels.CustomerPage{}, searchErr
 		}
+		if giftFinder && total == 0 && giftQuery != "" {
+			options.Query = ""
+			source, total, _, searchErr = h.search.SearchWithFilters(r.Context(), options)
+			if searchErr != nil {
+				return viewmodels.CustomerPage{}, searchErr
+			}
+		}
 		totalResults = total
 		totalPages = (total + options.Limit - 1) / options.Limit
 		if totalPages < 1 {
@@ -886,6 +940,9 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			if searchErr != nil {
 				return viewmodels.CustomerPage{}, searchErr
 			}
+		}
+		if giftFinder {
+			source = h.filterGiftFinderDelivery(r.Context(), source, filters.Get("postal_code"), filters.Get("needed_by"))
 		}
 		products = h.productViews(r.Context(), source)
 	} else if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/products/") {
@@ -926,6 +983,25 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		PaymentMode:       h.paymentMode, PaymentPublicKey: h.paymentPublicKey, PaymentReady: h.paymentReady, NoPaymentDemo: h.noPaymentDemo, PublicURL: h.publicURL,
 		Products: products, Categories: directory.categories, Sellers: directory.sellers, Brands: directory.brands,
 		Authenticated: authenticated, CanCreateSupport: customer, CanFollowSeller: customer, CSRFToken: csrf, Now: time.Now(), Page: currentPage, Pages: totalPages, TotalResults: totalResults,
+	}
+	if r.URL.Path == "/gift-finder" {
+		page.GiftFinder = true
+		page.Title = "Gift finder"
+		page.GiftFinderOccasion = strings.TrimSpace(filters.Get("occasion"))
+		page.GiftFinderPostalCode = strings.TrimSpace(filters.Get("postal_code"))
+		page.GiftFinderNeededBy = strings.TrimSpace(filters.Get("needed_by"))
+		page.GiftFinderDeliveryStatus = "not_checked"
+		if page.GiftFinderPostalCode != "" && page.GiftFinderNeededBy != "" {
+			page.GiftFinderDeliveryStatus = "delivery_confirmed"
+			if len(products) == 0 {
+				page.GiftFinderDeliveryStatus = "delivery_unavailable"
+			}
+		}
+		if raw := strings.TrimSpace(filters.Get("max_price")); raw != "" {
+			if value, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil && value >= 0 {
+				page.GiftFinderMaxPriceCents = value * 100
+			}
+		}
 	}
 	if authenticated && !customer {
 		page.AccountURL = roleAccountDestination(h.userRoles(r, userID))
@@ -988,7 +1064,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 	}
 	if customer {
 		var hasPhoto bool
-		if err := h.loadProfileSummary(r.Context(), userID, &page.UserName, &page.UserPhone, &hasPhoto); err != nil {
+		if err := h.loadProfileSummary(r.Context(), userID, &page.UserName, &page.UserPhone, &page.UserLanguage, &hasPhoto); err != nil {
 			return viewmodels.CustomerPage{}, err
 		}
 		page.IsCustomer = true
@@ -2084,6 +2160,44 @@ func (h *LiveStorefrontHandler) sellerFollowMutation(w http.ResponseWriter, r *h
 		return
 	}
 	http.Redirect(w, r, "/makers/"+url.PathEscape(slug), http.StatusSeeOther)
+}
+
+func (h *LiveStorefrontHandler) productAlertMutation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	userID, csrf, authenticated := h.session(r)
+	slug := strings.Trim(strings.TrimPrefix(r.URL.Path, "/ui/product-alert/"), "/")
+	if !authenticated {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape("/products/"+url.PathEscape(slug)), http.StatusSeeOther)
+		return
+	}
+	if !h.customerRole(userID, r) || subtle.ConstantTimeCompare([]byte(csrf), []byte(r.FormValue("csrf_token"))) != 1 {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var productID int64
+	if err := h.pool.QueryRow(r.Context(), `SELECT id FROM products WHERE slug=$1 AND status='approved'`, slug).Scan(&productID); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.FormValue("intent") == "unsubscribe" {
+		if _, err := h.pool.Exec(r.Context(), `DELETE FROM customer_product_alerts WHERE user_id=$1 AND product_id=$2 AND alert_kind='stock'`, userID, productID); err != nil {
+			http.Error(w, "stock alert could not be removed", http.StatusServiceUnavailable)
+			return
+		}
+	} else {
+		if _, err := h.pool.Exec(r.Context(), `
+			INSERT INTO customer_product_alerts(user_id, product_id, alert_kind, active, updated_at)
+			VALUES($1,$2,'stock',true,now())
+			ON CONFLICT(user_id,product_id,alert_kind) DO UPDATE SET active=true, updated_at=now()`, userID, productID); err != nil {
+			http.Error(w, "stock alert could not be saved", http.StatusServiceUnavailable)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = io.WriteString(w, `{"ok":true}`)
 }
 
 func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Request) {

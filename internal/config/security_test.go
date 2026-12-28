@@ -83,6 +83,54 @@ func TestProductionRejectsSimulatedProviderAndKnownStorageCredentials(t *testing
 		}
 	}
 }
+
+func TestPayoutModeRequiresExplicitProviderAndRejectsLocalProduction(t *testing.T) {
+	base := Config{PaymentMode: "razorpay", Environment: "production", PublicURL: "https://shop.example", SecureCookies: true, DatabaseURL: "postgres://app:unique-secret@db/commerce?sslmode=verify-full", S3Secure: true, S3AccessKey: "dedicated", S3SecretKey: "dedicated-secret"}
+	provider := base
+	provider.PayoutMode = "provider"
+	if provider.ValidateSecurity() == nil {
+		t.Fatal("provider payout mode without provider name was accepted")
+	}
+	provider.PayoutProvider = "approved-provider"
+	if err := provider.ValidateSecurity(); err != nil {
+		t.Fatalf("configured provider payout mode rejected: %v", err)
+	}
+	local := base
+	local.PayoutMode = "local"
+	if local.ValidateSecurity() == nil {
+		t.Fatal("local payout mode was accepted in production")
+	}
+}
+
+func TestRazorpayXPayoutModeRequiresExplicitBankConfiguration(t *testing.T) {
+	base := Config{PaymentMode: "razorpay", Environment: "development", PayoutMode: "provider", PayoutProvider: "razorpayx", RazorpayPayoutKeyID: "key", RazorpayPayoutKeySecret: "secret", RazorpayPayoutAccount: "debit", RazorpayPayoutWebhookSecret: "webhook-secret"}
+	if err := base.ValidateSecurity(); err != nil {
+		t.Fatal(err)
+	}
+	invalid := base
+	invalid.RazorpayPayoutBankMode = "instant"
+	if invalid.ValidateSecurity() == nil {
+		t.Fatal("invalid RazorpayX bank mode was accepted")
+	}
+	missing := base
+	missing.RazorpayPayoutAccount = ""
+	if missing.ValidateSecurity() == nil {
+		t.Fatal("RazorpayX payout mode without debit account was accepted")
+	}
+}
+
+func TestFromEnvKeepsRazorpayXCredentialsSeparateFromCheckout(t *testing.T) {
+	t.Setenv("RAZORPAY_KEY_ID", "checkout-key")
+	t.Setenv("RAZORPAY_KEY_SECRET", "checkout-secret")
+	t.Setenv("RAZORPAYX_KEY_ID", "payout-key")
+	t.Setenv("RAZORPAYX_KEY_SECRET", "payout-secret")
+	t.Setenv("RAZORPAYX_ACCOUNT_NUMBER", "debit-account")
+	t.Setenv("RAZORPAYX_PAYOUT_WEBHOOK_SECRET", "payout-webhook-secret")
+	cfg := FromEnv()
+	if cfg.RazorpayKeyID != "checkout-key" || cfg.RazorpayKeySecret != "checkout-secret" || cfg.RazorpayPayoutKeyID != "payout-key" || cfg.RazorpayPayoutKeySecret != "payout-secret" || cfg.RazorpayPayoutAccount != "debit-account" || cfg.RazorpayPayoutWebhookSecret != "payout-webhook-secret" {
+		t.Fatalf("checkout and payout credentials were not kept separate: %+v", cfg)
+	}
+}
 func TestPublicURLMustBeExplicitInProductionAndPortRemainsPortable(t *testing.T) {
 	t.Setenv("WECRATFS_ENV", " Production ")
 	t.Setenv("WECRATFS_PUBLIC_URL", "")

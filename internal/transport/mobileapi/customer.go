@@ -599,6 +599,10 @@ func (h *Handler) serveCustomer(w http.ResponseWriter, r *http.Request, path str
 		h.customerWishlist(w, r, s)
 	case strings.HasPrefix(path, "/customer/wishlist/"):
 		h.customerWishlistDelete(w, r, s, strings.TrimPrefix(path, "/customer/wishlist/"))
+	case path == "/customer/product-alerts":
+		h.customerProductAlerts(w, r, s, "")
+	case strings.HasPrefix(path, "/customer/product-alerts/"):
+		h.customerProductAlerts(w, r, s, strings.TrimPrefix(path, "/customer/product-alerts/"))
 	case path == "/customer/following":
 		h.customerFollowing(w, r, s)
 	case strings.HasPrefix(path, "/customer/following/"):
@@ -636,6 +640,76 @@ func (h *Handler) serveCustomer(w http.ResponseWriter, r *http.Request, path str
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Customer endpoint not found.")
 	}
+}
+
+func (h *Handler) customerProductAlerts(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, rawID string) {
+	if h.deps.Pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "ALERTS_UNAVAILABLE", "Product alerts are unavailable.")
+		return
+	}
+	if r.Method == http.MethodGet && rawID == "" {
+		rows, err := h.deps.Pool.Query(r.Context(), `
+			SELECT product_id, alert_kind, active, created_at, updated_at
+			FROM customer_product_alerts WHERE user_id=$1 ORDER BY updated_at DESC`, s.UserID)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "ALERTS_UNAVAILABLE", "Product alerts could not be loaded.")
+			return
+		}
+		defer rows.Close()
+		items := []map[string]any{}
+		for rows.Next() {
+			var productID int64
+			var kind string
+			var active bool
+			var createdAt, updatedAt time.Time
+			if err := rows.Scan(&productID, &kind, &active, &createdAt, &updatedAt); err == nil {
+				items = append(items, map[string]any{"product_id": productID, "alert_kind": kind, "active": active, "created_at": createdAt, "updated_at": updatedAt})
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": items})
+		return
+	}
+	if rawID == "" && (r.Method == http.MethodPost || r.Method == http.MethodPut) {
+		var in struct {
+			ProductID int64  `json:"product_id"`
+			Kind      string `json:"alert_kind"`
+		}
+		if !decodeJSON(w, r, &in) || in.ProductID <= 0 {
+			writeError(w, http.StatusUnprocessableEntity, "ALERT_INVALID", "Choose a valid product.")
+			return
+		}
+		if strings.TrimSpace(in.Kind) == "" {
+			in.Kind = "stock"
+		}
+		if in.Kind != "stock" {
+			writeError(w, http.StatusUnprocessableEntity, "ALERT_INVALID", "Only stock alerts are currently supported.")
+			return
+		}
+		_, err := h.deps.Pool.Exec(r.Context(), `
+			INSERT INTO customer_product_alerts(user_id, product_id, alert_kind, active, updated_at)
+			SELECT $1, id, $3, true, now() FROM products WHERE id=$2 AND status='approved'
+			ON CONFLICT(user_id, product_id, alert_kind) DO UPDATE SET active=true, updated_at=now()`, s.UserID, in.ProductID, in.Kind)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "ALERT_SAVE_FAILED", "The stock alert could not be saved.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"product_id": in.ProductID, "alert_kind": in.Kind, "active": true}})
+		return
+	}
+	if rawID != "" && r.Method == http.MethodDelete {
+		productID, ok := parsePositiveID(rawID)
+		if !ok {
+			writeError(w, http.StatusNotFound, "NOT_FOUND", "Product alert not found.")
+			return
+		}
+		if _, err := h.deps.Pool.Exec(r.Context(), `DELETE FROM customer_product_alerts WHERE user_id=$1 AND product_id=$2 AND alert_kind='stock'`, s.UserID, productID); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "ALERT_DELETE_FAILED", "The stock alert could not be removed.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"product_id": productID, "active": false}})
+		return
+	}
+	writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Use GET, POST, PUT or DELETE.")
 }
 
 func (h *Handler) customerWishlist(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
@@ -749,14 +823,14 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 		return
 	}
 	if r.Method == http.MethodGet {
-		var email, phone, name, username string
+		var email, phone, name, username, language string
 		var emailVerified, phoneVerified, hasAvatar, hasPassword bool
 		err := h.deps.Pool.QueryRow(r.Context(), `
-			SELECT email, COALESCE(phone,''), display_name, COALESCE(username,''),
+			SELECT email, COALESCE(phone,''), display_name, COALESCE(username,''), COALESCE(preferred_language,'en'),
 			       email_verified_at IS NOT NULL, phone_verified_at IS NOT NULL,
 			       EXISTS(SELECT 1 FROM user_avatars WHERE user_id=$1),
 			       EXISTS(SELECT 1 FROM credentials WHERE user_id=$1)
-			FROM users WHERE id=$1 AND status='active'`, s.UserID).Scan(&email, &phone, &name, &username, &emailVerified, &phoneVerified, &hasAvatar, &hasPassword)
+		FROM users WHERE id=$1 AND status='active'`, s.UserID).Scan(&email, &phone, &name, &username, &language, &emailVerified, &phoneVerified, &hasAvatar, &hasPassword)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "PROFILE_NOT_FOUND", "Profile not found.")
 			return
@@ -764,7 +838,7 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 		writeJSON(w, http.StatusOK, map[string]any{
 			"data": map[string]any{
 				"user_id": s.UserID, "email": email, "phone": phone, "display_name": name,
-				"username": username, "email_verified": emailVerified, "phone_verified": phoneVerified, "has_avatar": hasAvatar, "has_password": hasPassword,
+				"username": username, "language": language, "email_verified": emailVerified, "phone_verified": phoneVerified, "has_avatar": hasAvatar, "has_password": hasPassword,
 			},
 		})
 		return
@@ -773,21 +847,26 @@ func (h *Handler) customerProfile(w http.ResponseWriter, r *http.Request, s port
 		var in struct {
 			DisplayName string `json:"display_name"`
 			Phone       string `json:"phone"`
+			Language    string `json:"language"`
 		}
 		if !decodeJSON(w, r, &in) {
 			return
 		}
 		name := strings.TrimSpace(in.DisplayName)
 		phone := strings.TrimSpace(in.Phone)
-		if len([]rune(name)) < 2 || len([]rune(name)) > 100 || !validOptionalPhone(phone) {
+		language := strings.TrimSpace(strings.ToLower(in.Language))
+		if language == "" {
+			language = "en"
+		}
+		if len([]rune(name)) < 2 || len([]rune(name)) > 100 || !validOptionalPhone(phone) || (language != "en" && language != "hi" && language != "te") {
 			writeError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Display name must be between 2 and 100 characters, and phone must be empty or 7 to 15 digits.")
 			return
 		}
 		if _, err := h.deps.Pool.Exec(r.Context(), `
-			UPDATE users SET display_name=$1, phone=$2,
+			UPDATE users SET display_name=$1, phone=$2, preferred_language=$4,
 			                 phone_verified_at=CASE WHEN phone IS DISTINCT FROM $2 THEN NULL ELSE phone_verified_at END,
 			                 updated_at=NOW()
-			WHERE id=$3 AND status='active'`, name, phone, s.UserID); err != nil {
+			WHERE id=$3 AND status='active'`, name, phone, s.UserID, language); err != nil {
 			writeError(w, http.StatusServiceUnavailable, "PROFILE_UPDATE_FAILED", "Profile could not be saved.")
 			return
 		}

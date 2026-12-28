@@ -17,18 +17,12 @@ import type { WishlistItem } from '@/api/customer';
 import { useAccount } from '@/features/workspace/session';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
+import { formatINR, type SupportedLanguage } from '@/i18n';
 import { useCatalog } from './catalog-data';
 import { ProductMedia } from './product-media';
 
-const wholeRupees = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 0,
-});
-const rupeesWithPaise = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
-
-export function money(cents: number): string {
-  return (cents % 100 === 0 ? wholeRupees : rupeesWithPaise).format(cents / 100);
+export function money(cents: number, language: SupportedLanguage = 'en'): string {
+  return formatINR(cents, language);
 }
 
 export function CatalogMessage({
@@ -182,6 +176,7 @@ export function ProductTile({
   showSave?: boolean;
   initialSaved?: boolean;
 }) {
+  const { preferredLanguage } = useAccount();
   const hasDiscount = product.has_compare_at && product.compare_at_cents > product.price_cents;
   const pct = hasDiscount
     ? Math.round(((product.compare_at_cents - product.price_cents) / product.compare_at_cents) * 100)
@@ -197,7 +192,7 @@ export function ProductTile({
       <Link href={{ pathname: '/products/[slug]', params: { slug: product.slug } }} asChild>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${product.name}, ${money(product.price_cents)}`}
+          accessibilityLabel={`${product.name}, ${money(product.price_cents, preferredLanguage)}`}
           onPress={hapticLight}
           style={({ pressed }) => [styles.tileCard, pressed && { opacity: 0.9 }]}
         >
@@ -210,8 +205,8 @@ export function ProductTile({
               {product.name}
             </Text>
             <View style={styles.priceRow}>
-              <Text style={styles.price}>{money(product.price_cents)}</Text>
-              {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents)}</Text> : null}
+              <Text style={styles.price}>{money(product.price_cents, preferredLanguage)}</Text>
+              {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents, preferredLanguage)}</Text> : null}
               {pct >= 5 ? <Text style={styles.discount}>{pct}% off</Text> : null}
             </View>
             {product.review_count > 0 || product.available === 0 ? (

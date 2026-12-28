@@ -79,7 +79,7 @@ test('private profile upload, preview, persistence, reminder and validation', as
   const identity = await customer(page);
   sql(`UPDATE users SET phone='' WHERE id=${identity.data.id}`);
   await page.goto('/products');
-  await page.getByRole('button', { name: 'Open profile menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Account menu', exact: true }).click();
   await expect(page.locator('.notification-action em')).toBeVisible();
   await page.getByRole('link', { name: 'Notifications', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Complete your profile', exact: true })).toBeVisible();
@@ -119,7 +119,7 @@ test('private profile upload, preview, persistence, reminder and validation', as
   expect((await page.request.get('/account/profile/photo')).status()).toBe(404);
   await page.reload();
   await expect(page.locator('.profile-toggle img')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open profile menu', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu', exact: true })).toBeVisible();
 });
 
 test('social settings are persistent, safe and Super Admin controlled', async ({ page, browser }) => {

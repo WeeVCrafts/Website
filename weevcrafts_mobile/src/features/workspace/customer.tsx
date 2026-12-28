@@ -1054,6 +1054,8 @@ function CustomerOrderDetail({ number }: { number: string }) {
   const [claimKind, setClaimKind] = useState<'damage' | 'defect' | 'wrong_item' | 'change_of_mind'>('damage');
   const [claimItemId, setClaimItemId] = useState<number>(0);
   const [claimPackageId, setClaimPackageId] = useState<number>(0);
+  const [claimQuantity, setClaimQuantity] = useState('1');
+  const [claimCandidateKey, setClaimCandidateKey] = useState('');
   const [claimReason, setClaimReason] = useState('');
   const [ndrPkgId, setNdrPkgId] = useState<number | null>(null);
   const ndrDateOptions = upcomingDeliveryDates(4);
@@ -1065,6 +1067,17 @@ function CustomerOrderDetail({ number }: { number: string }) {
   const resuming = useRef(false);
   const [waiting, setWaiting] = useState<number | null>(null);
   const { refetch } = query;
+  const claimCandidates = (query.data?.workspace?.view?.Packages ?? []).flatMap((pkg) =>
+    pkg.Status === 'delivered'
+      ? (pkg.Items ?? []).filter((item) => item.order_item_id > 0 && item.Quantity > 0).map((item) => ({
+        key: `${pkg.ID}-${item.order_item_id}`,
+        itemID: item.order_item_id,
+        packageID: pkg.ID,
+        quantity: item.Quantity,
+        label: `${item.Name || item.SKU || `Item #${item.order_item_id}`} · Package #${pkg.ID} · Qty ${item.Quantity}`,
+      }))
+      : [],
+  );
   useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => {
@@ -1192,6 +1205,9 @@ function CustomerOrderDetail({ number }: { number: string }) {
       <ReadResult query={query}>
         {({ detail, workspace, return: returnReq }) => {
           const packages = workspace?.view?.Packages ?? [];
+          const lines = workspace?.view?.Lines ?? [];
+          const confirmableLine = lines.find((line) => line.CanConfirmOpening && line.ID > 0);
+          const firstClaimCandidate = claimCandidates[0];
           const invoices = workspace?.view?.Invoices ?? [];
           const creditNotes = workspace?.view?.CreditNotes ?? [];
           const claims = workspace?.view?.Claims ?? [];
@@ -1322,21 +1338,25 @@ function CustomerOrderDetail({ number }: { number: string }) {
               ) : null}
 
               <View style={workspaceStyles.row}>
-                {newPolicy && detail.status === 'delivered' && detail.items?.[0]?.id ? (
+                {newPolicy && detail.status === 'delivered' && (confirmableLine || firstClaimCandidate) ? (
                   <>
-                    <Action
-                      label="Package opening OK"
-                      compact
-                      secondary
-                      disabled={busy}
-                      onPress={() => void runFulfillmentAction('confirm_opening_ok', { ItemID: detail.items![0].id, Quantity: detail.items![0].quantity })}
-                    />
+                    {confirmableLine ? <Action
+                        label="Package opening OK"
+                        compact
+                        secondary
+                        disabled={busy}
+                        onPress={() => void runFulfillmentAction('confirm_opening_ok', { ItemID: confirmableLine.ID, Quantity: confirmableLine.Quantity })}
+                      /> : null}
                     <Action
                       label="Report issue / claim"
                       compact
                       onPress={() => {
-                        setClaimItemId(detail.items?.[0]?.id ?? 0);
-                        setClaimPackageId(packages[0]?.ID ?? 0);
+                        const candidate = claimCandidates[0];
+                        if (!candidate) return;
+                        setClaimCandidateKey(candidate.key);
+                        setClaimItemId(candidate.itemID);
+                        setClaimPackageId(candidate.packageID);
+                        setClaimQuantity('1');
                         setClaimKind('damage');
                         setClaimReason('');
                         setClaimModal(true);
@@ -1374,6 +1394,20 @@ function CustomerOrderDetail({ number }: { number: string }) {
       </ReadResult>
 
       <SheetModal visible={claimModal} title="Submit policy claim" subtitle={`Order ${number}`} onClose={() => setClaimModal(false)}>
+        {claimCandidates.length > 1 ? (
+          <ChipBar
+            value={claimCandidateKey}
+            onChange={(key) => {
+              const candidate = claimCandidates.find((item) => item.key === key);
+              if (!candidate) return;
+              setClaimCandidateKey(candidate.key);
+              setClaimItemId(candidate.itemID);
+              setClaimPackageId(candidate.packageID);
+              setClaimQuantity('1');
+            }}
+            options={claimCandidates.map((item) => ({ label: item.label, value: item.key }))}
+          />
+        ) : null}
         <ChipBar
           value={claimKind}
           onChange={setClaimKind}
@@ -1384,6 +1418,7 @@ function CustomerOrderDetail({ number }: { number: string }) {
             { label: 'Change of mind', value: 'change_of_mind' },
           ]}
         />
+        <Field label="Quantity (available units)" value={claimQuantity} onChangeText={setClaimQuantity} keyboardType="number-pad" />
         <Field label="Describe the issue (min 10 chars)" value={claimReason} onChangeText={setClaimReason} multiline />
         <Action
           label={busy ? 'Submitting…' : 'Submit policy claim'}
@@ -1393,7 +1428,7 @@ function CustomerOrderDetail({ number }: { number: string }) {
             void runFulfillmentAction('submit_claim', {
               ItemID: claimItemId,
               PackageID: claimPackageId,
-              Quantity: 1,
+              Quantity: Math.max(1, Number(claimQuantity || '1')),
               Kind: claimKind,
               Reason: claimReason.trim(),
             });

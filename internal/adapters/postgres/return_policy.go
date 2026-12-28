@@ -418,16 +418,18 @@ func confirmOpeningOK(ctx context.Context, tx pgx.Tx, actor, order int64, c port
 	var currentStatus string
 	var total, closedQty int
 	var delivered bool
+	var deliveredQty int
 	var activeClaim bool
 	err := tx.QueryRow(ctx, `SELECT oi.opening_status,oi.quantity,oi.cancelled_quantity+oi.refunded_quantity,
+		COALESCE((SELECT SUM(pi.quantity) FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.order_id=oi.order_id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL),0),
 		(EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL)
 		 OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered')),
 		EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected')
-		FROM order_items oi WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order).Scan(&currentStatus, &total, &closedQty, &delivered, &activeClaim)
+		FROM order_items oi WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order).Scan(&currentStatus, &total, &closedQty, &deliveredQty, &delivered, &activeClaim)
 	if err != nil {
 		return err
 	}
-	if !delivered || activeClaim || total <= closedQty {
+	if !delivered || activeClaim || total <= closedQty || total > closedQty+deliveredQty {
 		return ports.ErrInvalidState
 	}
 	if currentStatus == "confirmed_ok" {

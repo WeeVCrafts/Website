@@ -2,10 +2,13 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
+	localpayout "github.com/wecratfs/commerce/internal/adapters/localpayout"
 	domain "github.com/wecratfs/commerce/internal/domain/commerce"
+	"github.com/wecratfs/commerce/internal/ports"
 )
 
 func TestReturnabilityHoldAndWednesdaySettlementBatches(t *testing.T) {
@@ -134,5 +137,89 @@ func TestReturnabilityHoldAndWednesdaySettlementBatches(t *testing.T) {
 	}
 	if status != "pending" || preparedBy != nil {
 		t.Fatalf("expected pending automated batch with NULL prepared_by, got status=%q preparedBy=%v", status, preparedBy)
+	}
+
+	// A verified provider recipient opts the next automatic batch into the
+	// provider path. The deterministic local adapter exercises lookup-before-
+	// retry, hold rechecks, paid transition and ledger settlement without money.
+	if _, err := x.pool.Exec(ctx, `UPDATE seller_ledger SET settlement_id=NULL,status='open' WHERE settlement_id=(SELECT id FROM seller_settlements WHERE seller_id=$1 ORDER BY id DESC LIMIT 1)`, x.seller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `DELETE FROM seller_settlements WHERE seller_id=$1`, x.seller); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `
+		INSERT INTO seller_bank_accounts(seller_id,account_holder,bank_name,account_number_masked,account_last4,ifsc,upi_id,verification_status,provider_recipient_id)
+		VALUES($1,'Fixture Maker','Fixture Bank','********1234','1234','ABCD0123456','', 'verified','recipient_fixture')
+		ON CONFLICT(seller_id) DO UPDATE SET verification_status='verified',provider_recipient_id='recipient_fixture',ifsc='ABCD0123456',upi_id=''`, x.seller); err != nil {
+		t.Fatal(err)
+	}
+	created, err = CreateWeeklySettlementBatchesWithProvider(ctx, x.pool, wednesdayIST.Add(7*24*time.Hour), "local")
+	if err != nil || created != 1 {
+		t.Fatalf("expected one provider batch, got created=%d err=%v", created, err)
+	}
+	var execution, method, provider string
+	if err := x.pool.QueryRow(ctx, `SELECT execution_mode,payout_method,payout_provider FROM seller_settlements WHERE seller_id=$1 ORDER BY id DESC LIMIT 1`, x.seller).Scan(&execution, &method, &provider); err != nil {
+		t.Fatal(err)
+	}
+	if execution != "provider" || method != "bank" || provider != "local" {
+		t.Fatalf("unexpected provider batch: execution=%q method=%q provider=%q", execution, method, provider)
+	}
+	dispatcher := NewPayoutDispatcher(x.pool, localpayout.NewGateway(), "local")
+	if dispatched, err := dispatcher.Dispatch(ctx, 10); err != nil || dispatched != 1 {
+		t.Fatalf("expected one local payout, got dispatched=%d err=%v", dispatched, err)
+	}
+	var paid, transfer string
+	if err := x.pool.QueryRow(ctx, `SELECT status,provider_transfer_id FROM seller_settlements WHERE seller_id=$1 ORDER BY id DESC LIMIT 1`, x.seller).Scan(&paid, &transfer); err != nil {
+		t.Fatal(err)
+	}
+	if paid != "paid" || transfer == "" {
+		t.Fatalf("provider payout was not settled: status=%q transfer=%q", paid, transfer)
+	}
+}
+
+func TestRazorpayXPayoutWebhookSettlesLedgerExactlyOnce(t *testing.T) {
+	x := newMarketplaceFixtureWithPool(t, isolatedRolePool(t, false))
+	ctx := context.Background()
+	reference := fmt.Sprintf("WEBHOOK-SETTLE-%d", time.Now().UnixNano())
+	var settlementID int64
+	if err := x.pool.QueryRow(ctx, `
+		INSERT INTO seller_settlements(seller_id,period_start,period_end,gross_cents,commission_cents,net_cents,status,reference,manual_controls_version,execution_mode,payout_method,payout_provider)
+		VALUES($1,CURRENT_DATE-7,CURRENT_DATE,10000,1500,8500,'pending',$2,0,'provider','bank','razorpayx')
+		RETURNING id`, x.seller, reference).Scan(&settlementID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(ctx, `
+		INSERT INTO seller_ledger(seller_id,order_id,entry_type,gross_cents,commission_cents,net_cents,status,settlement_id)
+		VALUES($1,NULL,'adjustment',10000,1500,8500,'open',$2)`, x.seller, settlementID); err != nil {
+		t.Fatal(err)
+	}
+	event := ports.PayoutWebhook{
+		EventID:            "razorpayx-webhook-1",
+		EventType:          "payout.processed",
+		ProviderTransferID: "pout_webhook_1",
+		Reference:          reference,
+		Status:             "processed",
+		AmountCents:        8500,
+		Currency:           "INR",
+	}
+	repository := NewPayoutWebhookRepository(x.pool)
+	first, err := repository.ProcessPayoutWebhook(ctx, event, []byte(`{"event":"payout.processed"}`))
+	if err != nil || !first {
+		t.Fatalf("first payout webhook: processed=%v err=%v", first, err)
+	}
+	var status, transfer, ledgerStatus string
+	if err := x.pool.QueryRow(ctx, `SELECT status,provider_transfer_id FROM seller_settlements WHERE id=$1`, settlementID).Scan(&status, &transfer); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.pool.QueryRow(ctx, `SELECT status FROM seller_ledger WHERE settlement_id=$1`, settlementID).Scan(&ledgerStatus); err != nil {
+		t.Fatal(err)
+	}
+	if status != "paid" || transfer != event.ProviderTransferID || ledgerStatus != "settled" {
+		t.Fatalf("webhook did not settle records: settlement=%q transfer=%q ledger=%q", status, transfer, ledgerStatus)
+	}
+	second, err := repository.ProcessPayoutWebhook(ctx, event, []byte(`{"event":"payout.processed"}`))
+	if err != nil || second {
+		t.Fatalf("duplicate payout webhook: processed=%v err=%v", second, err)
 	}
 }
