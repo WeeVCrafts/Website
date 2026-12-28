@@ -22,17 +22,36 @@
     "android": {
       "package": "com.weevcrafts.mobile",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 4,
+      "versionCode": 5,
       "intentFilters": [
         {
           "action": "VIEW",
           "autoVerify": true,
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": [
-            { "scheme": "https", "host": "weevcrafts.com", "pathPrefix": "/products" },
-            { "scheme": "https", "host": "www.weevcrafts.com", "pathPrefix": "/products" },
-            { "scheme": "https", "host": "weevcrafts.com", "pathPrefix": "/makers" },
-            { "scheme": "https", "host": "www.weevcrafts.com", "pathPrefix": "/makers" }
+            {
+              "scheme": "https",
+              "host": "weevcrafts.com",
+              "pathPrefix": "/products"
+            },
+            {
+              "scheme": "https",
+              "host": "www.weevcrafts.com",
+              "pathPrefix": "/products"
+            },
+            {
+              "scheme": "https",
+              "host": "weevcrafts.com",
+              "pathPrefix": "/makers"
+            },
+            {
+              "scheme": "https",
+              "host": "www.weevcrafts.com",
+              "pathPrefix": "/makers"
+            }
           ]
         }
       ]
