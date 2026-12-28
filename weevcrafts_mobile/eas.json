@@ -12,7 +12,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "http://127.0.0.1:19080"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -21,13 +22,16 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://weevcrafts.com"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": false,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://weevcrafts.com"
-      }
+        "EXPO_PUBLIC_API_URL": "https://weevcrafts.com",
+        "EAS_USE_CACHE": "1"
+      },
+      "channel": "production"
     }
   },
   "submit": {

@@ -1,0 +1,36 @@
+# EAS builds only need the mobile workspace from this monorepo.
+# Keep the repository root visible, but exclude every unrelated workspace.
+/.codebase-memory/
+/.freebuff/
+/.git
+/.github/
+/.serena/
+/.tmp/
+/.vscode/
+/Phases/
+/Weevcrafts_Screens/
+/cmd/
+/deploy/
+/docker/
+/docs/
+/firebase/
+/internal/
+/node_modules/
+/scripts/
+/seller-admin-qa-final2/
+/seller-admin-screens/
+/superadmin-screens/
+/support-portal-qa-final/
+/tests/
+/web/
+
+# Never upload local/generated mobile build state.
+weevcrafts_mobile/.git/
+weevcrafts_mobile/node_modules/
+weevcrafts_mobile/android/
+weevcrafts_mobile/ios/
+weevcrafts_mobile/.expo/
+weevcrafts_mobile/dist/
+weevcrafts_mobile/coverage/
+weevcrafts_mobile/*.log
+weevcrafts_mobile/expo-env.d.ts

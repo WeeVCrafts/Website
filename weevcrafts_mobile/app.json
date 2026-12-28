@@ -178,6 +178,12 @@
     },
     "experiments": {
       "typedRoutes": true
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/8c4b22e7-29e3-4b89-af9c-102b15c7eab9"
     }
   }
 }
