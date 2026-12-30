@@ -24,6 +24,7 @@ import (
 	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 	"github.com/wecratfs/commerce/internal/domain/storefront"
 	"github.com/wecratfs/commerce/internal/ports"
+	"github.com/wecratfs/commerce/internal/transport/market"
 )
 
 type Handler struct {
@@ -127,16 +128,22 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	country := market.Country(r)
+	w.Header().Set("Cache-Control", "private, no-store")
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/products")
 	if path == "" || path == "/" {
 		// Share concurrent public reads only. Do not retain inventory after the query.
 		category := strings.TrimSpace(r.URL.Query().Get("category"))
 		rev, _ := storefront.Current(r.Context())
 		ctx := r.Context()
-		pending := h.productLists.DoChan(fmt.Sprintf("%d:%s", rev.ID, category), func() (any, error) {
+		pending := h.productLists.DoChan(fmt.Sprintf("%d:%s:%s", rev.ID, country, category), func() (any, error) {
 			work, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancel()
-			return h.catalog.List(work, category, 24)
+			if country == "US" && h.search != nil {
+				products, _, _, err := h.search.SearchWithFilters(work, ports.ProductSearchOptions{DestinationCountry: country, CategorySlug: category, SkipFacets: true, Limit: 24})
+				return products, err
+			}
+			return h.catalog.ListForCountry(work, category, country, 24)
 		})
 		var result singleflight.Result
 		select {
@@ -158,7 +165,7 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found.")
 		return
 	}
-	product, err := h.catalog.GetForCountry(r.Context(), slug, r.URL.Query().Get("country_code"))
+	product, err := h.catalog.GetForCountry(r.Context(), slug, country)
 	if errors.Is(err, applicationcatalog.ErrProductNotFound) {
 		writeError(w, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found.")
 		return
@@ -171,6 +178,7 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if r.Method != http.MethodGet || h.search == nil {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Only GET is supported.")
 		return
@@ -190,7 +198,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	products, total, facets, err := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{
 		Query: r.URL.Query().Get("q"), CategorySlug: r.URL.Query().Get("category"), Sort: r.URL.Query().Get("sort"), Limit: limit, Offset: offset,
 		PriceRange: r.URL.Query().Get("price"), InStock: r.URL.Query().Get("availability") == "in-stock",
-		DestinationCountry: r.URL.Query().Get("country_code"),
+		DestinationCountry: market.Country(r),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "SEARCH_UNAVAILABLE", "Search could not be completed.")

@@ -57,7 +57,7 @@ func (s *Service) ListForCountry(ctx context.Context, categorySlug, country stri
 	}
 	approved := make([]domain.Product, 0, limit)
 	for _, product := range products {
-		if product.Currency != "USD" {
+		if product.Currency != "USD" || product.PriceCents <= 0 {
 			continue
 		}
 		approved = append(approved, product)
@@ -87,6 +87,9 @@ func (s *Service) GetForCountry(ctx context.Context, slug, country string) (doma
 			return domain.Product{}, err
 		}
 		product = products[0]
+	}
+	if normalizeDestinationCountry(country) == "US" && (product.Currency != "USD" || product.PriceCents <= 0) {
+		return domain.Product{}, ErrProductNotFound
 	}
 	return product, nil
 }

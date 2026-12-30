@@ -6,6 +6,8 @@ import "github.com/wecratfs/commerce/web/components"
 templ CatalogueResults(p viewmodels.CustomerPage) {
   if len(p.Products) > 0 {
     @ProductCards(p.Products, true, true)
+  } else if p.DestinationCountry=="US" {
+   <div class="empty-state"><h2>No matching pieces for US delivery</h2><p>Only items available for delivery to the United States appear here.</p><a href="/products" class="outline-button">Browse the US collection</a></div>
   } else if p.CatalogueEmpty {
     <div class="empty-state">@components.Icon("storefront")<h2>Our collection is on its way</h2><p>New pieces will appear here when our makers publish them.</p><a class="outline-button" href="/">Explore Weevcrafts</a></div>
   } else {

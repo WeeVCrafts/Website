@@ -47,6 +47,21 @@ func TestInternationalListingReviewAndHandoverOperations(t *testing.T) {
 	if err != nil || len(listings) != 1 || listings[0].ProductID != f.productID {
 		t.Fatalf("approved listings=%+v err=%v", listings, err)
 	}
+	version := listings[0].UpdatedAt
+	if version.IsZero() {
+		t.Fatal("missing listing version")
+	}
+	if err := repository.ReviewInternationalPrice(ctx, superAdminID, f.productID, "approved", "adjusted USD", 4250, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.ReviewInternationalPrice(ctx, superAdminID, f.productID, "approved", "stale", 100, version); !errors.Is(err, domaincommerce.ErrInternationalListingUnavailable) {
+		t.Fatalf("stale update: %v", err)
+	}
+	updated, err := repository.ListInternationalListingsForProduct(ctx, f.ownerID, "approved", f.productID)
+	if err != nil || len(updated) != 1 || updated[0].RetailPriceMinor != 4250 || updated[0].ExportPurchaseMinor != 700 {
+		t.Fatalf("reviewed price or seller terms changed: %+v %v", updated, err)
+	}
+
 }
 
 func TestInternationalCommerceSettingsAreSuperAdminControlledAndAudited(t *testing.T) {

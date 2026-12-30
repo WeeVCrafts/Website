@@ -103,7 +103,7 @@ func websiteStructuredData(p viewmodels.CustomerPage) string {
 					"@type": "SearchAction",
 					"target": map[string]any{
 						"@type":       "EntryPoint",
-						"urlTemplate": pageCanonicalURL(p) + "/search?q={search_term_string}",
+						"urlTemplate": strings.TrimSuffix(strings.SplitN(pageCanonicalURL(p), "?", 2)[0], "/") + "/search?q={search_term_string}" + map[bool]string{true: "&country_code=US"}[p.DestinationCountry == "US"],
 					},
 					"query-input": "required name=search_term_string",
 				},
@@ -1140,10 +1140,16 @@ func listingTitle(p viewmodels.CustomerPage) string {
 	if p.Category != "" {
 		return strings.Title(strings.ReplaceAll(p.Category, "-", " "))
 	}
+	if p.DestinationCountry == "US" {
+		return "Shop the US collection"
+	}
 	return "Explore handmade finds"
 }
 
 func listingDescription(p viewmodels.CustomerPage) string {
+	if p.DestinationCountry == "US" {
+		return "Prices in USD. Review shipping, duties and taxes at checkout."
+	}
 	if p.Route == "/featured-products" {
 		return "Maker selections and customer favourites, available now."
 	}

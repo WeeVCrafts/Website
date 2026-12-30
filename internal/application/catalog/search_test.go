@@ -153,7 +153,7 @@ func TestSearchServiceNormalizesAndForwardsListingFilters(t *testing.T) {
 }
 
 func TestSearchServiceRoutesUSCatalogueToPostgresApprovalFilter(t *testing.T) {
-	repository := &listingSearchRepository{searchRepository: &searchRepository{searchProducts: []domain.Product{{Slug: "us-approved"}}, searchTotal: 1}}
+	repository := &listingSearchRepository{searchRepository: &searchRepository{searchProducts: []domain.Product{{Slug: "us-approved", Currency: "USD", PriceCents: 4999}, {Slug: "india-only", Currency: "INR", PriceCents: 12300}}, searchTotal: 2}}
 	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"stale"}, Total: 1}}
 	service := NewSearchServiceWithEngine(repository, nil, engine)
 

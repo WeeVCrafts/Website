@@ -9,7 +9,9 @@ templ HomepageUtility(p viewmodels.CustomerPage) {
 }
 
 templ ShoppingTrust(p viewmodels.CustomerPage) {
- if p.Storefront!=nil {
+ if p.DestinationCountry=="US" {
+  <section class="trust-strip" aria-label="Shopping with Weevcrafts"><div>@Icon("handyman")<b>Crafted in India</b><small>Independent makers</small></div><div>@Icon("public")<b>United States</b><small>Prices in USD</small></div><div>@Icon("local_shipping")<b>Prepaid import charges</b><small>Review at checkout</small></div></section>
+ } else if p.Storefront!=nil {
   @StorefrontTrust(p.Storefront.Trust)
  } else {
   <section class="trust-strip" aria-label="Shopping with Weevcrafts"><div>@Icon("handyman")<b>Crafted in India</b><small>Independent Indian makers</small></div><div>@Icon("verified_user")<b>Secure Payments</b><small>Status shown in your orders</small></div><div>@Icon("assignment_return")<b>Returns &amp; Refunds</b><small>See our returns policy</small></div><div>@Icon("local_shipping")<b>Domestic Delivery</b><small>To serviceable PIN codes</small></div><div>@Icon("groups")<b>Artisan made</b><small>Discover the people behind each piece</small></div></section>

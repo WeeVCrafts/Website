@@ -33,6 +33,9 @@ func (r *CommerceRepository) internationalActor(ctx context.Context, actorID int
 }
 
 func (r *CommerceRepository) ListInternationalListings(ctx context.Context, actorID int64, status string) ([]domaincommerce.InternationalListing, error) {
+	return r.ListInternationalListingsForProduct(ctx, actorID, status, 0)
+}
+func (r *CommerceRepository) ListInternationalListingsForProduct(ctx context.Context, actorID int64, status string, productID int64) ([]domaincommerce.InternationalListing, error) {
 	actor, err := r.internationalActor(ctx, actorID)
 	if err != nil {
 		return nil, err
@@ -41,8 +44,8 @@ func (r *CommerceRepository) ListInternationalListings(ctx context.Context, acto
 	if status != "" && status != "draft" && status != "pending_review" && status != "approved" && status != "rejected" && status != "archived" {
 		return nil, ports.ErrInvalidState
 	}
-	query := `SELECT ipl.product_id,p.name,s.display_name,ipl.country_code,ipl.status,ipl.export_purchase_price_cents,ipl.export_currency,ipl.retail_price_minor,ipl.retail_currency,ipl.hs_code,ipl.origin_country,ipl.materials,ipl.customs_description,ipl.dimensions::text,ipl.restricted_item,ipl.restriction_reason,ipl.delivery_promise_days,ipl.rejection_reason,ipl.recommended_retail_price_minor,ipl.recommendation_components::text,ipl.recommendation_updated_at FROM international_product_listings ipl JOIN products p ON p.id=ipl.product_id JOIN sellers s ON s.id=p.seller_id WHERE ($1 IN ('admin','super_admin') OR ($1='seller' AND s.id=$2)) AND ($3='' OR ipl.status=$3) ORDER BY ipl.updated_at DESC,ipl.product_id LIMIT 500`
-	rows, err := r.pool.Query(ctx, query, actor.role, actor.seller, status)
+	query := `SELECT ipl.product_id,p.name,s.display_name,ipl.country_code,ipl.status,ipl.export_purchase_price_cents,ipl.export_currency,ipl.retail_price_minor,ipl.retail_currency,ipl.hs_code,ipl.origin_country,ipl.materials,ipl.customs_description,ipl.dimensions::text,ipl.restricted_item,ipl.restriction_reason,ipl.delivery_promise_days,ipl.rejection_reason,ipl.recommended_retail_price_minor,ipl.recommendation_components::text,ipl.recommendation_updated_at,ipl.updated_at FROM international_product_listings ipl JOIN products p ON p.id=ipl.product_id JOIN sellers s ON s.id=p.seller_id WHERE ($1 IN ('admin','super_admin') OR ($1='seller' AND s.id=$2)) AND ($3='' OR ipl.status=$3) AND ($4::bigint=0 OR ipl.product_id=$4) AND ipl.country_code='US' ORDER BY ipl.updated_at DESC,ipl.product_id LIMIT 500`
+	rows, err := r.pool.Query(ctx, query, actor.role, actor.seller, status, productID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +55,7 @@ func (r *CommerceRepository) ListInternationalListings(ctx context.Context, acto
 		var listing domaincommerce.InternationalListing
 		var dimensions, components string
 		var recommendationUpdatedAt *time.Time
-		if err := rows.Scan(&listing.ProductID, &listing.ProductName, &listing.SellerName, &listing.CountryCode, &listing.Status, &listing.ExportPurchaseMinor, &listing.ExportCurrency, &listing.RetailPriceMinor, &listing.RetailCurrency, &listing.HSCode, &listing.OriginCountry, &listing.Materials, &listing.CustomsDescription, &dimensions, &listing.RestrictedItem, &listing.RestrictionReason, &listing.DeliveryPromiseDays, &listing.RejectionReason, &listing.RecommendedRetailPriceMinor, &components, &recommendationUpdatedAt); err != nil {
+		if err := rows.Scan(&listing.ProductID, &listing.ProductName, &listing.SellerName, &listing.CountryCode, &listing.Status, &listing.ExportPurchaseMinor, &listing.ExportCurrency, &listing.RetailPriceMinor, &listing.RetailCurrency, &listing.HSCode, &listing.OriginCountry, &listing.Materials, &listing.CustomsDescription, &dimensions, &listing.RestrictedItem, &listing.RestrictionReason, &listing.DeliveryPromiseDays, &listing.RejectionReason, &listing.RecommendedRetailPriceMinor, &components, &recommendationUpdatedAt, &listing.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if recommendationUpdatedAt != nil {
@@ -159,7 +162,7 @@ func (r *CommerceRepository) SaveInternationalListing(ctx context.Context, actor
 	var listing domaincommerce.InternationalListing
 	err = WithinTransaction(ctx, r.pool, func(txCtx context.Context, tx pgx.Tx) error {
 		var ownerSeller int64
-		if err := tx.QueryRow(txCtx, `SELECT seller_id FROM products WHERE id=$1 FOR UPDATE`, productID).Scan(&ownerSeller); errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(txCtx, `SELECT seller_id FROM products WHERE id=$1 AND status='approved' FOR UPDATE`, productID).Scan(&ownerSeller); errors.Is(err, pgx.ErrNoRows) {
 			return ports.ErrInvalidState
 		} else if err != nil {
 			return err
@@ -168,7 +171,7 @@ func (r *CommerceRepository) SaveInternationalListing(ctx context.Context, actor
 			return ports.ErrForbidden
 		}
 		var dimensionsText string
-		if err := tx.QueryRow(txCtx, `INSERT INTO international_product_listings(product_id,country_code,status,export_purchase_price_cents,export_currency,retail_price_minor,retail_currency,hs_code,origin_country,materials,customs_description,dimensions,restricted_item,restriction_reason,delivery_promise_days) VALUES($1,'US','pending_review',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(product_id,country_code) DO UPDATE SET status='pending_review',export_purchase_price_cents=EXCLUDED.export_purchase_price_cents,export_currency=EXCLUDED.export_currency,retail_price_minor=EXCLUDED.retail_price_minor,retail_currency=EXCLUDED.retail_currency,hs_code=EXCLUDED.hs_code,origin_country=EXCLUDED.origin_country,materials=EXCLUDED.materials,customs_description=EXCLUDED.customs_description,dimensions=EXCLUDED.dimensions,restricted_item=EXCLUDED.restricted_item,restriction_reason=EXCLUDED.restriction_reason,delivery_promise_days=EXCLUDED.delivery_promise_days,approved_by=NULL,approved_at=NULL,rejection_reason='',updated_at=NOW() RETURNING product_id,country_code,status,export_purchase_price_cents,export_currency,retail_price_minor,retail_currency,hs_code,origin_country,materials,customs_description,dimensions::text,restricted_item,restriction_reason,delivery_promise_days,rejection_reason`, productID, input.ExportPurchaseMinor, input.ExportCurrency, input.RetailPriceMinor, input.RetailCurrency, input.HSCode, input.OriginCountry, input.Materials, input.CustomsDescription, dimensions, input.RestrictedItem, input.RestrictionReason, input.DeliveryPromiseDays).Scan(&listing.ProductID, &listing.CountryCode, &listing.Status, &listing.ExportPurchaseMinor, &listing.ExportCurrency, &listing.RetailPriceMinor, &listing.RetailCurrency, &listing.HSCode, &listing.OriginCountry, &listing.Materials, &listing.CustomsDescription, &dimensionsText, &listing.RestrictedItem, &listing.RestrictionReason, &listing.DeliveryPromiseDays, &listing.RejectionReason); err != nil {
+		if err := tx.QueryRow(txCtx, `INSERT INTO international_product_listings(product_id,country_code,status,export_purchase_price_cents,export_currency,retail_price_minor,retail_currency,hs_code,origin_country,materials,customs_description,dimensions,restricted_item,restriction_reason,delivery_promise_days) VALUES($1,'US','pending_review',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(product_id,country_code) DO UPDATE SET status='pending_review',export_purchase_price_cents=EXCLUDED.export_purchase_price_cents,export_currency=EXCLUDED.export_currency,retail_price_minor=EXCLUDED.retail_price_minor,retail_currency=EXCLUDED.retail_currency,hs_code=EXCLUDED.hs_code,origin_country=EXCLUDED.origin_country,materials=EXCLUDED.materials,customs_description=EXCLUDED.customs_description,dimensions=EXCLUDED.dimensions,restricted_item=EXCLUDED.restricted_item,restriction_reason=EXCLUDED.restriction_reason,delivery_promise_days=EXCLUDED.delivery_promise_days,approved_by=NULL,approved_at=NULL,rejection_reason='',recommended_retail_price_minor=0,recommendation_components='{}',recommendation_updated_at=NULL,updated_at=NOW() RETURNING product_id,country_code,status,export_purchase_price_cents,export_currency,retail_price_minor,retail_currency,hs_code,origin_country,materials,customs_description,dimensions::text,restricted_item,restriction_reason,delivery_promise_days,rejection_reason`, productID, input.ExportPurchaseMinor, input.ExportCurrency, input.RetailPriceMinor, input.RetailCurrency, input.HSCode, input.OriginCountry, input.Materials, input.CustomsDescription, dimensions, input.RestrictedItem, input.RestrictionReason, input.DeliveryPromiseDays).Scan(&listing.ProductID, &listing.CountryCode, &listing.Status, &listing.ExportPurchaseMinor, &listing.ExportCurrency, &listing.RetailPriceMinor, &listing.RetailCurrency, &listing.HSCode, &listing.OriginCountry, &listing.Materials, &listing.CustomsDescription, &dimensionsText, &listing.RestrictedItem, &listing.RestrictionReason, &listing.DeliveryPromiseDays, &listing.RejectionReason); err != nil {
 			return err
 		}
 		if dimensionsText != "" {
@@ -184,6 +187,12 @@ func (r *CommerceRepository) SaveInternationalListing(ctx context.Context, actor
 }
 
 func (r *CommerceRepository) ReviewInternationalListing(ctx context.Context, actorID, productID int64, status, reason string) error {
+	return r.ReviewInternationalPrice(ctx, actorID, productID, status, reason, 0, time.Time{})
+}
+
+// ReviewInternationalPrice atomically approves the displayed version and USD
+// price. The seller-approved INR purchase price is never updated here.
+func (r *CommerceRepository) ReviewInternationalPrice(ctx context.Context, actorID, productID int64, status, reason string, retail int64, version time.Time) error {
 	if err := r.requireSuperAdmin(ctx, actorID); err != nil {
 		return err
 	}
@@ -192,14 +201,18 @@ func (r *CommerceRepository) ReviewInternationalListing(ctx context.Context, act
 		return ports.ErrInvalidState
 	}
 	return WithinTransaction(ctx, r.pool, func(txCtx context.Context, tx pgx.Tx) error {
-		result, err := tx.Exec(txCtx, `UPDATE international_product_listings SET status=$1,approved_by=CASE WHEN $1='approved' THEN $2::bigint ELSE NULL END,approved_at=CASE WHEN $1='approved' THEN NOW() ELSE NULL END,rejection_reason=CASE WHEN $1='rejected' THEN $3::text ELSE '' END,updated_at=NOW() WHERE product_id=$4::bigint AND country_code='US'`, status, actorID, strings.TrimSpace(reason), productID)
+		var versionArg any
+		if !version.IsZero() {
+			versionArg = version
+		}
+		result, err := tx.Exec(txCtx, `UPDATE international_product_listings SET retail_price_minor=CASE WHEN $1='approved' AND $5::bigint>0 THEN $5 ELSE retail_price_minor END,status=$1,approved_by=CASE WHEN $1='approved' THEN $2::bigint ELSE NULL END,approved_at=CASE WHEN $1='approved' THEN NOW() ELSE NULL END,rejection_reason=CASE WHEN $1='rejected' THEN $3::text ELSE '' END,updated_at=NOW() WHERE product_id=$4::bigint AND country_code='US' AND ($6::timestamptz IS NULL OR updated_at=$6) AND ($1='rejected' OR EXISTS(SELECT 1 FROM products p JOIN sellers s ON s.id=p.seller_id WHERE p.id=$4 AND p.status='approved' AND s.status='active'))`, status, actorID, strings.TrimSpace(reason), productID, retail, versionArg)
 		if err != nil {
 			return err
 		}
 		if result.RowsAffected() != 1 {
 			return domaincommerce.ErrInternationalListingUnavailable
 		}
-		metadata, _ := json.Marshal(map[string]any{"status": status, "reason": reason})
+		metadata, _ := json.Marshal(map[string]any{"status": status, "reason": reason, "submitted_usd_minor": retail})
 		_, err = tx.Exec(txCtx, `INSERT INTO audit_logs(actor_id,action,resource_type,resource_id,request_id,metadata) VALUES($1,'international_listing.reviewed','product',$2,$3,$4)`, fmt.Sprint(actorID), fmt.Sprint(productID), ports.RequestID(txCtx), metadata)
 		return err
 	})

@@ -85,3 +85,19 @@
  .storefront-body .customer-shopping-header .header-main .header-actions:has(>.shopping-notification-bell) .profile-toggle {width:48px;min-width:48px;padding-inline:0;}
  .storefront-body .customer-shopping-header .header-main .header-actions:has(>.shopping-notification-bell) :is(.header-action-label,.account-label) {font-size:12px;}
 }
+
+.mobile-destination {display:none}
+.destination-menu {position:relative;color:var(--brand-ink)}
+.destination-menu summary {display:flex;align-items:center;gap:4px;cursor:pointer;min-height:44px;list-style:none}
+.destination-menu summary::-webkit-details-marker {display:none}
+.destination-menu summary>span:not(.material-symbols-outlined) {display:grid;gap:2px}
+.destination-menu summary strong {font:600 13px/1.4 var(--sans);white-space:nowrap}
+.destination-menu summary .material-symbols-outlined {font-size:19px}
+.destination-menu nav {display:grid;position:absolute;top:100%;left:0;min-width:220px;padding:6px;border:1px solid #d5e2db;border-radius:12px;box-shadow:0 12px 32px #12382d22;background:white;z-index:100}
+.destination-menu nav a {display:flex;align-items:center;min-height:44px;padding:6px 12px;border-radius:8px;font:500 15px/1.4 var(--sans, sans-serif);color:var(--brand-ink)}
+.destination-menu nav a:is(:hover,:focus-visible) {background:#edf5ef}
+@media(max-width:1100px) {
+ .mobile-destination {display:flex;justify-content:flex-start;padding:0 14px;border-top:1px solid #e6e8e3;background:#f6f7ef}
+ .mobile-destination .destination-menu summary small {display:none}
+ .mobile-destination .destination-menu nav {position:absolute;top:100%;left:0}
+}

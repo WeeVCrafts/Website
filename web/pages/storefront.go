@@ -313,3 +313,21 @@ func displaySection(p viewmodels.CustomerPage, s storefront.Section) bool {
 	}
 	return true
 }
+
+// Reuse the published artwork without promoting domestic-only campaigns.
+func usHero(p viewmodels.CustomerPage) []storefront.Slide {
+	if p.Storefront == nil {
+		return nil
+	}
+	slides := p.Storefront.OrderedSlides()
+	if len(slides) == 0 {
+		return nil
+	}
+	s := slides[0]
+	s.Kicker = "United States collection"
+	s.Title = "Made in India. Delivered to the US."
+	s.Text = "Shop Indian makers in US dollars. See shipping, duties and taxes before you pay."
+	s.Button = storefront.Link{Label: "Shop the US collection", URL: "/products"}
+	s.Secondary = storefront.Link{}
+	return []storefront.Slide{s}
+}

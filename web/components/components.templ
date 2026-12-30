@@ -15,7 +15,7 @@ templ Header(p viewmodels.CustomerPage) {
         <button class="icon-button menu-toggle" type="button" x-ref="menuButton" aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)">@Icon("menu")<span>Menu</span></button>
       </div>
       <a class="wordmark" href="/" aria-label="Weevcrafts Handmade by India’s Makers home"><img class="wordmark-mark" src={ storefrontLogo(p) } alt="" width="36" height="36"/><span><strong>Weevcrafts</strong>{ " " }<small>Handmade by India’s Makers</small></span></a>
-       <a class="homepage-delivery" href="/shipping">@Icon("location_on")<span><small>Delivering across</small><strong>India</strong></span></a>
+      <div class="homepage-delivery">@DestinationMenu(p)</div>
       <div class="header-tools">
         <div class="search-shell">
           <form class="global-search" method="get" action="/search" { headerSearchAttributes(p)... }>
@@ -61,6 +61,7 @@ templ Header(p viewmodels.CustomerPage) {
         </div>
       </div>
     </div>
+    <div class="mobile-destination">@DestinationMenu(p)</div>
     @CartDrawer(p)
     <nav class="storefront-nav" aria-label="Category navigation"><div class="container storefront-nav-inner">
       <button class="all-categories" type="button" aria-haspopup="dialog" aria-controls="mobile-menu" :aria-expanded="menu" @click="openMenu($el)">@Icon("menu")
@@ -78,8 +79,10 @@ templ Header(p viewmodels.CustomerPage) {
       } else {
         <a href="/makers">Meet the Makers</a>
       }
-       <a class="homepage-offers" href="/deals">@Icon("local_offer")
+       if p.DestinationCountry!="US" {
+ <a class="homepage-offers" href="/deals">@Icon("local_offer")
        	 Offers</a>
+ }
     </div></nav>
     <dialog id="mobile-menu" x-ref="mobileMenu" class="mobile-menu" aria-labelledby="menu-title" @cancel.prevent="closeMenu()" @close="menu=false" @keydown.tab="const items=$el.querySelectorAll('a,button');const first=items[0],last=items[items.length-1];if($event.shiftKey&amp;&amp;document.activeElement===first){$event.preventDefault();last.focus()}else if(!$event.shiftKey&amp;&amp;document.activeElement===last){$event.preventDefault();first.focus({preventScroll:true});$el.scrollTop=0}" @click="if ($event.target === $refs.mobileMenu) { const r=$refs.mobileMenu.getBoundingClientRect(); if ($event.clientX < r.left || $event.clientX > r.right || $event.clientY < r.top || $event.clientY > r.bottom) closeMenu() }">
       <div class="mobile-menu-heading"><h2 id="menu-title">Explore the store</h2><button class="mobile-menu-close" type="button" aria-label="Close navigation" autofocus @click="closeMenu()">@Icon("close")</button></div>
@@ -327,4 +330,24 @@ templ ProductDimensionDiagram(p viewmodels.Product) {
 			</svg>
 		</div>
 	}
+}
+
+templ DestinationMenu(p viewmodels.CustomerPage) {
+ <details class="destination-menu" @click.outside="$el.open = false" @keydown.escape="$el.open = false; $el.querySelector('summary').focus()">
+  <summary aria-label={ "Change delivery country, "+map[bool]string{true:"United States, USD",false:"India, INR"}[p.DestinationCountry=="US"] }>
+   @Icon("location_on")
+   <span><small>Deliver to</small>
+   if p.DestinationCountry=="US" {
+    <strong>United States · USD</strong>
+   } else {
+    <strong>India · INR</strong>
+   }
+   </span>@Icon("expand_more")
+  </summary>
+  <nav aria-label="Choose delivery country">
+   <a href="/?country_code=IN">India · INR</a>
+   <a href="/?country_code=US">United States · USD</a>
+   <a href="/?country_code=auto">Detect automatically</a>
+  </nav>
+ </details>
 }

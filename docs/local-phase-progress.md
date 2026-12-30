@@ -890,3 +890,63 @@ The final PostgreSQL 18 integration rerun also passed the complete role,
 quote, payment-recovery, US DDP/USD, fulfilment, listing-approval and restore
 matrix; the restore comparison matched 11 tables. No production write,
 provider call, push, or deployment occurred.
+
+### 30 December 2026 · US storefront and product-level listing review
+
+**HOLD for release.** Local web changes on main based on
+`7f38b177237919a9d3fe4f9cce26b9605d377404` with uncommitted changes. Tested
+Docker app image `sha256:318f3a97f347a3e0b14e39df3fb062463186c58a12e17dd358dde62fe2dca28f`.
+Used the isolated weevqa gateway on loopback port 19080, demo accounts and
+synthetic listings. No schema migration, native build, push or deployment.
+
+- **PASSED** Generated templates, CSS and JS assets, `npm run test:assets`,
+  `go test -p 2 ./...` and `git diff --check`. The PostgreSQL 18 integration
+  suite covered stale listing review, preservation of the INR purchase price,
+  role checks, DDP amounts and denial of unapproved US products. Restore
+  matched 11 tables.
+- **PASSED** `bash scripts/phase0.sh up` and `bash scripts/phase0.sh verify`.
+  Chromium and WebKit evidence in `.tmp/phase0/run-1798652622697` and
+  `.tmp/phase0/run-1798652659480`. Checked isolated services, public browsing,
+  category filters, mobile API to web cart, role access and monitoring.
+- **PASSED** With `WEEVCRAFTS_BASE_URL=http://127.0.0.1:19080` the three
+  `tests/e2e/storefront-markets.spec.js` cases exercised a simulated Google
+  referral and Cloudflare country header, keyboard selection, preference reset
+  and concurrent India/US catalogue responses. Additional browser checks
+  covered WebKit at 320 px, Chromium at 390, 1024 and 1440 px and Firefox
+  at 1366 px. Changing the header without a manual preference changed the
+  product from USD 42.50 to INR 899.00. Direct US access to an India-only
+  product returned the US unavailable page. The US ZIP check validates
+  format only. A signed-in cart and checkout displayed USD 212.50 for five
+  units and the US address form.
+- **PASSED** Seller and Super Admin product rows and editors link to the
+  selected listing. In Docker a seller submitted INR 799.50 and USD 39.95.
+  The US API returned 404 pending approval and then 200 at USD 42.50.
+  Another listing was rejected. Four approved examples remained visible.
+  Customer access to both listing dashboards returned 403. Local evidence
+  includes 18 browser screenshots in the accompanying review gallery.
+- **PASSED** Mobile unit tests (28) and type checking. Lint had one existing
+  hook dependency warning in customer.tsx. Native code was unchanged.
+- **BLOCKED** Physical Android and iOS verification pending devices.
+  **NOT TESTED** Real Cloudflare/VPN traffic, Google indexing, live payment,
+  import quotes and fulfilment. Local smoke checks do not establish production
+  readiness. For rollback, restore the previous web and Go image together.
+  Existing listing records and launch switches are retained. Detect automatically
+  clears the browser's country preference.
+- **PASSED** All 57 customer layout and recovery fixture tests across Chromium,
+  Firefox and WebKit using `npx playwright test --config tests/e2e/customer-layout.config.js`.
+  On the separate Docker gateway, 20 INR and four USD demo products were
+  returned for India and the US respectively. The offline gallery loaded all
+  18 screenshots at 390 and 1440 px without horizontal overflow.
+
+### 30 December 2026 · India and US web release decision
+
+The owner authorized one main push with Coolify automatic deployment of
+the web and backend candidate above, deferring the two physical phone
+checks for this release only. No native app or provider activation is
+included. The prior production revision is `7f38b177237919a9d3fe4f9cce26b9605d377404`
+with schema version 131. Preflight confirmed the push webhook, Coolify
+main branch and automatic deployment, manual launch workflow and scheduled
+readiness monitoring. Cloudflare reported a US exit through Atlanta on the
+owner's VPN and the prior homepage still served INR. Production has zero
+US listings, so the expected US state is the empty collection until review
+and approval of real products. No demo data should be transferred.

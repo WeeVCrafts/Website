@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
+	"github.com/wecratfs/commerce/internal/transport/market"
 	"golang.org/x/sync/singleflight"
 
 	applicationauth "github.com/wecratfs/commerce/internal/application/auth"
@@ -133,6 +134,7 @@ func (h *LiveStorefrontHandler) filterGiftFinderDelivery(ctx context.Context, pr
 }
 
 func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	market.Remember(w, r)
 	if r.URL.Path == "/pages/returns" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 		http.Redirect(w, r, "/returns-replacements-authenticity", http.StatusMovedPermanently)
 		return
@@ -277,6 +279,12 @@ func (h *LiveStorefrontHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		if r.URL.Path == "/checkout" && r.URL.Query().Get("intent") != "" && errors.Is(err, ports.ErrCartNotFound) {
 			h.renderExpiredBuyNow(w, r)
+			return
+		}
+		if errors.Is(err, applicationcatalog.ErrProductNotFound) && storefrontCountry(r) == "US" && strings.HasPrefix(r.URL.Path, "/products/") {
+			h.renderHeaders(w, r)
+			w.WriteHeader(http.StatusNotFound)
+			h.render(w, r, pages.USUnavailable(viewmodels.CustomerPage{Route: r.URL.Path, Title: "Unavailable for US delivery", DestinationCountry: "US", Brand: identity.Name, CSRFToken: csrf, Authenticated: authenticated}))
 			return
 		}
 		if errors.Is(err, applicationcatalog.ErrProductNotFound) || errors.Is(err, ports.ErrOrderNotFound) {
@@ -805,6 +813,7 @@ func firstFormValue(values url.Values, names ...string) string {
 }
 
 func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, error) {
+	r = r.WithContext(domaincommerce.WithDeliveryCountry(r.Context(), storefrontCountry(r)))
 	userID, csrf, authenticated := h.session(r)
 	if isDraftPreview(r) {
 		userID = 0
@@ -904,6 +913,9 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 					selection := section.Selection
 					options.MinPriceCents = selection.MinPrice
 					options.MaxPriceCents = selection.MaxPrice
+					if options.DestinationCountry == "US" {
+						options.MinPriceCents, options.MaxPriceCents = 0, 0
+					}
 					options.ProductIDs = selection.Products
 					options.SelectedOnly = selection.Mode == "selected"
 					options.Featured = selection.Mode == "featured"
@@ -941,7 +953,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 				return viewmodels.CustomerPage{}, searchErr
 			}
 		}
-		if giftFinder {
+		if giftFinder && storefrontCountry(r) != "US" {
 			source = h.filterGiftFinderDelivery(r.Context(), source, filters.Get("postal_code"), filters.Get("needed_by"))
 		}
 		products = h.productViews(r.Context(), source)
@@ -1166,11 +1178,24 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			page.CartCount = liveCartCount(items)
 		}
 		page.ItemsTotal, page.ShippingTotal, page.DiscountTotal, page.Total = liveTotalsWithPolicy(page.Cart, page.Storefront.Settings.Policy)
-		if h.orders.LiveDeliveryRates() {
+		if page.DestinationCountry == "US" {
+			var subtotal int64
+			for _, item := range page.Cart {
+				subtotal += item.Product.PriceCents * int64(item.Quantity)
+			}
+			page.ItemsTotal = storefrontMoneyCurrency(subtotal, "USD")
+			page.DiscountTotal = "USD 0.00"
+			page.ShippingTotal = "Calculated at checkout"
+			page.Total = "—"
+			page.LiveDeliveryRates = page.Route == "/checkout"
+		} else if h.orders.LiveDeliveryRates() {
 			page.LiveDeliveryRates = true
 			page.ShippingTotal = "Calculated with your PIN"
 			page.Total = "—"
 		}
+	}
+	if page.Route == "/checkout" {
+		page.Address.CountryCode = page.DestinationCountry
 	}
 	if authenticated && needsAccountData(r.URL.Path) {
 		if err := h.loadCustomerData(r.Context(), userID, &page, r.URL.Query().Get("ticket_id")); err != nil {
@@ -1245,17 +1270,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 }
 
 func storefrontCountry(r *http.Request) string {
-	// Cloudflare's country header is a low-trust default only. An explicit
-	// customer selector remains authoritative and checkout validates the address
-	// country again before creating an order.
-	country := strings.TrimSpace(r.URL.Query().Get("country_code"))
-	if country == "" {
-		country = strings.TrimSpace(r.Header.Get("CF-IPCountry"))
-	}
-	if strings.EqualFold(country, "US") {
-		return "US"
-	}
-	return "IN"
+	return market.Country(r)
 }
 
 func needsAccountData(path string) bool {
@@ -1301,6 +1316,9 @@ func (h *LiveStorefrontHandler) loadCustomerData(ctx context.Context, userID int
 		}
 		address.ID = strconv.FormatInt(addressID, 10)
 		address.Lines = strings.Join(nonEmptyAddressLines(address), ", ")
+		if page.Route == "/checkout" && address.CountryCode != page.DestinationCountry {
+			continue
+		}
 		page.Addresses = append(page.Addresses, address)
 	}
 	if err := addresses.Err(); err != nil {
@@ -2026,9 +2044,9 @@ func applyCheckoutPaymentDisplay(view *viewmodels.Order, detail domaincommerce.O
 func (h *LiveStorefrontHandler) products(ctx context.Context, path, query, category, sortMode string) ([]viewmodels.Product, error) {
 	var source []domaincatalog.Product
 	var err error
-	if path == "/search" || query != "" || category != "" || sortMode != "" {
+	if domaincommerce.DeliveryCountry(ctx) == "US" || path == "/search" || query != "" || category != "" || sortMode != "" {
 		searchSort := map[string]string{"price-asc": applicationcatalog.SearchSortPriceAsc, "price-desc": applicationcatalog.SearchSortPriceDesc, "newest": applicationcatalog.SearchSortNewest}[sortMode]
-		source, _, err = h.search.SearchWithOptions(ctx, query, categoryForSearch(category), searchSort, 48, 0)
+		source, _, _, err = h.search.SearchWithFilters(ctx, ports.ProductSearchOptions{Query: query, CategorySlug: categoryForSearch(category), Sort: searchSort, Limit: 48, DestinationCountry: domaincommerce.DeliveryCountry(ctx)})
 	} else {
 		source, err = h.catalog.List(ctx, "", 48)
 	}
@@ -2106,7 +2124,7 @@ func (h *LiveStorefrontHandler) searchSuggestions(w http.ResponseWriter, r *http
 		h.render(w, r, pages.SearchSuggestions(nil, query))
 		return
 	}
-	source, _, _, err := h.search.SearchWithOptionsAndFacets(r.Context(), query, "", "", 6, 0)
+	source, _, _, err := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{Query: query, Limit: 6, DestinationCountry: storefrontCountry(r), SkipFacets: true})
 	products := h.productViews(r.Context(), source)
 	if err != nil {
 		h.renderError(w, http.StatusServiceUnavailable, "Search is temporarily unavailable.")
@@ -2271,6 +2289,13 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 		http.NotFound(w, r)
 		return
 	}
+	removing := (strings.HasPrefix(r.URL.Path, "/ui/wishlist/") && r.FormValue("source") == "wishlist") || (strings.HasPrefix(r.URL.Path, "/ui/cart/") && r.FormValue("remove") == "true" && r.FormValue("intent") != "buy")
+	if storefrontCountry(r) == "US" && !removing {
+		if _, err := h.catalog.GetForCountry(r.Context(), slug, "US"); err != nil {
+			http.Error(w, "Unavailable for US delivery", http.StatusUnprocessableEntity)
+			return
+		}
+	}
 	if strings.HasPrefix(r.URL.Path, "/ui/wishlist/") {
 		source := r.FormValue("source")
 		if source == "cart" {
@@ -2289,7 +2314,7 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 			}
 			page, _ := h.page(r)
 			if r.FormValue("context") == "product-card" {
-				product, _ := h.catalog.Get(r.Context(), slug)
+				product, _ := h.catalog.GetForCountry(r.Context(), slug, storefrontCountry(r))
 				productView := liveProduct(product, csrf)
 				productView.Saved = false
 				productView.Seller = h.sellerName(r.Context(), slug)
@@ -2298,6 +2323,7 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 					h.renderError(w, http.StatusServiceUnavailable, "Product options could not be loaded. Refresh to see your saved wishlist.")
 					return
 				}
+				projectCustomerVariantPrices(variants, productView)
 				productView.Variants = variants
 				h.render(w, r, components.WishlistMutation(page, productView, false, r.FormValue("card_actions") != "false"))
 				return
@@ -2310,7 +2336,7 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		page, _ := h.page(r)
-		product, _ := h.catalog.Get(r.Context(), slug)
+		product, _ := h.catalog.GetForCountry(r.Context(), slug, storefrontCountry(r))
 		productView := liveProduct(product, csrf)
 		productView.Saved = true
 		productView.Seller = h.sellerName(r.Context(), slug)
@@ -2319,6 +2345,7 @@ func (h *LiveStorefrontHandler) uiMutation(w http.ResponseWriter, r *http.Reques
 			h.renderError(w, http.StatusServiceUnavailable, "Product options could not be loaded. Refresh to see your saved wishlist.")
 			return
 		}
+		projectCustomerVariantPrices(variants, productView)
 		productView.Variants = variants
 		h.render(w, r, components.WishlistMutation(page, productView, false, r.FormValue("card_actions") != "false"))
 		return
@@ -2413,7 +2440,12 @@ func (h *LiveStorefrontHandler) liveCart(ctx context.Context, userID int64, gues
 func (h *LiveStorefrontHandler) liveCartViews(ctx context.Context, cart domaincommerce.Cart, csrf string) ([]viewmodels.CartItem, error) {
 	items := make([]viewmodels.CartItem, 0, len(cart.Items))
 	for _, item := range cart.Items {
-		if item.ListingUnavailable {
+		var product domaincatalog.Product
+		var err error
+		if !item.ListingUnavailable {
+			product, err = h.catalog.GetForCountry(ctx, item.ProductSlug, domaincommerce.DeliveryCountry(ctx))
+		}
+		if item.ListingUnavailable || errors.Is(err, applicationcatalog.ErrProductNotFound) {
 			items = append(items, viewmodels.CartItem{
 				ListingUnavailable: true, CheckoutBlocked: true, VariantName: item.VariantName, Quantity: item.Quantity,
 				Product:  viewmodels.Product{Slug: item.ProductSlug, Name: item.ProductName, VariantID: item.VariantID, Badge: "Unavailable", ImageURL: "/assets/images/product-unavailable.svg"},
@@ -2421,7 +2453,7 @@ func (h *LiveStorefrontHandler) liveCartViews(ctx context.Context, cart domainco
 			})
 			continue
 		}
-		product, err := h.catalog.Get(ctx, item.ProductSlug)
+
 		if err != nil {
 			return nil, err
 		}
@@ -2429,8 +2461,10 @@ func (h *LiveStorefrontHandler) liveCartViews(ctx context.Context, cart domainco
 		productView.Seller = h.sellerName(ctx, product.Slug)
 		productView.VariantID = item.VariantID
 		productView.SKU = item.SKU
-		productView.PriceCents = item.UnitPriceCents
-		productView.Price = storefrontMoney(item.UnitPriceCents)
+		if product.Currency != "USD" {
+			productView.PriceCents = item.UnitPriceCents
+			productView.Price = storefrontMoney(item.UnitPriceCents)
+		}
 		productView.Available = item.Available
 		productView.InStock = item.Available > 0
 		productView.Badge = map[bool]string{true: "In stock", false: "Sold out"}[productView.InStock]
@@ -2460,13 +2494,20 @@ func (h *LiveStorefrontHandler) liveWishlist(ctx context.Context, userID int64, 
 	result := make([]viewmodels.Product, 0, len(items))
 	// Hearts and counts only need the saved slugs. WishlistGrid renders six cards.
 	for index, item := range items {
-		if !renderGrid || index >= 6 {
+		if domaincommerce.DeliveryCountry(ctx) != "US" && (!renderGrid || index >= 6) {
 			result = append(result, viewmodels.Product{ID: item.ProductID, Slug: item.Slug})
 			continue
 		}
-		product, err := h.catalog.Get(ctx, item.Slug)
+		product, err := h.catalog.GetForCountry(ctx, item.Slug, domaincommerce.DeliveryCountry(ctx))
+		if errors.Is(err, applicationcatalog.ErrProductNotFound) {
+			continue
+		}
 		if err != nil {
 			return nil, err
+		}
+		if !renderGrid || len(result) >= 6 {
+			result = append(result, viewmodels.Product{ID: item.ProductID, Slug: item.Slug})
+			continue
 		}
 		productView := liveProduct(product, csrf)
 		productView.Seller = h.sellerName(ctx, product.Slug)
@@ -2542,9 +2583,13 @@ type publicStorefrontDirectory struct {
 // Share only overlapping public lookups. Never cache stock between requests or
 // let a shopper's follow state mutate the directory returned to another shopper.
 func (h *LiveStorefrontHandler) storefrontDirectory(ctx context.Context) (publicStorefrontDirectory, error) {
-	result := h.publicDirectory.DoChan("directory", func() (any, error) {
+	country := domaincommerce.DeliveryCountry(ctx)
+	result := h.publicDirectory.DoChan("directory:"+country, func() (any, error) {
 		lookup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		if country == "US" {
+			lookup = domaincommerce.WithDeliveryCountry(lookup, country)
+		}
 		data := publicStorefrontDirectory{h.categories(lookup), h.sellers(lookup), h.brands(lookup)}
 		return data, lookup.Err()
 	})
@@ -2565,8 +2610,19 @@ func (h *LiveStorefrontHandler) storefrontDirectory(ctx context.Context) (public
 	}
 }
 
+// Scope directory counts and representative photography before grouping.
+func marketProducts(ctx context.Context) string {
+	if domaincommerce.DeliveryCountry(ctx) != "US" {
+		return ""
+	}
+	return `WITH products AS (SELECT p.* FROM products p JOIN international_product_listings l ON l.product_id=p.id
+ JOIN sellers s ON s.id=p.seller_id AND s.status='active'
+ WHERE l.country_code='US' AND l.status='approved' AND l.retail_currency='USD' AND l.retail_price_minor>0
+ AND EXISTS(SELECT 1 FROM international_commerce_settings WHERE singleton AND us_enabled)) `
+}
+
 func (h *LiveStorefrontHandler) categories(ctx context.Context) []viewmodels.Category {
-	rows, err := h.pool.Query(ctx, `SELECT c.slug,c.name,c.image_url,c.display_order,c.show_in_navigation,
+	rows, err := h.pool.Query(ctx, marketProducts(ctx)+`SELECT c.slug,c.name,c.image_url,c.display_order,c.show_in_navigation,
  COUNT(e.product_id), COUNT(e.product_id) FILTER (WHERE e.stocked)
  FROM categories c LEFT JOIN (
  SELECT pc.category_slug, p.id AS product_id, bool_or(i.available_quantity>0 AND sd.product_id IS NOT NULL) AS stocked
@@ -2596,7 +2652,7 @@ func (h *LiveStorefrontHandler) categories(ctx context.Context) []viewmodels.Cat
 }
 
 func (h *LiveStorefrontHandler) sellers(ctx context.Context) []viewmodels.Seller {
-	rows, err := h.pool.Query(ctx, `SELECT s.id,s.display_name,s.status,
+	rows, err := h.pool.Query(ctx, marketProducts(ctx)+`SELECT s.id,s.display_name,s.status,
 		(SELECT COUNT(*) FROM products p WHERE p.seller_id=s.id AND p.status='approved'),
 		COALESCE((SELECT ROUND(AVG(pr.rating),1)::text FROM product_reviews pr JOIN products rp ON rp.id=pr.product_id WHERE rp.seller_id=s.id AND rp.status='approved' AND pr.status='published'),''),
 		COALESCE((SELECT image_url FROM products WHERE seller_id=s.id AND status='approved' ORDER BY id LIMIT 1),'')
@@ -2619,7 +2675,7 @@ func (h *LiveStorefrontHandler) sellers(ctx context.Context) []viewmodels.Seller
 }
 
 func (h *LiveStorefrontHandler) brands(ctx context.Context) []viewmodels.Brand {
-	rows, err := h.pool.Query(ctx, `SELECT b.slug,b.name,COUNT(p.id),COALESCE((SELECT image_url FROM products WHERE brand_slug=b.slug AND status='approved' ORDER BY id LIMIT 1),'') FROM brands b LEFT JOIN products p ON p.brand_slug=b.slug AND p.status='approved' GROUP BY b.slug,b.name ORDER BY b.name`)
+	rows, err := h.pool.Query(ctx, marketProducts(ctx)+`SELECT b.slug,b.name,COUNT(p.id),COALESCE((SELECT image_url FROM products WHERE brand_slug=b.slug AND status='approved' ORDER BY id LIMIT 1),'') FROM brands b LEFT JOIN products p ON p.brand_slug=b.slug AND p.status='approved' GROUP BY b.slug,b.name ORDER BY b.name`)
 	if err != nil {
 		return nil
 	}
@@ -2628,6 +2684,9 @@ func (h *LiveStorefrontHandler) brands(ctx context.Context) []viewmodels.Brand {
 	for rows.Next() {
 		var item viewmodels.Brand
 		if rows.Scan(&item.Slug, &item.Name, &item.Products, &item.ImageURL) == nil {
+			if domaincommerce.DeliveryCountry(ctx) == "US" && item.Products == 0 {
+				continue
+			}
 			item.Name = identity.DisplayName(item.Name)
 			item.Tagline = "Made by independent Indian makers"
 			item.Description = "A live maker brand on Weevcrafts."
@@ -2673,7 +2732,7 @@ func (h *LiveStorefrontHandler) productsForBrand(ctx context.Context, slug, csrf
 	if err := h.pool.QueryRow(ctx, `SELECT slug FROM brands WHERE slug=$1 OR lower(name)=lower($1) LIMIT 1`, slug).Scan(&brandSlug); err != nil {
 		return []viewmodels.Product{}, nil
 	}
-	rows, err := h.pool.Query(ctx, `SELECT slug FROM products WHERE brand_slug=$1 AND status='approved' ORDER BY featured_rank,id LIMIT 48`, brandSlug)
+	rows, err := h.pool.Query(ctx, marketProducts(ctx)+`SELECT slug FROM products WHERE brand_slug=$1 AND status='approved' ORDER BY featured_rank,id LIMIT 48`, brandSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -2684,7 +2743,7 @@ func (h *LiveStorefrontHandler) productsForBrand(ctx context.Context, slug, csrf
 		if err := rows.Scan(&productSlug); err != nil {
 			return nil, err
 		}
-		product, err := h.catalog.Get(ctx, productSlug)
+		product, err := h.catalog.GetForCountry(ctx, productSlug, domaincommerce.DeliveryCountry(ctx))
 		if err != nil {
 			continue
 		}
@@ -2697,7 +2756,7 @@ func (h *LiveStorefrontHandler) productsForBrand(ctx context.Context, slug, csrf
 }
 
 func (h *LiveStorefrontHandler) productsForSeller(ctx context.Context, slug, csrf, sortMode string) ([]viewmodels.Product, error) {
-	rows, err := h.pool.Query(ctx, `SELECT p.slug,s.display_name FROM products p JOIN sellers s ON s.id=p.seller_id
+	rows, err := h.pool.Query(ctx, marketProducts(ctx)+`SELECT p.slug,s.display_name FROM products p JOIN sellers s ON s.id=p.seller_id
 		LEFT JOIN LATERAL (SELECT pv.price_cents FROM product_variants pv WHERE pv.product_id=p.id AND pv.status='active' ORDER BY pv.id LIMIT 1) variant ON TRUE
 		WHERE p.status='approved' AND s.status='active'
 		ORDER BY CASE WHEN $1='newest' THEN p.created_at END DESC NULLS LAST,
@@ -2723,7 +2782,7 @@ func (h *LiveStorefrontHandler) productsForSeller(ctx context.Context, slug, csr
 	}
 	result := make([]viewmodels.Product, 0, len(slugs))
 	for _, productSlug := range slugs {
-		product, err := h.catalog.Get(ctx, productSlug)
+		product, err := h.catalog.GetForCountry(ctx, productSlug, domaincommerce.DeliveryCountry(ctx))
 		if err != nil {
 			continue
 		}

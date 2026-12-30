@@ -36,6 +36,8 @@ func TestProductPINCheckValidatesBeforeCarrierLookup(t *testing.T) {
 		status, calls int
 	}{
 		{"postal_code=500079&variant_id=7&quantity=2", true, 200, 1},
+		{"country_code=US&postal_code=02110&variant_id=7&quantity=2", true, 200, 0},
+		{"country_code=US&postal_code=500079&variant_id=7&quantity=2", true, 400, 0},
 		{"postal_code=050079&variant_id=7&quantity=2", true, 400, 0},
 		{"postal_code=500079&variant_id=7&quantity=0", true, 400, 0},
 		{"postal_code=500079&variant_id=7&quantity=2", false, 429, 0},

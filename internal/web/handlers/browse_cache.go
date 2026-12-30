@@ -64,11 +64,12 @@ func (h *LiveStorefrontHandler) serveBrowse(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return false
 	}
-	key := fmt.Sprintf("%d:%d:%s", rev.ID, revision, r.URL.RequestURI())
+	country := storefrontCountry(r)
+	key := fmt.Sprintf("%d:%d:%s:%s", rev.ID, revision, country, r.URL.RequestURI())
 	u := *r.URL
 	markup, err := h.publicPages.get(r.Context(), key, func(ctx context.Context) ([][]byte, error) {
 		// Never pass visitor headers, cookies or secrets into a shared render.
-		page, err := h.loadCustomerPage((&http.Request{Method: http.MethodGet, URL: &u}).WithContext(ctx))
+		page, err := h.loadCustomerPage((&http.Request{Method: http.MethodGet, URL: &u, Header: http.Header{"Cf-Ipcountry": {country}}}).WithContext(ctx))
 		if err != nil {
 			return nil, err
 		}

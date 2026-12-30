@@ -38,7 +38,10 @@ func activeFilters(p viewmodels.CustomerPage) []activeFilter {
 				}
 				label = "Maker: " + label
 			case "price":
-				if name := map[string]string{"under-1500": "Under INR 1,500", "under-1000": "Under INR 1,000", "1000-2500": "INR 1,000–2,500", "2500-5000": "INR 2,500–5,000", "over-5000": "Above INR 5,000"}[value]; name != "" {
+				if (p.DestinationCountry == "US") != strings.HasPrefix(value, "usd-") {
+					continue
+				}
+				if name := map[string]string{"usd-under-25": "Under $25", "usd-25-50": "$25 to under $50", "usd-50-100": "$50 to under $100", "usd-100-plus": "$100 and above", "under-1500": "Under INR 1,500", "under-1000": "Under INR 1,000", "1000-2500": "INR 1,000–2,500", "2500-5000": "INR 2,500–5,000", "over-5000": "Above INR 5,000"}[value]; name != "" {
 					label = name
 				}
 			case "availability":

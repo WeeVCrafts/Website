@@ -120,3 +120,10 @@ func TestListForCountryExcludesUnapprovedUSProducts(t *testing.T) {
 		t.Fatalf("US products = %#v, want only approved destination listing", products)
 	}
 }
+
+func TestUSProductDetailDoesNotFallbackToDomesticPrice(t *testing.T) {
+	repo := &fakeRepository{products: []domain.Product{{Slug: "local", PriceCents: 35000}}}
+	if _, err := NewService(repo).GetForCountry(context.Background(), "local", "US"); !errors.Is(err, ErrProductNotFound) {
+		t.Fatalf("expected unavailable, got %v", err)
+	}
+}

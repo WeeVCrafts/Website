@@ -365,13 +365,15 @@
       active = request;
       button.disabled = true;
       result.textContent = "Checking delivery…";
-      const query = new URLSearchParams({postal_code: postalCode, variant_id: variant, quantity: count});
+      const query = new URLSearchParams({country_code: country, postal_code: postalCode, variant_id: variant, quantity: count});
       try {
         const response = await fetch(form.action + "?" + query, {signal: request.signal, cache: "no-store"});
         const data = response.ok ? await response.json() : {};
         if (active !== request || selection().join("/") !== [postalCode, variant, count].join("/")) return;
         if (response.status === 429) {
           result.textContent = "Too many delivery checks. Try again in a minute.";
+        } else if (data.state === "checkout_required") {
+          result.textContent = "US ZIP format accepted. Confirm delivery, duties and taxes with your complete address at checkout.";
         } else if (data.state === "available") {
           const days = data.transit_days;
           const rawPrep = Number.isInteger(data.preparation_days) ? data.preparation_days : Number.parseInt(form.dataset.preparationDays || "2", 10);

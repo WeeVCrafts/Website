@@ -104,6 +104,23 @@ func (s *SearchService) SearchWithFilters(ctx context.Context, options ports.Pro
 		// is a PostgreSQL-authoritative approval decision until the index carries
 		// country-specific documents.
 		options.DatabaseOnly = true
+		// Domestic price bands and strike-through discounts do not apply to US retail.
+		switch options.PriceRange {
+		case "usd-under-25":
+			options.MaxPriceCents = 2499
+		case "usd-25-50":
+			options.MinPriceCents, options.MaxPriceCents = 2500, 4999
+		case "usd-50-100":
+			options.MinPriceCents, options.MaxPriceCents = 5000, 9999
+		case "usd-100-plus":
+			options.MinPriceCents = 10000
+		}
+		options.PriceRange = ""
+		if options.OffersOnly {
+			return []domaincatalog.Product{}, 0, nil, nil
+		}
+	} else if strings.HasPrefix(options.PriceRange, "usd-") {
+		options.PriceRange = ""
 	}
 	cacheKeyBytes, _ := json.Marshal(options)
 	var revision int64
@@ -204,6 +221,16 @@ func (s *SearchService) searchBackend(ctx context.Context, options ports.Product
 		}
 	}
 	ensureProductCurrency(products)
+	if options.DestinationCountry == "US" {
+		visible := products[:0]
+		for _, p := range products {
+			if p.Currency == "USD" && p.PriceCents > 0 {
+				visible = append(visible, p)
+			}
+		}
+		total = max(0, total-(len(products)-len(visible)))
+		products = visible
+	}
 	result := searchResult{Products: products, Total: total, Facets: s.searchFacets(ctx, options), Backend: "postgresql"}
 	s.storeCachedResult(ctx, cacheKey, options, result)
 	return result, nil
@@ -281,7 +308,7 @@ func (s *SearchService) searchFacets(ctx context.Context, options ports.ProductS
 
 func normalizePriceRange(value string) string {
 	switch value {
-	case "under-1500", "under-1000", "1000-2500", "2500-5000", "over-5000":
+	case "usd-under-25", "usd-25-50", "usd-50-100", "usd-100-plus", "under-1500", "under-1000", "1000-2500", "2500-5000", "over-5000":
 		return value
 	default:
 		return ""

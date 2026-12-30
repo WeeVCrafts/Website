@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
@@ -23,6 +24,7 @@ func (h *LivePortalHandler) serveInternationalCommerce(w http.ResponseWriter, r 
 		return
 	}
 	page := viewmodels.InternationalCommercePage{Title: "US export catalogue", RoleLabel: roleLabel(role), DisplayName: h.userDisplayName(r, actorID), PortalRoot: map[bool]string{true: "/super-admin", false: "/seller-admin"}[isAdmin], CSRFToken: csrf, IsAdmin: isAdmin, Status: strings.TrimSpace(r.URL.Query().Get("status"))}
+	page.SelectedID, _ = strconv.ParseInt(r.URL.Query().Get("product_id"), 10, 64)
 	controls, hasControls := h.international.(ports.InternationalCommerceControlsStore)
 	if isAdmin && hasControls {
 		if settings, err := controls.GetInternationalCommerceSettings(r.Context()); err == nil {
@@ -108,17 +110,26 @@ func (h *LivePortalHandler) serveInternationalCommerce(w http.ResponseWriter, r 
 		} else if isAdmin {
 			productID, _ := strconv.ParseInt(r.PostForm.Get("product_id"), 10, 64)
 			decision := r.PostForm.Get("decision")
+			page.SelectedID = productID
+			version, versionErr := time.Parse(time.RFC3339Nano, r.PostForm.Get("version"))
+			retail, priceErr := parseStorefrontMoney(r.PostForm.Get("retail_price"))
+			reviewer, canReview := h.international.(interface {
+				ReviewInternationalPrice(context.Context, int64, int64, string, string, int64, time.Time) error
+			})
 			if productID <= 0 || (decision != "approved" && decision != "rejected") {
 				page.Error = "Choose a valid listing decision."
-			} else if err := h.international.ReviewInternationalListing(r.Context(), actorID, productID, decision, strings.TrimSpace(r.PostForm.Get("reason"))); err != nil {
+			} else if decision == "approved" && (priceErr != nil || retail <= 0) {
+				page.Error = "Enter a positive USD price with up to two decimal places."
+			} else if !canReview || versionErr != nil || version.IsZero() || reviewer.ReviewInternationalPrice(r.Context(), actorID, productID, decision, strings.TrimSpace(r.PostForm.Get("reason")), retail, version) != nil {
 				page.Error = "The listing decision could not be saved. Reload and check its current status."
 			} else {
 				page.Notice = "International listing review saved."
 			}
 		} else {
 			productID, _ := strconv.ParseInt(r.PostForm.Get("product_id"), 10, 64)
-			exportPrice, _ := strconv.ParseInt(r.PostForm.Get("export_purchase_price_minor"), 10, 64)
-			retailPrice, _ := strconv.ParseInt(r.PostForm.Get("retail_price_minor"), 10, 64)
+			page.SelectedID = productID
+			exportPrice, _ := parseStorefrontMoney(r.PostForm.Get("export_purchase_price"))
+			retailPrice, _ := parseStorefrontMoney(r.PostForm.Get("retail_price"))
 			lengthMM, _ := strconv.ParseInt(r.PostForm.Get("length_mm"), 10, 64)
 			widthMM, _ := strconv.ParseInt(r.PostForm.Get("width_mm"), 10, 64)
 			heightMM, _ := strconv.ParseInt(r.PostForm.Get("height_mm"), 10, 64)
@@ -136,18 +147,48 @@ func (h *LivePortalHandler) serveInternationalCommerce(w http.ResponseWriter, r 
 			}
 		}
 	}
-	listings, err := h.international.ListInternationalListings(r.Context(), actorID, page.Status)
+	if r.Method == http.MethodPost && page.Notice != "" && page.Error == "" {
+		target := r.URL.Path + "?saved=1"
+		if page.SelectedID > 0 {
+			target += "&product_id=" + strconv.FormatInt(page.SelectedID, 10)
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+	if r.Method == http.MethodGet && r.URL.Query().Get("saved") == "1" {
+		page.Notice = "Changes saved. Review the current status below."
+	}
+	var listings []domaincommerce.InternationalListing
+	var err error
+	if store, ok := h.international.(interface {
+		ListInternationalListingsForProduct(context.Context, int64, string, int64) ([]domaincommerce.InternationalListing, error)
+	}); ok && page.SelectedID > 0 {
+		listings, err = store.ListInternationalListingsForProduct(r.Context(), actorID, page.Status, page.SelectedID)
+	} else {
+		listings, err = h.international.ListInternationalListings(r.Context(), actorID, page.Status)
+	}
 	if err != nil {
 		page.Error = "International listings are temporarily unavailable."
 	} else {
 		page.Listings = listings
+		for _, listing := range listings {
+			if listing.ProductID == page.SelectedID {
+				page.Selected = listing
+				break
+			}
+		}
 	}
 	ctx := templ.WithChildren(r.Context(), adminpages.InternationalCommercePage(page))
 	var doc templ.Component
 	if isAdmin {
-		doc = adminpages.AdminDocument(viewmodels.AdminPage{OwnContentHeading: true, Title: page.Title, Active: "products", NavActive: "products", PortalRoot: "/super-admin", PortalLabel: "Super Admin", RoleLabel: "Super Admin", DisplayName: page.DisplayName, CSRFToken: csrf, CanFinance: true, CanManageCatalog: true, CanSecurity: true, Notice: page.Notice, DataWarning: page.Error})
+		doc = adminpages.AdminDocument(viewmodels.AdminPage{OwnContentHeading: true, Title: page.Title, Active: "international", NavActive: "international", PortalRoot: "/super-admin", PortalLabel: "Super Admin", RoleLabel: "Super Admin", DisplayName: page.DisplayName, CSRFToken: csrf, CanFinance: true, CanManageCatalog: true, CanSecurity: true})
 	} else {
-		doc = sellerpages.Document(viewmodels.SellerAdminPage{OwnContentHeading: true, Title: page.Title, Active: "products", DisplayName: page.DisplayName, RoleLabel: "Seller", CSRFToken: csrf, CanProducts: true})
+		seller := h.sellerPage(r, actorID, true, nil)
+		seller.OwnContentHeading = true
+		seller.Title, seller.Active, seller.DisplayName, seller.RoleLabel, seller.CSRFToken = page.Title, "international", page.DisplayName, "Seller", csrf
+		seller.Initials, seller.UserEmail = initials(page.DisplayName), h.userEmail(r, actorID)
+		seller.CanProducts, seller.CanInventory, seller.CanOrders, seller.CanReturns, seller.CanReports, seller.CanManageStore = true, true, true, true, true, true
+		doc = sellerpages.Document(seller)
 	}
 	if err := doc.Render(ctx, w); err != nil {
 		http.Error(w, fmt.Sprintf("render international commerce page: %v", err), http.StatusInternalServerError)

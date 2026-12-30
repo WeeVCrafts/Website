@@ -199,6 +199,9 @@ templ Sidebar(p viewmodels.AdminPage) {
 
       @AdminNav("products", "Products", "inventory_2", p.NavActive, p.PortalRoot + "/products")
 
+      if p.PortalRoot=="/super-admin" {
+       @AdminNav("international","International listings","public",p.NavActive,"/super-admin/international/listings")
+      }
       @AdminNav("inventory", "Inventory", "warehouse", p.NavActive, p.PortalRoot + "/inventory")
 
       @AdminNav("returns", "Returns", "undo", p.NavActive, p.PortalRoot + "/returns")

@@ -79,6 +79,7 @@ templ PortalProducts(p viewmodels.AdminPage) {
 				if p.CanManageCatalog {
 					<div class="action-row">
      if p.CanSecurity {
+ <a class="admin-button secondary" href="/super-admin/international/listings">International listings</a>
  <a class="admin-button secondary" href="/super-admin/products/listing-review">Review listing changes</a><a class="admin-button secondary" href={p.PortalRoot+"/category-management"}>Manage categories</a><a class="admin-button secondary" href={p.PortalRoot+"/category-management?new=1"}>Add category</a>
  }
      <a class="admin-button primary" href={ p.PortalRoot + "/products/new" }>Add product</a></div>
@@ -86,11 +87,16 @@ templ PortalProducts(p viewmodels.AdminPage) {
 			</div>
 			<div class="ui-table-region" tabindex="0" role="region" aria-label="Product catalogue"><table class="ui-table ui-table--records"><thead><tr><th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Seller</th><th scope="col">Category</th><th scope="col">Price</th><th scope="col">Status</th><th scope="col">Submitted</th><th scope="col">Review</th></tr></thead><tbody>
 				for _, product := range p.Products {
-					<tr><td data-label="Product"><img width="80" height="80" src={ product.Image } alt=""/>{ product.Name }</td><td data-label="SKU">{ product.SKU }</td><td data-label="Seller">{ product.Seller }</td><td data-label="Category">{ product.Category }</td><td data-label="Price">{ product.Price }</td><td data-label="Status"><span class={ "ui-status " + components.StatusTone(product.Status) }>{ components.StatusLabel(product.Status) }</span></td><td data-label="Submitted">{ product.Submitted }</td><td data-label="Review" class="row-actions"><details><summary>Manage product</summary>
+					<tr><td data-label="Product"><img width="80" height="80" src={ product.Image } alt=""/>{ product.Name }</td><td data-label="SKU">{ product.SKU }</td><td data-label="Seller">{ product.Seller }</td><td data-label="Category">{ product.Category }</td><td data-label="Price">{ product.Price }</td><td data-label="Status"><span class={ "ui-status " + components.StatusTone(product.Status) }>{ components.StatusLabel(product.Status) }</span></td><td data-label="Submitted">{ product.Submitted }</td><td data-label="Review" class="row-actions">
+       if p.PortalRoot=="/super-admin" && product.Status=="approved" {
+        <a class="admin-button secondary" href={ "/super-admin/international/listings?product_id="+product.ID }>US listing</a>
+       }
+       <details><summary>Manage product</summary>
 						if p.CanManageCatalog && product.Status == "archived" {
 							<form method="post" action={ p.PortalRoot + "/products/restore" } data-confirm="Restore this product as a private draft? You will need to submit it for review before customers can see it."><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ product.ID }/><input name="reason" minlength="4" maxlength="1000" placeholder="Reason" required/><button class="admin-button secondary" type="submit">Restore draft</button></form>
 						} else if p.CanManageCatalog && product.Status != "archived" {
 							<a class="admin-button secondary" href={ p.PortalRoot + "/products/" + product.ID + "/edit" }>Edit</a>
+
 							<form method="post" action={ p.PortalRoot + "/products/archive" } data-confirm="Archive this product? It will be hidden from customers while past orders remain available."><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ product.ID }/><input name="reason" minlength="4" maxlength="1000" placeholder="Reason" required/><button class="admin-button danger" type="submit">Archive</button></form>
 							if product.Status == "draft" || product.Status == "rejected" {
 								<form method="post" action={ p.PortalRoot + "/products/submit" }><input type="hidden" name="csrf_token" value={ p.CSRFToken }/><input type="hidden" name="product_id" value={ product.ID }/><button class="admin-button primary" type="submit">Submit for review</button></form>
@@ -120,6 +126,9 @@ templ ProductEditor(p viewmodels.AdminPage, form viewmodels.AdminProductEditor) 
 			<div class="panel-heading"><div><span class="material-symbols-outlined" aria-hidden="true">edit_square</span><div><h2>{ p.Title }</h2><p>Manage product content, India delivery details and rupee pricing. Stock is managed separately in Inventory.</p></div></div></div>
 			if form.ID != "" {
 				<a class="admin-button secondary" href="#product-variants">Edit shipping measurements</a>
+    if p.PortalRoot=="/super-admin" {
+     <a class="admin-button secondary" href={ "/super-admin/international/listings?product_id="+form.ID }>US listing</a>
+    }
 			}
 			<form class="admin-product-editor-form" method="post" action={ form.Action } enctype="multipart/form-data">
 				<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>

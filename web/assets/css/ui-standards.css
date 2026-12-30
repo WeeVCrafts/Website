@@ -1041,3 +1041,38 @@ button.primary-button.ui-busy::after { border-color: white; border-right-color: 
   max-width: 1px;
   min-width: 0;
 }
+
+/* Shared export workflow inside the seller and operations portals. */
+.export-workspace {display:grid;gap:18px;width:100%;max-width:1080px;color:#1b352d;overflow-wrap:anywhere}
+.export-workspace .export-head {display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+.export-workspace :is(h1,h2,h3,p,dl,dd) {margin:0}
+.export-workspace h1 {font-size:26px;margin:8px 0}
+.export-workspace h2 {font-size:20px}
+.export-workspace h3 {font-size:17px}
+.export-workspace :is(p,small,dt) {color:#536560;font-weight:400;line-height:1.5}
+.export-workspace a,.export-workspace summary {color:#126349;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.export-panel {display:grid;gap:16px;background:#fff;border:1px solid #dce4df;border-radius:16px;padding:clamp(16px,2vw,28px);min-width:0}
+.export-grid,.export-measures {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px}
+.export-measures {grid-template-columns:repeat(5,minmax(0,1fr))}
+.export-full {grid-column:1/-1}
+.export-workspace label {display:grid;align-content:start;gap:6px;font-weight:600;font-size:14px}
+.export-workspace :is(input:not([type=checkbox]),select,textarea) {width:100%;min-width:0;min-height:44px;border:1px solid #bbc9c3;background:white;border-radius:8px;padding:10px 12px;font-family:inherit;font-size:15px;font-weight:400;line-height:1.4;color:#162a24}
+.export-workspace label.export-check {display:flex;align-items:center;gap:8px;min-height:32px}
+.export-workspace input[type=checkbox] {width:18px;height:18px;accent-color:#0e6248}
+.export-workspace button {border:1px solid #10533e;padding:10px 18px;min-height:44px;border-radius:8px;font-weight:600;cursor:pointer}
+.export-workspace .export-primary {background:#10533e;color:#fff}
+.export-workspace .export-secondary {background:white;color:#10533e}
+.export-alert,.export-entry .export-measures,.export-head>strong {background:#eef6f0;color:#10533e;padding:12px 16px;border-radius:10px}
+.export-head>strong {text-transform:capitalize;font-size:14px}
+.export-alert[role=alert] {background:#fff0e6;color:#853a1b}
+.export-entry {display:grid;gap:12px;padding:16px 0;border-top:1px solid #dce4df;min-width:0}
+.export-entry dd {font-weight:600;margin-top:4px}
+.export-entry form {margin-top:8px}
+.export-workspace .panel-heading {display:block}
+.export-workspace .panel-heading p {margin-top:6px}
+.export-grid>button {align-self:end}
+@media(max-width:820px) {
+ .export-grid {grid-template-columns:minmax(0,1fr)}
+ .export-measures {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .export-workspace button {margin-bottom:6px}
+}

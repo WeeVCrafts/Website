@@ -210,7 +210,10 @@ templ StudioProductActions(p viewmodels.SellerAdminPage, product viewmodels.Sell
 			} else {
 				<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/products/" + product.ID + "/edit" } title="Edit product">Edit product</a>
 				<a class="seller-button outline sr-btn-sm" href={ "/seller-admin/products/" + product.ID + "/edit?step=3#product-variants" } title="Manage variants and pricing">{ studioVariantActionLabel(product) }</a>
-				<details class="sr-product-more">
+				if product.StatusKey=="approved" {
+     <a class="seller-button outline sr-btn-sm" href={ "/seller-admin/international/listings?product_id="+product.ID }>US listing</a>
+    }
+    <details class="sr-product-more">
 					<summary aria-label={ "More actions for " + product.Name }>More actions</summary>
 					<form method="post" action="/seller-admin/products/duplicate" novalidate>
 						<input type="hidden" name="csrf_token" value={ p.CSRFToken }/>
@@ -276,7 +279,8 @@ templ StudioProducts(p viewmodels.SellerAdminPage) {
 							<a class={ "sr-toggle-btn", templ.KV("is-active", p.ViewMode == "grid") } href={ studioStepURL("/seller-admin/products", p.Tab, "view=grid") } aria-label="Grid view" title="Grid view"><span class="material-symbols-outlined" aria-hidden="true">dashboard</span></a>
 						</div>
 						if p.CanProductWrite {
-							<a class="seller-button primary" href="/seller-admin/products/new">+ Add Product</a>
+							<a class="seller-button outline" href="/seller-admin/international/listings">International listings</a>
+       <a class="seller-button primary" href="/seller-admin/products/new">+ Add Product</a>
 						}
 					</div>
 				</div>
@@ -394,6 +398,9 @@ templ StudioProductForm(p viewmodels.SellerAdminPage, form viewmodels.SellerProd
 				<div class="sr-wizard-topbar">
 					<div>
 						<a class="sr-back-link" href="/seller-admin/products">← Back to My Products</a>
+      if form.ID!="" && form.Status=="approved" {
+       <a class="seller-button outline sr-btn-sm" href={ "/seller-admin/international/listings?product_id="+form.ID }>US listing</a>
+      }
 						<h1>
 							if form.ID == "" {
 								Add New Product

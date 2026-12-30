@@ -744,7 +744,7 @@
     updateCheckoutDeliveryOptions([]);
     updateCheckoutDelivery(null);
     document.querySelectorAll("[data-quote-shipping], [data-quote-total], [data-quote-cash]").forEach(element => {
-      element.textContent = element.hasAttribute("data-quote-shipping") ? "Calculated with your PIN" : "—";
+      element.textContent = element.hasAttribute("data-quote-shipping") ? (document.querySelector("[data-checkout-country]")?.value === "US" ? "Calculated at checkout" : "Calculated with your PIN") : "—";
       delete element.dataset.cents;
     });
     const ddp = document.querySelector("[data-quote-ddp]");
@@ -1354,10 +1354,12 @@
       const stateField = checkoutAddressForm.elements.namedItem("state");
       const applyCountryFields = () => {
         const us = (countryField?.value || "IN").toUpperCase() === "US";
+        const label = checkoutAddressForm.querySelector("[data-postal-label]");
+        if (label) label.textContent = us ? "ZIP code" : "Postal code";
         if (postalField) {
-          postalField.pattern = us ? "[0-9]{5}(-[0-9]{4})?" : "[1-9][0-9]{5}";
+          postalField.pattern = us ? "[0-9]{5}([0-9]{4})?" : "[1-9][0-9]{5}";
           postalField.minLength = us ? 5 : 6;
-          postalField.maxLength = us ? 10 : 6;
+          postalField.maxLength = us ? 9 : 6;
           postalField.title = us ? "Enter a valid five or nine-digit US ZIP code" : "Enter a valid six-digit Indian PIN code";
           postalField.inputMode = "numeric";
         }
@@ -1824,12 +1826,12 @@
   }
 
   function growthStorage(scope) {
-    const key = "weevcrafts.growth.v1:" + (scope && scope !== "0" ? scope : "guest");
+    const key = "weevcrafts.growth.v1:" + (document.body.dataset.market === "US" ? "US:" : "") + (scope && scope !== "0" ? scope : "guest");
     try { return JSON.parse(global.localStorage.getItem(key) || "{}"); } catch (_) { return {}; }
   }
 
   function saveGrowthStorage(scope, value) {
-    try { global.localStorage.setItem("weevcrafts.growth.v1:" + (scope && scope !== "0" ? scope : "guest"), JSON.stringify(value)); } catch (_) { /* Private mode keeps the page usable. */ }
+    try { global.localStorage.setItem("weevcrafts.growth.v1:" + (document.body.dataset.market === "US" ? "US:" : "") + (scope && scope !== "0" ? scope : "guest"), JSON.stringify(value)); } catch (_) { /* Private mode keeps the page usable. */ }
   }
 
   function growthSnapshot(root) {
@@ -1850,7 +1852,7 @@
     const image = esc(product.image || "/assets/images/product-unavailable.svg");
     const name = esc(product.name || "Handmade craft");
     const slug = encodeURIComponent(product.slug || "");
-    const price = money(product.price || 0);
+    const price = document.body.dataset.market === "US" ? "USD " + (Number(product.price || 0) / 100).toFixed(2) : money(product.price || 0);
     return '<article class="product-card growth-card"><div class="product-media"><a href="/products/' + slug + '"><img src="' + image + '" alt="' + name + '" loading="lazy" width="320" height="400"/></a></div><div class="product-copy"><h3><a href="/products/' + slug + '">' + name + '</a></h3><p>By ' + esc(product.seller || "Indian maker") + '</p><div class="price"><strong>' + price + '</strong></div>' + (compact ? '' : '<small>' + (product.available > 0 ? 'In stock' : 'Currently unavailable') + '</small>') + '</div></article>';
   }
 

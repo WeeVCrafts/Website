@@ -3,6 +3,8 @@ package viewmodels
 import domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 
 type InternationalCommercePage struct {
+	SelectedID  int64
+	Selected    domaincommerce.InternationalListing
 	Title       string
 	RoleLabel   string
 	DisplayName string

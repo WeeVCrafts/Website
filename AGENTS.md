@@ -112,3 +112,10 @@ The owner approved one additional main push and automatic deployment of the
 shipping operations changes following 7d6a532, with physical phone testing
 waived for this release. This does not authorize mobile distribution or
 waive checks for later releases.
+
+## India and US storefront release exception
+
+The owner authorized one push to main with Coolify automatic deployment of
+the reviewed website and backend changes based on 7f38b17. Physical Android
+and iPhone checks are deferred for this web release only. No native build,
+distribution or waiver for subsequent releases is included.

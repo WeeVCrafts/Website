@@ -130,6 +130,7 @@ templ SellerSidebar(p viewmodels.SellerAdminPage) {
       @SellerNav("dashboard", "Control Center", "home", p.Active, "/seller-admin")
       if p.CanProducts {
         @SellerNav("products", "Products", "inventory_2", p.Active, "/seller-admin/products")
+        @SellerNav("international","International listings","public",p.Active,"/seller-admin/international/listings")
       }
       if p.CanOrders {
         <a class={ sellerNavClass("orders", p.Active) } href="/seller-admin/orders" aria-label="Orders" data-tooltip="Orders" aria-current={ ariaCurrent("orders" == p.Active) }>

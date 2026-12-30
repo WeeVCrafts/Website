@@ -7,6 +7,9 @@ import (
 )
 
 func homepageShippingText(p viewmodels.CustomerPage) string {
+	if p.DestinationCountry == "US" {
+		return "US delivery · Prices in USD"
+	}
 	if !p.LiveDeliveryRates && p.Storefront != nil && p.Storefront.Settings.Policy.FreeShippingCents > 0 {
 		cents := p.Storefront.Settings.Policy.FreeShippingCents
 		amount := fmt.Sprintf("%d", cents/100)

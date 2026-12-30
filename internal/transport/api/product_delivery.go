@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/wecratfs/commerce/internal/ports"
+	"github.com/wecratfs/commerce/internal/transport/market"
 )
 
 func ProductDelivery(reader ports.ProductDeliveryReader, limiter ports.RateLimiter, clientAddress func(*http.Request) string) http.Handler {
@@ -23,6 +24,16 @@ func ProductDelivery(reader ports.ProductDeliveryReader, limiter ports.RateLimit
 		pin := strings.TrimSpace(query.Get("postal_code"))
 		variant, variantErr := strconv.ParseInt(query.Get("variant_id"), 10, 64)
 		quantity, quantityErr := strconv.Atoi(query.Get("quantity"))
+		// A US ZIP is not an Indian courier PIN. Only checkout can confirm the
+		// complete delivery address and guaranteed landed cost.
+		if market.Country(r) == "US" {
+			if (len(pin) != 5 && len(pin) != 9) || strings.Trim(pin, "0123456789") != "" || variantErr != nil || variant <= 0 || quantityErr != nil || quantity < 1 || quantity > 50000 {
+				writeError(w, http.StatusBadRequest, "INVALID_DELIVERY_INPUT", "Choose an option and enter a five or nine-digit US ZIP code.")
+				return
+			}
+			writeJSON(w, http.StatusOK, ports.ProductDeliveryResult{State: "checkout_required"})
+			return
+		}
 		if len(pin) != 6 || pin[0] == '0' || strings.Trim(pin, "0123456789") != "" || variantErr != nil || variant <= 0 || quantityErr != nil || quantity < 1 || quantity > 50000 {
 			writeError(w, http.StatusBadRequest, "INVALID_DELIVERY_INPUT", "Choose an in-stock option and quantity, and enter a six-digit Indian PIN code.")
 			return

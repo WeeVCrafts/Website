@@ -71,6 +71,7 @@ type RetailPriceInputs struct {
 }
 
 type InternationalListing struct {
+	UpdatedAt                   time.Time        `json:"-"`
 	ProductID                   int64            `json:"product_id"`
 	ProductName                 string           `json:"product_name,omitempty"`
 	SellerName                  string           `json:"seller_name,omitempty"`

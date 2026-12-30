@@ -1,6 +1,7 @@
 /* Homepage-only composition; published records and shared controls own behavior. */
 .storefront-body.homepage-reference {background:#fffdf8;}
 .storefront-body.homepage-reference .container {max-width:1440px;}
+.storefront-body[data-market="US"] .hero-carousel .hero-controls {display:none!important}
 .homepage-utility {background:#074532;color:#fffdf8;font-size:14px;}
 .homepage-utility>.container {min-height:35px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:24px;padding:4px 0;width:calc(100% - 96px);}
 .homepage-utility>.container>span,.homepage-utility a {display:flex;align-items:center;gap:10px;}

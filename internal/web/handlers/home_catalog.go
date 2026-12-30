@@ -18,6 +18,16 @@ func (h *LiveStorefrontHandler) loadHomeCatalog(r *http.Request, p *viewmodels.C
 			}
 		}
 	}
+	if p.DestinationCountry == "US" {
+		// Domestic campaigns and gift budgets have no approved export equivalents.
+		products, _, _, err := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{DestinationCountry: "US", InStock: true, SkipFacets: true, Limit: 12, Sort: "newest"})
+		if err != nil {
+			return err
+		}
+		p.HomeNewArrivals = h.productViews(r.Context(), products)
+		p.CatalogueEmpty = len(products) == 0
+		return nil
+	}
 	if p.Storefront != nil {
 		return h.loadConfiguredSections(r, p)
 	}

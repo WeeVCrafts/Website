@@ -103,25 +103,30 @@ func (r *ProductRepository) ApplyDestinationPricing(ctx context.Context, product
 	for _, product := range products {
 		ids = append(ids, product.ID)
 	}
-	rows, err := r.pool.Query(ctx, `SELECT product_id,retail_price_minor FROM international_product_listings WHERE country_code='US' AND status='approved' AND retail_price_minor>0 AND product_id=ANY($1::bigint[])`, ids)
+	rows, err := r.pool.Query(ctx, `SELECT ipl.product_id,ipl.retail_price_minor,ipl.delivery_promise_days FROM international_product_listings ipl
+ JOIN products p ON p.id=ipl.product_id AND p.status='approved' JOIN sellers s ON s.id=p.seller_id AND s.status='active'
+ WHERE ipl.country_code='US' AND ipl.status='approved' AND ipl.retail_currency='USD' AND ipl.retail_price_minor>0
+ AND EXISTS(SELECT 1 FROM international_commerce_settings WHERE singleton AND us_enabled) AND ipl.product_id=ANY($1::bigint[])`, ids)
 	if err != nil {
 		return fmt.Errorf("load destination prices: %w", err)
 	}
 	defer rows.Close()
-	prices := make(map[int64]int64, len(ids))
+	type offer struct{ amount, days int64 }
+	prices := make(map[int64]offer, len(ids))
 	for rows.Next() {
-		var id, price int64
-		if err := rows.Scan(&id, &price); err != nil {
+		var id, price, days int64
+		if err := rows.Scan(&id, &price, &days); err != nil {
 			return err
 		}
-		prices[id] = price
+		prices[id] = offer{price, days}
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	for i := range products {
 		if price, ok := prices[products[i].ID]; ok {
-			products[i].PriceCents = price
+			products[i].PriceCents = price.amount
+			products[i].DeliveryLabel = fmt.Sprintf("US delivery in %d days", price.days)
 			products[i].CompareAtCents = 0
 			products[i].HasCompareAt = false
 			products[i].Currency = "USD"

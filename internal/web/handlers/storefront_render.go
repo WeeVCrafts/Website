@@ -171,6 +171,9 @@ func (h *LiveStorefrontHandler) configureStorefrontPage(r *http.Request, p *view
 		}
 		p.Categories = nil
 		for _, c := range rev.Config.OrderedCategories() {
+			if p.DestinationCountry == "US" && counts[c.Slug].Products == 0 {
+				continue
+			}
 			p.Categories = append(p.Categories, viewmodels.Category{Slug: c.Slug, Name: c.Name, Description: c.Description, ImageURL: c.Image, DisplayOrder: c.Order, ShowInNavigation: c.Visible, Products: counts[c.Slug].Products, InStock: counts[c.Slug].InStock, ImagePosition: p.MediaPositions[c.Image]})
 		}
 	}
@@ -241,7 +244,10 @@ func (h *LiveStorefrontHandler) loadConfiguredSections(r *http.Request, p *viewm
 		if sel.Mode == "category" && category == "" {
 			category = p.HomeSelectedCategory
 		}
-		options := ports.ProductSearchOptions{SkipFacets: true, CategorySlug: category, DatabaseOnly: true, InStock: sel.Available, Limit: max(1, min(24, sel.Limit)), MinPriceCents: sel.MinPrice, MaxPriceCents: sel.MaxPrice, ProductIDs: sel.Products, SelectedOnly: sel.Mode == "selected", Featured: sel.Mode == "featured"}
+		options := ports.ProductSearchOptions{DestinationCountry: p.DestinationCountry, SkipFacets: true, CategorySlug: category, DatabaseOnly: true, InStock: sel.Available, Limit: max(1, min(24, sel.Limit)), MinPriceCents: sel.MinPrice, MaxPriceCents: sel.MaxPrice, ProductIDs: sel.Products, SelectedOnly: sel.Mode == "selected", Featured: sel.Mode == "featured"}
+		if p.DestinationCountry == "US" {
+			options.MinPriceCents, options.MaxPriceCents = 0, 0
+		}
 		if options.Featured || p.Route == "/" {
 			options.InStock = true
 		}
