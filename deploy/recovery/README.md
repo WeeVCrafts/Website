@@ -23,6 +23,27 @@ media, private claim evidence, support attachments and settlement documents.
   The notifier appends sanitized detail from `WEEVCRAFTS_ALERT_DETAIL`. Audit
   stale snapshots, alert delivery, and release revisions after maintenance.
 
+## Alert noise controls
+
+The monitor keeps incident state in its existing mode-0600 JSON file and uses
+two conservative environment variables to avoid notification churn:
+
+- `WEEVCRAFTS_ALERT_COOLDOWN_SECONDS` defaults to `1800` (30 minutes). A new
+  alert event during that window is recorded but its notification is suppressed.
+- `WEEVCRAFTS_RECOVERY_MIN_DURATION_SECONDS` defaults to `900` (15 minutes).
+  Recovery mail is sent only when the incident lasted at least that long.
+
+These controls do not hide an active incident from the monitor or reset its
+failure counters. Set them in the host service environment, then restart the
+monitor service during a maintenance window. Keep the existing four-probe
+resource threshold unless observed VPS metrics justify changing it.
+
+For inbox-only noise reduction, create a Gmail filter for the subjects
+`WeevCrafts operations: resource_pressure` and
+`WeevCrafts operations: resource_recovered`, apply an `Operations` label, and
+skip the inbox. Keep delivery enabled so the alert remains searchable and
+available for incident review.
+
 For a restore drill, use the recorded archive name and digest with
 `ops-recovery download ARCHIVE SHA256`. Decrypt outside the VPS with an
 authorized age identity. Restore `database.dump` to isolated PostgreSQL with

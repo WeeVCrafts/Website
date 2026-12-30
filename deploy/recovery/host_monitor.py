@@ -17,18 +17,52 @@ HOST = "weevcrafts.com"
 ROOT = pathlib.Path("/usr/local/lib/weevcrafts-operations")
 STATE = pathlib.Path("/var/lib/weevcrafts-operations/monitor.json")
 EVENTS = {"readiness": "readiness_failed", "resource": "resource_pressure", "backup": "backup_stale"}
+DEFAULT_ALERT_COOLDOWN_SECONDS = 30 * 60
+DEFAULT_RECOVERY_MIN_DURATION_SECONDS = 15 * 60
 
 
-def transition(state, name, unhealthy, required):
+def env_seconds(name, default):
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
+    return max(value, 0)
+
+
+def transition(state, name, unhealthy, required, now=None):
+    now = time.time() if now is None else now
     item = state.setdefault(name, {"failures": 0, "alerted": False})
-    item["failures"] = min(item["failures"] + 1, required) if unhealthy else 0
+    if unhealthy:
+        item.setdefault("started_epoch", now)
+        item["failures"] = min(item["failures"] + 1, required)
+    else:
+        item["failures"] = 0
     if item["failures"] >= required and not item["alerted"]:
         item["alerted"] = True
+        item["alerted_epoch"] = now
         return EVENTS[name]
     if not unhealthy and item["alerted"]:
         item["alerted"] = False
         return name + "_recovered"
+    if not unhealthy:
+        item.pop("started_epoch", None)
     return None
+
+
+def should_notify(item, event, now, cooldown_seconds, recovery_min_duration_seconds):
+    """Apply notification hysteresis without losing the incident state."""
+    if event is None:
+        return False
+    if event.endswith("_recovered"):
+        started = item.get("started_epoch", item.get("alerted_epoch", now))
+        item["last_incident_duration_seconds"] = max(0, now - started)
+        item.pop("started_epoch", None)
+        return item["last_incident_duration_seconds"] >= recovery_min_duration_seconds
+    last_notified = item.get("last_notified_epoch", 0)
+    if last_notified and now - last_notified < cooldown_seconds:
+        return False
+    item["last_notified_epoch"] = now
+    return True
 
 
 def probe(origin=False):
@@ -82,6 +116,12 @@ def main():
     except (OSError, ValueError, KeyError, RuntimeError):
         stale = True
     ready = public[0] == 200 and origin[0] == 200
+    alert_cooldown_seconds = env_seconds(
+        "WEEVCRAFTS_ALERT_COOLDOWN_SECONDS", DEFAULT_ALERT_COOLDOWN_SECONDS
+    )
+    recovery_min_duration_seconds = env_seconds(
+        "WEEVCRAFTS_RECOVERY_MIN_DURATION_SECONDS", DEFAULT_RECOVERY_MIN_DURATION_SECONDS
+    )
     checks = [
         ("readiness", not ready, 3, f"public_http={public[0]} public_ms={public[1]} public_exit={public[2]} "
          f"origin_http={origin[0]} origin_ms={origin[1]} origin_exit={origin[2]} revision={revision()}"),
@@ -91,9 +131,15 @@ def main():
     ]
     for check, unhealthy, count, detail in checks:
         old = state.get(check, {}).copy()
-        event = transition(state, check, unhealthy, count)
+        now = time.time()
+        event = transition(state, check, unhealthy, count, now=now)
         if unhealthy or event:
             print(f"{event or check + '_probe_failed'} {detail}", flush=True)
+        if event and not should_notify(
+            state[check], event, now, alert_cooldown_seconds, recovery_min_duration_seconds
+        ):
+            print(f"{event}_notification_suppressed", flush=True)
+            event = None
         if event:
             result = subprocess.run(
                 [str(ROOT / "notify-owner"), event],
