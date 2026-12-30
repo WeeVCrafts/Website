@@ -263,6 +263,7 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 	var in struct {
 		Intent          string `json:"intent"`
 		PostalCode      string `json:"postal_code"`
+		CountryCode     string `json:"country_code"`
 		CouponCode      string `json:"coupon_code"`
 		UseStoreCredit  bool   `json:"use_store_credit"`
 		ExpeditedMakers string `json:"expedited_makers"`
@@ -274,14 +275,27 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		return
 	}
 	pin := strings.TrimSpace(in.PostalCode)
+	country, countryErr := domaincommerce.NormalizeDeliveryCountry(in.CountryCode, r.Header.Get("CF-IPCountry"))
+	if countryErr != nil {
+		writeError(w, http.StatusUnprocessableEntity, "COUNTRY_UNSUPPORTED", "Choose India or the United States for delivery.")
+		return
+	}
 	if pin != "" {
-		if !indianPinPattern.MatchString(pin) {
-			writeError(w, http.StatusUnprocessableEntity, "PIN_INVALID", "Enter a valid six-digit Indian PIN code.")
+		validPostal := indianPinPattern.MatchString(pin)
+		message := "Enter a valid six-digit Indian PIN code."
+		if country == "US" {
+			validPostal = regexp.MustCompile(`^[0-9]{5}(?:[0-9]{4})?$`).MatchString(pin)
+			message = "Enter a valid five or nine-digit US ZIP code."
+		}
+		if !validPostal {
+			writeError(w, http.StatusUnprocessableEntity, "PIN_INVALID", message)
 			return
 		}
-		if revision, exists := storefront.Current(r.Context()); exists && !revision.Config.Settings.Policy.Serves(pin) {
-			writeError(w, http.StatusUnprocessableEntity, "PIN_OUTSIDE_COVERAGE", "This PIN code is outside our delivery area.")
-			return
+		if country == "IN" {
+			if revision, exists := storefront.Current(r.Context()); exists && !revision.Config.Settings.Policy.Serves(pin) {
+				writeError(w, http.StatusUnprocessableEntity, "PIN_OUTSIDE_COVERAGE", "This PIN code is outside our delivery area.")
+				return
+			}
 		}
 	}
 	if in.DeliverySpeed != "" && in.DeliverySpeed != "standard" && in.DeliverySpeed != "faster" {
@@ -292,7 +306,8 @@ func (h *Handler) checkoutQuote(w http.ResponseWriter, r *http.Request, s ports.
 		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_DATE_INVALID", "Choose a valid delivery date or clear it to see regular options.")
 		return
 	}
-	ctx := domaincommerce.WithStoreCredit(r.Context(), in.UseStoreCredit)
+	ctx := domaincommerce.WithDeliveryCountry(r.Context(), country)
+	ctx = domaincommerce.WithStoreCredit(ctx, in.UseStoreCredit)
 	ctx = domaincommerce.WithExpeditedMakers(ctx, in.ExpeditedMakers)
 	ctx = domaincommerce.WithDeliverySelection(ctx, in.DeliverySpeed, "")
 	ctx = domaincommerce.WithDeliveryBy(ctx, in.DeliveryBy)

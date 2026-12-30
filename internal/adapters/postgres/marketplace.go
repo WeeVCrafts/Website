@@ -156,6 +156,9 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 	if err != nil {
 		return v, err
 	}
+	if err := r.readSource().QueryRow(ctx, `SELECT COALESCE(address_snapshot->>'country_code','IN') FROM orders WHERE id=$1`, v.OrderID).Scan(&v.DestinationCountry); err != nil {
+		return v, err
+	}
 	var refunded, total int64
 	if err := r.policyView(ctx, actor, a, &v); err != nil {
 		return v, err
@@ -188,7 +191,7 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		return v, returnErr
 	}
 	rows, err := r.readSource().Query(ctx, `SELECT oi.id,COALESCE(oi.seller_id,0),oi.variant_id,d.name,d.image,oi.sku,oi.quantity,oi.cancelled_quantity,oi.refunded_quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),
-		(($3<>'customer' OR NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND (sf.handover_at IS NOT NULL OR sf.lifecycle_status IN ('ready_to_ship','shipped','delivered','cancelled'))))
+		(($3<>'customer' OR (destination.v_country<>'US' AND lower(COALESCE(prod.product_type,'')) NOT IN ('custom','customized','custom-made','personalized')) OR NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND (sf.handover_at IS NOT NULL OR sf.lifecycle_status IN ('ready_to_ship','shipped','delivered','cancelled'))))
 		 AND NOT EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND (mp.status NOT IN ('created','pickup_scheduled','cancelled') OR mp.pending_action<>''))
 		 AND NOT EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status IN ('shipped','out_for_delivery','delivered'))),
 		(oi.returnable AND oi.opening_status<>'confirmed_ok' AND oi.quantity>oi.cancelled_quantity+oi.refunded_quantity AND (EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL) OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered'))),
@@ -196,7 +199,7 @@ func (r *MarketplaceRepository) ViewPage(ctx context.Context, actor int64, numbe
 		(oi.opening_status='pending' AND oi.quantity<=oi.cancelled_quantity+oi.refunded_quantity+COALESCE((SELECT SUM(pi.quantity) FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.order_id=oi.order_id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL),0) AND NOT EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected') AND (EXISTS(SELECT 1 FROM marketplace_package_items pi JOIN marketplace_packages mp ON mp.id=pi.package_id WHERE pi.order_item_id=oi.id AND mp.status='delivered' AND mp.replacement_claim_id IS NULL) OR EXISTS(SELECT 1 FROM seller_fulfillments sf WHERE sf.order_id=oi.order_id AND sf.seller_id=oi.seller_id AND sf.status='delivered'))),
 		EXISTS(SELECT 1 FROM marketplace_claims mc WHERE mc.order_item_id=oi.id AND mc.status<>'rejected'),
 		COALESCE(mvp.shipping_weight_g,0),COALESCE(mvp.shipping_length_cm,0),COALESCE(mvp.shipping_width_cm,0),COALESCE(mvp.shipping_height_cm,0)
-		FROM order_items oi JOIN order_product_display d ON d.id=oi.id LEFT JOIN marketplace_variant_parcels mvp ON mvp.variant_id=oi.variant_id WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller, a.role)
+		FROM order_items oi JOIN order_product_display d ON d.id=oi.id LEFT JOIN product_variants pv ON pv.id=oi.variant_id LEFT JOIN products prod ON prod.id=pv.product_id LEFT JOIN marketplace_variant_parcels mvp ON mvp.variant_id=oi.variant_id CROSS JOIN LATERAL (SELECT COALESCE(address_snapshot->>'country_code','IN') AS v_country FROM orders WHERE id=oi.order_id) destination WHERE oi.order_id=$1 AND ($2=0 OR oi.seller_id=$2) ORDER BY oi.id`, v.OrderID, seller, a.role)
 	if err != nil {
 		return v, err
 	}
@@ -918,6 +921,19 @@ func requestMarketplaceCancellation(ctx context.Context, tx pgx.Tx, actor, order
 		if !allowed {
 			return ports.ErrInvalidState
 		}
+		var destinationCountry, productType string
+		var customizationRequired bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(o.address_snapshot->>'country_code','IN'),COALESCE(p.product_type,'')
+			,COALESCE(p.customization_required,false)
+			FROM orders o JOIN order_items oi ON oi.order_id=o.id
+			LEFT JOIN product_variants pv ON pv.id=oi.variant_id
+			LEFT JOIN products p ON p.id=pv.product_id
+			WHERE o.id=$1 AND oi.id=$2`, order, c.ItemID).Scan(&destinationCountry, &productType, &customizationRequired); err != nil {
+			return err
+		}
+		if strings.EqualFold(destinationCountry, "US") && (customizationRequired || isCustomProductType(productType)) {
+			return ports.ErrInvalidState
+		}
 	}
 	var refundUnits int
 	if err = tx.QueryRow(ctx, `SELECT COALESCE(sum(quantity),0) FROM marketplace_refunds WHERE order_item_id=$1 AND status<>'rejected'`, c.ItemID).Scan(&refundUnits); err != nil {
@@ -941,6 +957,15 @@ func requestMarketplaceCancellation(ctx context.Context, tx pgx.Tx, actor, order
 	}
 	_, err = tx.Exec(ctx, `SELECT marketplace_enqueue('cancel_items',$1,$2)`, id, "cancel:"+c.Key)
 	return err
+}
+
+func isCustomProductType(productType string) bool {
+	switch strings.ToLower(strings.TrimSpace(productType)) {
+	case "custom", "customized", "custom-made", "personalized":
+		return true
+	default:
+		return false
+	}
 }
 
 func requestExceptionRefund(ctx context.Context, tx pgx.Tx, order int64, c ports.MarketplaceCommand) error {

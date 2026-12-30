@@ -70,7 +70,7 @@ func (r *PaymentRepository) attachProviderOrder(ctx context.Context, userID int6
 				&started, &review, &payable); err != nil {
 			return err
 		}
-		if record.Provider != "razorpay" || review || (attemptID == 0 && (started || !payable)) ||
+		if !isCheckoutPaymentProvider(record.Provider) || review || (attemptID == 0 && (started || !payable)) ||
 			(attemptID != 0 && (attemptID != latestID || !started)) {
 			return ports.ErrPaymentState
 		}

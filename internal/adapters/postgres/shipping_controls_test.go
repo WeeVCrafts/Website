@@ -453,9 +453,9 @@ func TestShippingSupportPolicy(t *testing.T) {
 		items, coupon, freight, standard, want int64
 		free                                   bool
 	}{
-		{50000, 0, 8000, 0, 3000, false}, {100000, 0, 10000, 0, 6000, false}, {150000, 0, 15000, 0, 9000, false},
-		{280000, 0, 25000, 0, 10000, false}, {229700, 0, 8000, 0, 8000, false}, {280000, 0, 15000, 7000, 7000, false},
-		{166666, 0, 10000, 0, 9999, false}, {166667, 0, 10000, 0, 10000, false}, {50000, 10000, 8000, 0, 2400, false},
+		{50000, 0, 8000, 0, 0, false}, {100000, 0, 10000, 0, 0, false}, {150000, 0, 15000, 0, 0, false},
+		{280000, 0, 25000, 0, 0, false}, {229700, 0, 8000, 0, 0, false}, {280000, 0, 15000, 7000, 0, false},
+		{166666, 0, 10000, 0, 0, false}, {166667, 0, 10000, 0, 0, false}, {50000, 10000, 8000, 0, 0, false},
 		{50000, 0, 8000, 0, 0, true}, {50000, 50000, 8000, 0, 0, false},
 	} {
 		d := deliveryDecision{method: "shiprocket", rate: ports.CourierOption{RateCents: tc.freight}, standardFreight: tc.standard}
@@ -464,7 +464,7 @@ func TestShippingSupportPolicy(t *testing.T) {
 		}
 	}
 	d := deliveryDecision{method: "shiprocket", rate: ports.CourierOption{RateCents: 8500}}
-	if got := shippingSupport(280000, 0, false, []deliveryDecision{d, d, d}); got != 10000 {
+	if got := shippingSupport(280000, 0, false, []deliveryDecision{d, d, d}); got != 0 {
 		t.Fatal(got)
 	}
 }

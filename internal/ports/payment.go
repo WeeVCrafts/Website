@@ -23,6 +23,7 @@ type PaymentRefundGateway interface {
 }
 
 type PaymentRefundRequest struct {
+	Provider          string
 	ProviderPaymentID string
 	AmountCents       int64
 	Currency          string

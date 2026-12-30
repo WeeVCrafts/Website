@@ -36,7 +36,7 @@ func (r *PaymentRepository) ListPaymentReviews(ctx context.Context, actor int64,
   UNION ALL
   SELECT pa.id,o.id,o.order_number,o.status,'',pa.amount_cents,pa.currency,pa.creation_review_reason,'creation_review',
     'Check the order receipt in Razorpay and reconcile it with this saved order.','', '',pa.creation_started_at,false
-  FROM payment_attempts pa JOIN orders o ON o.id=pa.order_id WHERE pa.provider='razorpay' AND pa.creation_review_reason<>''
+  FROM payment_attempts pa JOIN orders o ON o.id=pa.order_id WHERE pa.provider IN ('razorpay','paypal','local') AND pa.creation_review_reason<>''
   ) reviews ORDER BY (status IN ('open','refund_pending','creation_review')) DESC,created_at,id LIMIT $1`, limit)
 		if err != nil {
 			return err

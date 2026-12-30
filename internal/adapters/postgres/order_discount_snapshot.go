@@ -20,7 +20,7 @@ func snapshotOrderDiscounts(ctx context.Context, tx pgx.Tx, orderID, promotionID
 			UPDATE orders o SET shipping_discount_cents=CASE WHEN p.free_shipping THEN p.discount_cents ELSE o.shipping_support_cents END
 			FROM policy p WHERE o.id=p.id
 		), eligible AS (
-			SELECT oi.id, rule.rule_id,rule.source AS commission_source,coalesce(rule.percentage_basis_points,1500) AS bps, oi.line_total_cents, p.discount_cents, p.free_shipping,
+			SELECT oi.id, rule.rule_id,rule.source AS commission_source,coalesce(rule.percentage_basis_points,0) AS bps, oi.line_total_cents, p.discount_cents, p.free_shipping,
 			       CASE WHEN p.targeting_mode='all' OR EXISTS (
 				SELECT 1 FROM promotion_products pp JOIN product_variants pv ON pv.product_id=pp.product_id
 				WHERE pp.promotion_id=$2 AND pv.id=oi.variant_id

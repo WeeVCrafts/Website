@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getPublicBootstrap, getPublicMakers, productImageURL } from '@/api/catalog';
 import { CatalogGrid, HeroBannerCarousel, useCatalog } from '@/features/catalog';
+import { usePreferredCountry } from '@/features/catalog/catalog-data';
 import { useAccount } from '@/features/workspace/session';
 import { hapticLight, hapticSelection } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
@@ -12,7 +13,8 @@ import { colors, fonts } from '@/ui/theme';
 export default function BrowseScreen() {
   const { account } = useAccount();
   const [selectedCategory, setSelectedCategory] = useState<string>('');
-  const result = useCatalog('', undefined, selectedCategory || undefined);
+  const [country, setCountry] = usePreferredCountry();
+  const result = useCatalog('', undefined, selectedCategory || undefined, undefined, undefined, country);
 
   const bootstrapQuery = useQuery({
     queryKey: ['bootstrap', account?.generation ?? 'guest'],
@@ -96,6 +98,14 @@ export default function BrowseScreen() {
         emptyMessage="No crafts available in this category yet."
         header={
           <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Showing ${country === 'US' ? 'United States' : 'India'} catalogue. Tap to switch country`}
+              onPress={() => setCountry(country === 'IN' ? 'US' : 'IN')}
+              style={styles.countryButton}
+            >
+              <Text style={styles.countryText}>{country === 'IN' ? 'INR · India catalogue' : 'USD · US catalogue'}</Text>
+            </Pressable>
             {bootstrapQuery.isError ? (
               <Pressable accessibilityRole="button" onPress={() => void bootstrapQuery.refetch()} style={styles.chip}>
                 <Text style={styles.chipText}>Collections unavailable. Tap to retry.</Text>
@@ -225,6 +235,8 @@ const styles = StyleSheet.create({
   giftFinderLink: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, paddingHorizontal: 4 },
   giftFinderText: { color: colors.clay, fontFamily: fonts.strong, fontSize: 12.5 },
   header: { gap: 12, paddingTop: 4, paddingBottom: 8 },
+  countryButton: { alignSelf: 'flex-start', minHeight: 40, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 12, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  countryText: { color: colors.forest, fontFamily: fonts.strong, fontSize: 12.5 },
   chipsRow: { gap: 8, paddingVertical: 2 },
   chip: {
     borderRadius: 999,

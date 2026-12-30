@@ -332,6 +332,7 @@
     const pin = form.elements.namedItem("postal_code");
     const button = form.querySelector("button");
     const result = form.querySelector("[data-product-delivery-result]");
+    const country = (form.dataset.country || "IN").toUpperCase();
     let active;
     const selection = () => [pin.value.trim(), option.value, quantity.value];
     function clear() {
@@ -348,9 +349,10 @@
       event.preventDefault();
       clear();
       const [postalCode, variant, count] = selection();
-      if (!/^[1-9][0-9]{5}$/.test(postalCode)) {
+      const validPostal = country === "US" ? /^[0-9]{5}(?:[0-9]{4})?$/.test(postalCode) : /^[1-9][0-9]{5}$/.test(postalCode);
+      if (!validPostal) {
         pin.setAttribute("aria-invalid", "true");
-        result.textContent = "Enter a six-digit Indian PIN code.";
+        result.textContent = country === "US" ? "Enter a valid five or nine-digit US ZIP code." : "Enter a six-digit Indian PIN code.";
         pin.focus();
         return;
       }

@@ -8,6 +8,7 @@ import { catalogOrigin, getProduct, getPublicProductDetail, productImageURL, typ
 import type { Cart } from '@/api/customer';
 import { makeIdempotencyKey } from '@/api/workspace';
 import { CatalogMessage, money } from '@/features/catalog/catalog-grid';
+import { usePreferredCountry } from '@/features/catalog/catalog-data';
 import { ProductMedia } from '@/features/catalog/product-media';
 import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
 import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
@@ -40,12 +41,13 @@ export default function ProductDetailScreen() {
   const [compareSaved, setCompareSaved] = useState(false);
   const [alertSaved, setAlertSaved] = useState(false);
   const [alertBusy, setAlertBusy] = useState(false);
+  const [country] = usePreferredCountry();
 
   const detail = useQuery({
-    queryKey: ['product-detail', slug, account?.userId ?? 'guest'],
+    queryKey: ['product-detail', slug, account?.userId ?? 'guest', country],
     queryFn: async ({ signal }) => {
       try {
-        return await getPublicProductDetail(slug, signal, account?.token);
+        return await getPublicProductDetail(slug, signal, account?.token, { countryCode: country });
       } catch {
         const fallback = await getProduct(slug, signal);
         return { product: fallback, seller: null, reviews: [], related_products: [], wishlisted: false };
@@ -263,7 +265,7 @@ export default function ProductDetailScreen() {
   const shareProduct = () => {
     void Share.share({
       title: product.name,
-      message: `${product.name} — ${money(activePriceCents)} on WeevCrafts\n${catalogOrigin()}/products/${encodeURIComponent(product.slug)}`,
+        message: `${product.name} — ${money(activePriceCents, 'en', product.currency)} on WeevCrafts\n${catalogOrigin()}/products/${encodeURIComponent(product.slug)}`,
     });
   };
 
@@ -317,8 +319,8 @@ export default function ProductDetailScreen() {
 
           <View style={styles.priceRow}>
             {pct >= 5 ? <Text style={styles.pctBadge}>-{pct}%</Text> : null}
-            <Text style={styles.price}>{money(activePriceCents)}</Text>
-            {hasDiscount ? <Text style={styles.compareAt}>{money(activeCompareAtCents)}</Text> : null}
+            <Text style={styles.price}>{money(activePriceCents, 'en', product.currency)}</Text>
+            {hasDiscount ? <Text style={styles.compareAt}>{money(activeCompareAtCents, 'en', product.currency)}</Text> : null}
           </View>
 
           {showVariantChips ? (
@@ -347,7 +349,7 @@ export default function ProductDetailScreen() {
                       }}
                     >
                       <Text style={{ color: selected ? colors.surface : colors.ink, fontFamily: fonts.strong, fontSize: 13 }}>
-                        {v.name === 'Default variant' ? 'Standard' : v.name} · {money(v.price_cents)}
+                        {v.name === 'Default variant' ? 'Standard' : v.name} · {money(v.price_cents, 'en', product.currency)}
                       </Text>
                     </Pressable>
                   );
@@ -516,7 +518,7 @@ export default function ProductDetailScreen() {
           {deliveryResult && checkedPin ? (
             <Text style={[styles.mutedText, { marginTop: 6 }]} accessibilityLiveRegion="polite">
               {deliveryResult.state === 'available'
-                ? `PIN ${checkedPin}: Delivery ${deliveryResult.rate_cents ? money(deliveryResult.rate_cents) : 'calculated at checkout'}${deliveryResult.transit_days ? ` · ~${deliveryResult.transit_days} days in transit` : ''}${deliveryResult.preparation_days ? ` · Ready in ${deliveryResult.preparation_days}d` : ''}`
+                ? `PIN ${checkedPin}: Delivery ${deliveryResult.rate_cents ? money(deliveryResult.rate_cents, 'en', product.currency) : 'calculated at checkout'}${deliveryResult.transit_days ? ` · ~${deliveryResult.transit_days} days in transit` : ''}${deliveryResult.preparation_days ? ` · Ready in ${deliveryResult.preparation_days}d` : ''}`
                 : `Delivery is currently unavailable to PIN ${checkedPin}.`}
             </Text>
           ) : null}
@@ -608,7 +610,7 @@ export default function ProductDetailScreen() {
                   <Text numberOfLines={2} style={styles.relatedName}>
                     {rel.name}
                   </Text>
-                  <Text style={styles.relatedPrice}>{money(rel.price_cents)}</Text>
+                  <Text style={styles.relatedPrice}>{money(rel.price_cents, 'en', rel.currency)}</Text>
                 </Pressable>
               ))}
             </ScrollView>

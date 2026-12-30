@@ -18,6 +18,10 @@ func TestManagementCRUDSearchAuthorizationAuditAndCommissionLedger(t *testing.T)
 	ctx := context.Background()
 	fixture := newCommerceFixture(t, pool, 1, 3)
 	suffix := fmt.Sprint(time.Now().UnixNano())
+	if _, err := pool.Exec(ctx, `UPDATE marketplace_policy_settings SET commission_disabled=false WHERE id`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `UPDATE marketplace_policy_settings SET commission_disabled=true WHERE id`) })
 	var actorID int64
 	if err := pool.QueryRow(ctx, `INSERT INTO users(email,display_name,status) VALUES($1,'Management administrator','active') RETURNING id`, "management-"+suffix+"@example.invalid").Scan(&actorID); err != nil {
 		t.Fatal(err)

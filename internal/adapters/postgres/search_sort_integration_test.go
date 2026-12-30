@@ -65,12 +65,29 @@ func TestProductSearchOptionsUsesStablePriceOrdering(t *testing.T) {
 	if total != 2 || len(products) != 2 || products[0].PriceCents != 1900 || products[1].PriceCents != 900 {
 		t.Fatalf("unexpected sorted products: total=%d products=%+v", total, products)
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO international_product_listings(product_id,country_code,status,export_purchase_price_cents,retail_price_minor) VALUES($1,'US','approved',700,9)`, productIDs[0]); err != nil {
+		t.Fatalf("insert US listing approval: %v", err)
+	}
+	usProducts, usTotal, err := NewProductSearchRepository(pool).SearchWithOptions(ctx, ports.ProductSearchOptions{DestinationCountry: "US", CategorySlug: categorySlug, Limit: 10})
+	if err != nil || usTotal != 1 || len(usProducts) != 1 || usProducts[0].ID != productIDs[0] {
+		t.Fatalf("US approval filter: total=%d products=%+v err=%v", usTotal, usProducts, err)
+	}
+	if err := NewProductSearchRepository(pool).ApplyDestinationPricing(ctx, usProducts, "US"); err != nil {
+		t.Fatalf("apply US retail price: %v", err)
+	}
+	if usProducts[0].PriceCents != 9 || usProducts[0].Currency != "USD" {
+		t.Fatalf("US listing did not project approved retail price: %+v", usProducts[0])
+	}
 	if _, err := pool.Exec(ctx, `UPDATE product_variants SET price_cents=250000 WHERE id=$1`, variantIDs[0]); err != nil {
 		t.Fatalf("update variant price: %v", err)
 	}
 	products, total, err = NewProductSearchRepository(pool).SearchWithOptions(ctx, ports.ProductSearchOptions{CategorySlug: categorySlug, PriceRange: "2500-5000", Sort: "price_desc", Limit: 2})
 	if err != nil || total != 1 || len(products) != 1 || products[0].PriceCents != 250000 {
 		t.Fatalf("listing price/filter did not follow its variant: total=%d products=%+v err=%v", total, products, err)
+	}
+	usProducts, usTotal, err = NewProductSearchRepository(pool).SearchWithOptions(ctx, ports.ProductSearchOptions{DestinationCountry: "US", CategorySlug: categorySlug, PriceRange: "under-1500", Sort: "price_desc", Limit: 10})
+	if err != nil || usTotal != 1 || len(usProducts) != 1 || usProducts[0].ID != productIDs[0] {
+		t.Fatalf("US price filter did not use approved USD retail price: total=%d products=%+v err=%v", usTotal, usProducts, err)
 	}
 	hydrated, err := NewProductSearchRepository(pool).SearchBySlugs(ctx, []string{"search-product-" + suffix + "-0"})
 	if err != nil || len(hydrated) != 1 || hydrated[0].PriceCents != 250000 {

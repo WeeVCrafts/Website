@@ -11,6 +11,7 @@ type Product struct {
 	CategorySlug   string   `json:"category_slug"`
 	CategoryName   string   `json:"category_name"`
 	PriceCents     int64    `json:"price_cents"`
+	Currency       string   `json:"currency"`
 	CompareAtCents int64    `json:"compare_at_cents"`
 	HasCompareAt   bool     `json:"has_compare_at"`
 	Rating         float64  `json:"rating"`

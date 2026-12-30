@@ -174,6 +174,7 @@ export function AddressesScreen() {
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [countryCode, setCountryCode] = useState('IN');
   const [error, setError] = useState('');
 
   const openNew = () => {
@@ -185,6 +186,7 @@ export function AddressesScreen() {
     setCity('');
     setStateName('');
     setPostalCode('');
+    setCountryCode('IN');
     setModalOpen(true);
   };
 
@@ -197,6 +199,7 @@ export function AddressesScreen() {
     setCity(addr.city);
     setStateName(addr.state);
     setPostalCode(addr.postal_code);
+    setCountryCode(addr.country_code || 'IN');
     setModalOpen(true);
   };
 
@@ -212,7 +215,7 @@ export function AddressesScreen() {
           city: city.trim(),
           state: stateName.trim(),
           postal_code: postalCode.trim(),
-          country_code: 'IN',
+          country_code: countryCode.trim().toUpperCase() || 'IN',
         },
       }),
     onSuccess: () => {
@@ -258,7 +261,8 @@ export function AddressesScreen() {
         <Field label="Address line 2 (optional)" value={line2} onChangeText={setLine2} />
         <Field label="City" value={city} onChangeText={setCity} />
         <Field label="State" value={stateName} onChangeText={setStateName} />
-        <Field label="PIN code" value={postalCode} onChangeText={setPostalCode} keyboardType="number-pad" maxLength={6} />
+        <Field label="Country code (IN or US)" value={countryCode} onChangeText={setCountryCode} autoCapitalize="characters" maxLength={2} />
+        <Field label="PIN / ZIP code" value={postalCode} onChangeText={setPostalCode} keyboardType="number-pad" maxLength={10} />
         <Action label={save.isPending ? 'Saving…' : 'Save address'} disabled={save.isPending} onPress={() => save.mutate()} />
       </SheetModal>
 

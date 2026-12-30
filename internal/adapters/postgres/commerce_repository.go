@@ -21,10 +21,12 @@ import (
 )
 
 type CommerceRepository struct {
-	pool                    *pgxpool.Pool
-	delivery                *checkoutDelivery
-	invoiceProfilesRequired bool
-	policyCheckoutRequired  bool
+	pool                         *pgxpool.Pool
+	delivery                     *checkoutDelivery
+	invoiceProfilesRequired      bool
+	policyCheckoutRequired       bool
+	internationalPaymentProvider string
+	internationalCheckoutReady   bool
 }
 
 func (r *CommerceRepository) RequireInvoiceProfiles(required bool) {
@@ -33,6 +35,35 @@ func (r *CommerceRepository) RequireInvoiceProfiles(required bool) {
 
 func (r *CommerceRepository) RequirePolicyCheckout(required bool) {
 	r.policyCheckoutRequired = required
+}
+
+// SetInternationalPaymentProvider selects the provider recorded for future US
+// orders. Existing orders retain their persisted provider and are never
+// rewritten by this setting.
+func (r *CommerceRepository) SetInternationalPaymentProvider(provider string) {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	if provider == "" {
+		return
+	}
+	r.internationalPaymentProvider = provider
+}
+
+// SetInternationalCheckoutReady is an explicit go-live switch for non-local
+// US checkout. It must remain false until a real FX rate source and DDP
+// duty/tax/brokerage provider are wired and verified. Local mode is allowed to
+// exercise the workflow without making a production settlement claim.
+func (r *CommerceRepository) SetInternationalCheckoutReady(ready bool) {
+	r.internationalCheckoutReady = ready
+}
+
+func (r *CommerceRepository) internationalCheckoutAllowed(country string) bool {
+	if country != "US" || strings.EqualFold(strings.TrimSpace(r.internationalPaymentProvider), "local") {
+		return true
+	}
+	// A repository created directly in tests has no selected provider and keeps
+	// the existing fixture behaviour. The application always selects a provider
+	// at startup, so production cannot bypass this gate accidentally.
+	return strings.TrimSpace(r.internationalPaymentProvider) == "" || r.internationalCheckoutReady
 }
 
 func NewCommerceRepository(pool *pgxpool.Pool) *CommerceRepository {
@@ -189,9 +220,9 @@ func (r *CommerceRepository) CreateDraft(ctx context.Context, ownerUserID int64,
 
 		var productID int64
 		if err := tx.QueryRow(transactionContext, `
-			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, craft_attributes, preparation_days, returnable, return_window_days)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12, $13, $14, $15)
-			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), marshalCraftAttributes(input.CraftAttributes), input.PreparationDays, input.Returnable, input.ReturnWindowDays).Scan(&productID); err != nil {
+			INSERT INTO products (slug, brand_slug, category_slug, name, description, price_cents, compare_at_cents, delivery_label, image_url, seller_id, status, product_type, customization_required, craft_attributes, preparation_days, returnable, return_window_days)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'draft', $11, $12, $13, $14, $15, $16)
+			RETURNING id`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents, input.CompareAtCents, input.DeliveryLabel, imgURL, sellerID, strings.TrimSpace(input.ProductType), input.CustomizationRequired, marshalCraftAttributes(input.CraftAttributes), input.PreparationDays, input.Returnable, input.ReturnWindowDays).Scan(&productID); err != nil {
 			return mapCommerceError(err)
 		}
 		if len(input.Variants) > 0 {
@@ -351,20 +382,20 @@ func (r *CommerceRepository) UpdateDraft(ctx context.Context, ownerUserID, produ
 		if input.PreserveVariants {
 			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
 				delivery_label=$6,image_url=COALESCE(NULLIF($7,''),image_url),
-				product_type=$8,craft_attributes=$9,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
-				preparation_days=COALESCE($11,preparation_days),returnable=$12,return_window_days=$13,updated_at=now()
-				WHERE id=$10`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description,
-				input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
+				product_type=$8,customization_required=$9,craft_attributes=$10,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
+				preparation_days=COALESCE($12,preparation_days),returnable=$13,return_window_days=$14,updated_at=now()
+				WHERE id=$11`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description,
+				input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType), input.CustomizationRequired,
 				marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
 				return mapCommerceError(err)
 			}
 		} else {
 			if _, err := tx.Exec(transactionContext, `UPDATE products SET slug=$1,brand_slug=$2,category_slug=$3,name=$4,description=$5,
 				price_cents=$6,compare_at_cents=$7,delivery_label=$8,image_url=COALESCE(NULLIF($9,''),image_url),
-				product_type=$10,craft_attributes=$11,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
-				preparation_days=COALESCE($13,preparation_days),returnable=$14,return_window_days=$15,updated_at=now()
-				WHERE id=$12`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
-				input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType),
+				product_type=$10,customization_required=$11,craft_attributes=$12,status=CASE WHEN status='rejected' THEN 'draft' ELSE status END,
+				preparation_days=COALESCE($14,preparation_days),returnable=$15,return_window_days=$16,updated_at=now()
+				WHERE id=$13`, input.Slug, input.BrandSlug, input.CategorySlug, input.Name, input.Description, input.PriceCents,
+				input.CompareAtCents, input.DeliveryLabel, input.ImageURL, strings.TrimSpace(input.ProductType), input.CustomizationRequired,
 				marshalCraftAttributes(input.CraftAttributes), productID, input.PreparationDays, input.Returnable, input.ReturnWindowDays); err != nil {
 				return mapCommerceError(err)
 			}
@@ -865,7 +896,7 @@ func (r *CommerceRepository) getSellerProduct(ctx context.Context, querier catal
 	err := querier.QueryRow(ctx, `SELECT p.id, s.id, s.display_name, p.slug, p.brand_slug, b.name, p.name, p.description, pv.sku, pv.price_cents, COALESCE(pv.compare_at_cents, 0), pv.compare_at_cents IS NOT NULL, COALESCE(agg.total_stock, i.available_quantity, 0), p.status, p.category_slug, c.name, p.delivery_label, pv.id, COALESCE(p.product_type, ''), COALESCE(p.craft_attributes, '{}'::jsonb), COALESCE(agg.variant_count, 1), COALESCE(agg.price_min, pv.price_cents), COALESCE(agg.price_max, pv.price_cents) FROM products p JOIN sellers s ON s.id = p.seller_id AND s.status = 'active' JOIN brands b ON b.slug = p.brand_slug JOIN categories c ON c.slug = p.category_slug JOIN product_variants pv ON pv.product_id = p.id AND pv.status = 'active' LEFT JOIN inventory_stock i ON i.variant_id = pv.id LEFT JOIN LATERAL (SELECT COUNT(*)::int AS variant_count, COALESCE(SUM(st.available_quantity),0)::int AS total_stock, MIN(av.price_cents) AS price_min, MAX(av.price_cents) AS price_max FROM product_variants av LEFT JOIN inventory_stock st ON st.variant_id=av.id WHERE av.product_id=p.id AND av.status='active') agg ON TRUE WHERE (s.owner_user_id = $1 ) AND p.id = $2 AND p.listing_removed_at IS NULL ORDER BY pv.sort_order ASC, pv.id ASC LIMIT 1`, ownerUserID, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID, &product.ProductType, &craftRaw, &product.VariantCount, &product.PriceMinCents, &product.PriceMaxCents)
 	if err == nil {
 		product.CraftAttributes = scanCraftAttributes(craftRaw)
-		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays)
+		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days,customization_required FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays, &product.CustomizationRequired)
 	}
 	return product, err
 }
@@ -874,7 +905,7 @@ func (r *CommerceRepository) getAdminProduct(ctx context.Context, querier catalo
 	var product domaincommerce.ManagedProduct
 	err := querier.QueryRow(ctx, `SELECT p.id,s.id,s.display_name,p.slug,p.brand_slug,b.name,p.name,p.description,pv.sku,pv.price_cents,COALESCE(pv.compare_at_cents,0),pv.compare_at_cents IS NOT NULL,COALESCE(i.available_quantity,0),p.status,p.category_slug,c.name,p.delivery_label,pv.id FROM products p LEFT JOIN sellers s ON s.id=p.seller_id JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY id LIMIT 1) pv ON TRUE LEFT JOIN inventory_stock i ON i.variant_id=pv.id WHERE p.id=$1 AND p.listing_removed_at IS NULL`, productID).Scan(&product.ID, &product.SellerID, &product.SellerName, &product.Slug, &product.BrandSlug, &product.BrandName, &product.Name, &product.Description, &product.SKU, &product.PriceCents, &product.CompareAtCents, &product.HasCompareAt, &product.Stock, &product.Status, &product.CategorySlug, &product.CategoryName, &product.DeliveryLabel, &product.VariantID)
 	if err == nil {
-		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays)
+		err = querier.QueryRow(ctx, `SELECT search_tags,featured_pinned,returnable,return_window_days,customization_required FROM products WHERE id=$1`, productID).Scan(&product.SearchTags, &product.FeaturedPinned, &product.Returnable, &product.ReturnWindowDays, &product.CustomizationRequired)
 	}
 	return product, err
 }
@@ -1137,13 +1168,17 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		requestHash += ":makers:" + makers
 	}
 	deliveryBy := domaincommerce.DeliveryBy(ctx)
+	deliveryCountry := domaincommerce.DeliveryCountry(ctx)
+	domesticLiveRates := deliveryCountry == "IN" && r.LiveDeliveryRates()
+	orderCurrency := "INR"
+	var internationalSettings domaincommerce.InternationalCommerceSettings
 	if deliveryBy != "" {
 		requestHash += ":by:" + deliveryBy
 	}
 	var deliveryLines []deliveryLine
 	var deliveryDecisions []deliveryDecision
 	var deliveryErr error
-	if r.delivery != nil {
+	if r.delivery != nil && domesticLiveRates {
 		var saved bool
 		if err := r.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM orders WHERE idempotency_scope=$1 AND idempotency_key=$2)`, fmt.Sprintf("checkout:%d", userID), idempotencyKey).Scan(&saved); err != nil {
 			return order, err
@@ -1161,6 +1196,21 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 			return nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if !r.internationalCheckoutAllowed(deliveryCountry) {
+			return errors.Join(ports.ErrCheckoutEligibility, domaincommerce.ErrInternationalCheckoutUnavailable)
+		}
+		if deliveryCountry == "US" {
+			if err := tx.QueryRow(transactionContext, `SELECT us_enabled,emergency_disabled,payment_provider,fx_source,fx_rate_micros,ddp_currency,ddp_provider,ddp_guaranteed,seller_settlement_currency,duty_minor,tax_minor,brokerage_minor FROM international_commerce_settings WHERE singleton`).Scan(&internationalSettings.USEnabled, &internationalSettings.EmergencyDisabled, &internationalSettings.PaymentProvider, &internationalSettings.FXSource, &internationalSettings.FXRateMicros, &internationalSettings.DDPCurrency, &internationalSettings.DDPProvider, &internationalSettings.DDPGuaranteed, &internationalSettings.SellerSettlementCurrency, &internationalSettings.DutyMinor, &internationalSettings.TaxMinor, &internationalSettings.BrokerageMinor); err != nil {
+				return err
+			}
+			if !internationalSettings.USEnabled || internationalSettings.EmergencyDisabled {
+				return errors.Join(ports.ErrCheckoutEligibility, domaincommerce.ErrInternationalCheckoutUnavailable)
+			}
+			if err := internationalSettings.Validate(); err != nil {
+				return err
+			}
+			orderCurrency = internationalSettings.DDPCurrency
 		}
 		var cartOwner int64
 		cartErr := tx.QueryRow(transactionContext, `SELECT COALESCE(user_id,0) FROM carts WHERE id = $1 AND status = 'active' AND expires_at > NOW() FOR UPDATE`, cartID).Scan(&cartOwner)
@@ -1216,24 +1266,35 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		if err := tx.QueryRow(transactionContext, `SELECT COUNT(*) FROM cart_items WHERE cart_id=$1`, cartID).Scan(&cartItemCount); err != nil {
 			return err
 		}
-		rows, err := tx.Query(transactionContext, `SELECT ci.variant_id, p.id, p.name, pv.sku, pv.price_cents, ci.quantity, COALESCE(i.available_quantity, 0), p.status, pv.status, COALESCE(s.status, 'unavailable') FROM cart_items ci JOIN product_variants pv ON pv.id = ci.variant_id JOIN products p ON p.id = pv.product_id LEFT JOIN sellers s ON s.id = p.seller_id LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE ci.cart_id = $1 ORDER BY ci.variant_id FOR UPDATE OF ci`, cartID)
+		priceExpr := "pv.price_cents"
+		availabilityExpr := "p.status, pv.status, COALESCE(s.status, 'unavailable')"
+		if deliveryCountry == "US" {
+			priceExpr = "COALESCE((SELECT ipl.retail_price_minor FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code='US' AND ipl.status='approved' AND ipl.retail_price_minor>0 ORDER BY ipl.updated_at DESC LIMIT 1),0)"
+			availabilityExpr += ", EXISTS(SELECT 1 FROM international_product_listings approved_ipl WHERE approved_ipl.product_id=p.id AND approved_ipl.country_code='US' AND approved_ipl.status='approved' AND approved_ipl.retail_price_minor>0)"
+		}
+		rows, err := tx.Query(transactionContext, `SELECT ci.variant_id, p.id, p.seller_id, p.name, pv.sku, `+priceExpr+`, ci.quantity, COALESCE(i.available_quantity, 0), `+availabilityExpr+` FROM cart_items ci JOIN product_variants pv ON pv.id = ci.variant_id JOIN products p ON p.id = pv.product_id LEFT JOIN sellers s ON s.id = p.seller_id LEFT JOIN inventory_stock i ON i.variant_id = pv.id WHERE ci.cart_id = $1 ORDER BY ci.variant_id FOR UPDATE OF ci`, cartID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		type line struct {
 			variantID                                  int64
-			productID                                  int64
+			productID, sellerID                        int64
 			name, sku                                  string
 			price                                      int64
 			quantity, available                        int
 			productStatus, variantStatus, sellerStatus string
+			internationalApproved                      bool
 		}
 		lines := make([]line, 0)
 		var subtotal int64
 		for rows.Next() {
 			var item line
-			if err := rows.Scan(&item.variantID, &item.productID, &item.name, &item.sku, &item.price, &item.quantity, &item.available, &item.productStatus, &item.variantStatus, &item.sellerStatus); err != nil {
+			if deliveryCountry == "US" {
+				if err := rows.Scan(&item.variantID, &item.productID, &item.sellerID, &item.name, &item.sku, &item.price, &item.quantity, &item.available, &item.productStatus, &item.variantStatus, &item.sellerStatus, &item.internationalApproved); err != nil {
+					return err
+				}
+			} else if err := rows.Scan(&item.variantID, &item.productID, &item.sellerID, &item.name, &item.sku, &item.price, &item.quantity, &item.available, &item.productStatus, &item.variantStatus, &item.sellerStatus); err != nil {
 				return err
 			}
 			if item.productStatus != "approved" {
@@ -1244,6 +1305,9 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 			}
 			if item.sellerStatus != "active" {
 				return ports.ErrInvalidState
+			}
+			if deliveryCountry == "US" && (!item.internationalApproved || item.price <= 0) {
+				return domaincommerce.ErrInternationalListingUnavailable
 			}
 			if item.quantity > item.available {
 				return ports.ErrInsufficientStock
@@ -1280,13 +1344,13 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		if wanted, ok := storefront.ExpectedPolicy(transactionContext); ok && wanted != revision.ID {
 			return ports.ErrQuoteChanged
 		}
-		if !revision.Config.Settings.Policy.Serves(address.PostalCode) {
+		if deliveryCountry == "IN" && !revision.Config.Settings.Policy.Serves(address.PostalCode) {
 			return fmt.Errorf("%w: %w", ports.ErrInvalidState, ports.ErrDeliveryUnavailable)
 		}
-		if deliveryBy != "" && !r.LiveDeliveryRates() {
+		if deliveryBy != "" && !domesticLiveRates {
 			return ports.ErrDeliveryDateUnavailable
 		}
-		if r.delivery != nil {
+		if r.delivery != nil && domesticLiveRates {
 			if deliveryErr != nil {
 				return deliveryErr
 			}
@@ -1301,8 +1365,23 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		if couponCode != "" && !revision.Config.Settings.Features.Coupons {
 			return ports.ErrCouponInvalid
 		}
-		shipping := revision.Config.Settings.Policy.Shipping(subtotal)
-		if r.LiveDeliveryRates() {
+		shipping, shippingAvailable := revision.Config.Settings.Policy.ShippingForCountry(deliveryCountry, subtotal)
+		if !shippingAvailable {
+			return ports.ErrDeliveryUnavailable
+		}
+		var ddp *domaincommerce.DDPBreakdown
+		if deliveryCountry == "US" {
+			shipping, err = domaincommerce.ConvertINRMinorToUSDMinor(shipping, internationalSettings.FXRateMicros)
+			if err != nil {
+				return err
+			}
+			breakdown, breakdownErr := domaincommerce.NewDDPBreakdown(internationalSettings.DDPCurrency, shipping, internationalSettings.DutyMinor, internationalSettings.TaxMinor, internationalSettings.BrokerageMinor)
+			if breakdownErr != nil {
+				return breakdownErr
+			}
+			ddp = &breakdown
+		}
+		if domesticLiveRates {
 			if expected == nil {
 				return ports.ErrQuoteChanged
 			}
@@ -1318,20 +1397,29 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 				return ports.ErrQuoteChanged
 			}
 		}
-		couponID, promotionID, discount, freeShipping, err := checkoutDiscount(transactionContext, tx, userID, cartID, shipping, couponCode, true)
+		couponID, promotionID, discount, freeShipping, err := checkoutDiscount(transactionContext, tx, userID, cartID, shipping, couponCode, deliveryCountry, true)
 		if err != nil {
 			return err
 		}
 		var support int64
-		if r.LiveDeliveryRates() {
+		if domesticLiveRates {
 			support = shippingSupport(subtotal, discount, freeShipping, deliveryDecisions)
 		}
-		total := subtotal + shipping - discount - support
+		shippingTotal := shipping
+		if ddp != nil {
+			shippingTotal = ddp.TotalMinor
+		}
+		total := subtotal + shippingTotal - discount - support
 		if expected != nil && *expected != total {
 			return ports.ErrQuoteChanged
 		}
 
-		err = tx.QueryRow(transactionContext, `INSERT INTO orders (order_number, user_id, status, subtotal_cents, shipping_cents, discount_cents, total_cents, address_snapshot, idempotency_scope, idempotency_key, idempotency_request_hash, shipping_support_cents) VALUES ($1, $2, 'pending_payment', $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (idempotency_scope, idempotency_key) DO NOTHING RETURNING id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at`, orderNumber, userID, subtotal, shipping, discount+support, total, addressJSON, fmt.Sprintf("checkout:%d", userID), idempotencyKey, requestHash, support).Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt)
+		var fxNumerator, fxDenominator any
+		if deliveryCountry == "US" {
+			fxNumerator = int64(1_000_000)
+			fxDenominator = internationalSettings.FXRateMicros
+		}
+		err = tx.QueryRow(transactionContext, `INSERT INTO orders (order_number, user_id, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, address_snapshot, idempotency_scope, idempotency_key, idempotency_request_hash, shipping_support_cents, display_currency, payment_currency, fx_rate_numerator, fx_rate_denominator, fx_locked_at, ddp_confirmed) VALUES ($1, $2, 'pending_payment', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, CASE WHEN $13='USD' THEN NOW() ELSE NULL END, $16) ON CONFLICT (idempotency_scope, idempotency_key) DO NOTHING RETURNING id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at`, orderNumber, userID, orderCurrency, subtotal, shipping, discount+support, total, addressJSON, fmt.Sprintf("checkout:%d", userID), idempotencyKey, requestHash, support, orderCurrency, fxNumerator, fxDenominator, deliveryCountry == "US").Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var existingHash *string
 			if selectErr := tx.QueryRow(transactionContext, `SELECT id, order_number, status, currency, subtotal_cents, shipping_cents, discount_cents, total_cents, created_at, idempotency_request_hash FROM orders WHERE idempotency_scope = $1 AND idempotency_key = $2`, fmt.Sprintf("checkout:%d", userID), idempotencyKey).Scan(&order.ID, &order.OrderNumber, &order.Status, &order.Currency, &order.SubtotalCents, &order.ShippingCents, &order.DiscountCents, &order.TotalCents, &order.CreatedAt, &existingHash); selectErr != nil {
@@ -1344,7 +1432,15 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 		if err != nil {
 			return mapCommerceError(err)
 		}
-		if r.delivery != nil {
+		if deliveryCountry == "US" {
+			if ddp == nil {
+				return domaincommerce.ErrInternationalCheckoutUnavailable
+			}
+			if _, err = tx.Exec(transactionContext, `INSERT INTO order_pricing_components(order_id,component_type,currency,amount_minor,source,metadata) VALUES($1,'shipping',$2,$3,'international_settings',jsonb_build_object('ddp_confirmed',true)),($1,'duty',$2,$4,'international_settings','{}'::jsonb),($1,'tax',$2,$5,'international_settings','{}'::jsonb),($1,'brokerage',$2,$6,'international_settings','{}'::jsonb) ON CONFLICT (order_id,component_type) DO NOTHING`, order.ID, ddp.Currency, ddp.ShippingMinor, ddp.DutyMinor, ddp.TaxMinor, ddp.BrokerageMinor); err != nil {
+				return err
+			}
+		}
+		if r.delivery != nil && domesticLiveRates {
 			if err := r.delivery.saveDecisions(transactionContext, tx, order.ID, deliveryDecisions); err != nil {
 				return err
 			}
@@ -1379,6 +1475,17 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 			return err
 		}
 		for _, item := range lines {
+			if deliveryCountry == "US" {
+				var exportPrice int64
+				var exportCurrency string
+				var listingStatus string
+				if err := tx.QueryRow(transactionContext, `SELECT status,export_purchase_price_cents,export_currency FROM international_product_listings WHERE product_id=$1 AND country_code='US' FOR SHARE`, item.productID).Scan(&listingStatus, &exportPrice, &exportCurrency); err != nil || listingStatus != "approved" || exportPrice <= 0 {
+					return domaincommerce.ErrInternationalListingUnavailable
+				}
+				if _, err := tx.Exec(transactionContext, `INSERT INTO international_seller_fulfillments(order_id,seller_id,mode,status,purchase_price_minor,purchase_currency) VALUES($1,$2,'weevcrafts_consolidated','awaiting_seller_handover',$3,$4) ON CONFLICT (order_id,seller_id) DO UPDATE SET purchase_price_minor=international_seller_fulfillments.purchase_price_minor+EXCLUDED.purchase_price_minor,updated_at=NOW()`, order.ID, item.sellerID, exportPrice*int64(item.quantity), strings.ToUpper(exportCurrency)); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.Exec(transactionContext, `INSERT INTO order_items (order_id, variant_id, product_name, sku, unit_price_cents, quantity, line_total_cents) VALUES ($1, $2, $3, $4, $5, $6, $7)`, order.ID, item.variantID, item.name, item.sku, item.price, item.quantity, item.price*int64(item.quantity)); err != nil {
 				return err
 			}
@@ -1408,10 +1515,13 @@ func (r *CommerceRepository) createOrder(ctx context.Context, userID, cartID int
 			return ports.ErrQuoteChanged
 		}
 		provider, paymentStatus := "razorpay", "created"
+		if deliveryCountry == "US" && strings.TrimSpace(r.internationalPaymentProvider) != "" {
+			provider = r.internationalPaymentProvider
+		}
 		if credit == order.TotalCents && credit > 0 {
 			provider, paymentStatus = "store_credit", "funded"
 		}
-		if _, err := tx.Exec(transactionContext, `INSERT INTO payment_attempts (order_id, provider, status, amount_cents) VALUES ($1, $2, $3, $4)`, order.ID, provider, paymentStatus, order.TotalCents-credit); err != nil {
+		if _, err := tx.Exec(transactionContext, `INSERT INTO payment_attempts (order_id, provider, status, amount_cents, currency) VALUES ($1, $2, $3, $4, $5)`, order.ID, provider, paymentStatus, order.TotalCents-credit, orderCurrency); err != nil {
 			return err
 		}
 		if r.policyCheckoutRequired {
@@ -1494,6 +1604,10 @@ func (r *CommerceRepository) GetOrder(ctx context.Context, userID int64, orderNu
 	if err := json.Unmarshal(addressData, &detail.Contact); err != nil {
 		return domaincommerce.OrderDetail{}, err
 	}
+	// The mobile customer order detail may use the destination country to
+	// explain country-specific policy. Keep the full address customer-scoped;
+	// never expose it through seller or company projections here.
+	detail.ShippingAddress = detail.Contact
 	progress, err := readOrderItems(ctx, r.pool, detail.ID, 0)
 	if err != nil {
 		return detail, err

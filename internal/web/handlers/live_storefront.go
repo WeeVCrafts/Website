@@ -869,7 +869,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 			SkipFacets: true, Featured: r.URL.Path == "/featured-products",
 			Query: giftQuery, CategorySlug: category, CategorySlugs: categories, BrandSlugs: filters["brand"], Sort: searchSort,
 			PriceRange: filters.Get("price"), InStock: giftFinder || r.URL.Path == "/featured-products" || hasQueryValue(filters["availability"], "in-stock"),
-			OffersOnly: offersOnly, DatabaseOnly: true, Limit: 24, Offset: (currentPage - 1) * 24,
+			OffersOnly: offersOnly, DatabaseOnly: true, DestinationCountry: storefrontCountry(r), Limit: 24, Offset: (currentPage - 1) * 24,
 		}
 		if giftFinder {
 			if raw := strings.TrimSpace(filters.Get("max_price")); raw != "" {
@@ -976,8 +976,9 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 	}
 	page := viewmodels.CustomerPage{
 		Route: r.URL.Path, Title: liveTitle(r.URL.Path), Query: query, Category: category, Sort: sortMode,
-		CouponCode: strings.ToUpper(strings.TrimSpace(filters.Get("coupon"))),
-		Notice:     filters.Get("notice"), Filters: filters, Brand: identity.Name,
+		DestinationCountry: storefrontCountry(r),
+		CouponCode:         strings.ToUpper(strings.TrimSpace(filters.Get("coupon"))),
+		Notice:             filters.Get("notice"), Filters: filters, Brand: identity.Name,
 		Tagline: identity.Tagline, Description: identity.Description,
 		LiveDeliveryRates: h.orders != nil && h.orders.LiveDeliveryRates(),
 		PaymentMode:       h.paymentMode, PaymentPublicKey: h.paymentPublicKey, PaymentReady: h.paymentReady, NoPaymentDemo: h.noPaymentDemo, PublicURL: h.publicURL,
@@ -1084,7 +1085,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		}
 	}
 	if strings.HasPrefix(r.URL.Path, "/products/") {
-		product, productErr := h.catalog.Get(r.Context(), strings.TrimPrefix(r.URL.Path, "/products/"))
+		product, productErr := h.catalog.GetForCountry(r.Context(), strings.TrimPrefix(r.URL.Path, "/products/"), storefrontCountry(r))
 		if productErr != nil {
 			return viewmodels.CustomerPage{}, productErr
 		}
@@ -1112,7 +1113,7 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		page.Products = []viewmodels.Product{page.Product}
 		if h.search != nil && strings.TrimSpace(product.CategorySlug) != "" {
 			related, _, _, relatedErr := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{
-				SkipFacets: true, CategorySlug: product.CategorySlug, Limit: 8, DatabaseOnly: true, InStock: true,
+				SkipFacets: true, CategorySlug: product.CategorySlug, Limit: 8, DatabaseOnly: true, InStock: true, DestinationCountry: storefrontCountry(r),
 			})
 			if relatedErr != nil {
 				return viewmodels.CustomerPage{}, relatedErr
@@ -1241,6 +1242,20 @@ func (h *LiveStorefrontHandler) page(r *http.Request) (viewmodels.CustomerPage, 
 		}
 	}
 	return page, nil
+}
+
+func storefrontCountry(r *http.Request) string {
+	// Cloudflare's country header is a low-trust default only. An explicit
+	// customer selector remains authoritative and checkout validates the address
+	// country again before creating an order.
+	country := strings.TrimSpace(r.URL.Query().Get("country_code"))
+	if country == "" {
+		country = strings.TrimSpace(r.Header.Get("CF-IPCountry"))
+	}
+	if strings.EqualFold(country, "US") {
+		return "US"
+	}
+	return "IN"
 }
 
 func needsAccountData(path string) bool {
@@ -2762,10 +2777,14 @@ func (h *LiveStorefrontHandler) renderError(w http.ResponseWriter, status int, m
 
 func liveProduct(product domaincatalog.Product, csrf string) viewmodels.Product {
 	imageURL := components.ProductImage(product.ImageURL)
-	price := storefrontMoney(product.PriceCents)
+	currency := product.Currency
+	if currency == "" {
+		currency = "INR"
+	}
+	price := storefrontMoneyCurrency(product.PriceCents, currency)
 	compare := ""
 	if product.HasCompareAt && product.CompareAtCents > product.PriceCents {
-		compare = storefrontMoney(product.CompareAtCents)
+		compare = storefrontMoneyCurrency(product.CompareAtCents, currency)
 	}
 	discount := ""
 	if product.HasCompareAt && product.CompareAtCents > product.PriceCents {
@@ -2775,7 +2794,7 @@ func liveProduct(product domaincatalog.Product, csrf string) viewmodels.Product 
 	if product.Rating > 0 {
 		rating = strconv.FormatFloat(product.Rating, 'f', 1, 64)
 	}
-	return viewmodels.Product{ID: product.ID, VariantID: product.VariantID, SKU: product.SKU, PriceCents: product.PriceCents, Slug: product.Slug, Name: product.Name, Description: product.Description, DeliveryLabel: product.DeliveryLabel, Seller: identity.DisplayName(product.Brand), BrandName: identity.DisplayName(product.Brand), Location: "India", Category: product.CategoryName, ImageURL: imageURL, ImageSrcSet: imageSrcSet(imageURL), Badge: map[bool]string{true: "In stock", false: "Sold out"}[product.Available > 0], Price: price, CompareAt: compare, Discount: discount, Rating: rating, Reviews: product.ReviewCount, InStock: product.Available > 0, CSRFToken: csrf}
+	return viewmodels.Product{ID: product.ID, VariantID: product.VariantID, SKU: product.SKU, PriceCents: product.PriceCents, Currency: currency, Slug: product.Slug, Name: product.Name, Description: product.Description, DeliveryLabel: product.DeliveryLabel, Seller: identity.DisplayName(product.Brand), BrandName: identity.DisplayName(product.Brand), Location: "India", Category: product.CategoryName, ImageURL: imageURL, ImageSrcSet: imageSrcSet(imageURL), Badge: map[bool]string{true: "In stock", false: "Sold out"}[product.Available > 0], Price: price, CompareAt: compare, Discount: discount, Rating: rating, Reviews: product.ReviewCount, InStock: product.Available > 0, CSRFToken: csrf}
 }
 
 func (h *LiveStorefrontHandler) customerProductVariants(r *http.Request, slug string) ([]viewmodels.ProductVariant, error) {
@@ -2851,6 +2870,13 @@ func cents(value string) int64 {
 
 func storefrontMoney(value int64) string {
 	return fmt.Sprintf("INR %d.%02d", value/100, value%100)
+}
+
+func storefrontMoneyCurrency(value int64, currency string) string {
+	if strings.EqualFold(strings.TrimSpace(currency), "USD") {
+		return fmt.Sprintf("USD %d.%02d", value/100, value%100)
+	}
+	return storefrontMoney(value)
 }
 
 func imageSrcSet(value string) string {
@@ -2977,6 +3003,7 @@ func (h *LiveStorefrontHandler) loadCustomerPage(r *http.Request) (viewmodels.Cu
 		if variantsErr != nil {
 			return page, variantsErr
 		}
+		projectCustomerVariantPrices(variants, page.Product)
 		page.Product.Variants = variants
 		if len(variants) > 0 {
 			first := variants[0]
@@ -3007,6 +3034,25 @@ func (h *LiveStorefrontHandler) loadCustomerPage(r *http.Request) (viewmodels.Cu
 		page.Product.Media = media
 	}
 	return page, nil
+}
+
+// US retail pricing is approved at the product listing level. Product variants
+// still carry their India-facing prices in the shared table, so project the
+// approved destination price onto the customer-facing variant choices before
+// rendering or selecting one. This keeps the detail page from silently
+// reverting to INR when a variant is selected.
+func projectCustomerVariantPrices(variants []viewmodels.ProductVariant, product viewmodels.Product) {
+	if !strings.EqualFold(strings.TrimSpace(product.Currency), "USD") || product.PriceCents <= 0 {
+		return
+	}
+	for i := range variants {
+		variants[i].PriceCents = strconv.FormatInt(product.PriceCents, 10)
+		variants[i].Price = product.Price
+		variants[i].CompareAtCents = "0"
+		variants[i].CompareAt = ""
+		variants[i].Discount = ""
+		variants[i].HasCompareAt = false
+	}
 }
 
 func setProductTokens(page *viewmodels.CustomerPage) {

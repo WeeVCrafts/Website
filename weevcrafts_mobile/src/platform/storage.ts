@@ -7,6 +7,7 @@ export const STORAGE_KEYS = {
   sessionToken: 'weevcrafts.session.token',
   guestCartToken: 'weevcrafts.guest.cart',
   preferredLanguage: 'weevcrafts.preferred.language',
+  preferredCountry: 'weevcrafts.preferred.country',
   recentlyViewed: 'weevcrafts.recently.viewed',
   compareProducts: 'weevcrafts.compare.products',
 } as const;

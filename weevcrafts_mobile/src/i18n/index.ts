@@ -18,7 +18,7 @@ const copy: Record<string, Record<SupportedLanguage, string>> = {
   myOrders: { en: 'My orders', hi: 'मेरे ऑर्डर', te: 'నా ఆర్డర్లు' },
   returnsClaims: { en: 'Returns & claims', hi: 'रिटर्न और दावे', te: 'రిటర్న్‌లు & క్లెయిమ్‌లు' },
   support: { en: 'Customer support', hi: 'ग्राहक सहायता', te: 'కస్టమర్ సపోర్ట్' },
-  standardCommission: { en: 'Standard marketplace commission: 15%', hi: 'मानक मार्केटप्लेस कमीशन: 15%', te: 'ప్రామాణిక మార్కెట్‌ప్లేస్ కమీషన్: 15%' },
+  standardCommission: { en: 'Marketplace commission is currently disabled for new orders', hi: 'नए ऑर्डर के लिए मार्केटप्लेस कमीशन अभी बंद है', te: 'కొత్త ఆర్డర్‌లకు మార్కెట్‌ప్లేస్ కమీషన్ ప్రస్తుతం నిలిపివేయబడింది' },
   lowestCostReliable: { en: 'Lowest-cost reliable delivery', hi: 'सबसे कम लागत वाली विश्वसनीय डिलीवरी', te: 'అత్యల్ప ధరలో విశ్వసనీయ డెలివరీ' },
   signOut: { en: 'Sign out', hi: 'साइन आउट', te: 'సైన్ అవుట్' },
   browseProducts: { en: 'Browse products', hi: 'उत्पाद देखें', te: 'ఉత్పత్తులను చూడండి' },
@@ -75,6 +75,16 @@ export function formatINR(cents: number, language: SupportedLanguage = 'en'): st
   const formatter = new Intl.NumberFormat(locale, {
     style: 'currency',
     currency: 'INR',
+    maximumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  });
+  return formatter.format(cents / 100);
+}
+
+export function formatCurrency(cents: number, currency: 'INR' | 'USD' = 'INR', language: SupportedLanguage = 'en'): string {
+  const locale = currency === 'USD' ? 'en-US' : (languageLocales[language] ?? languageLocales.en);
+  const formatter = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
     maximumFractionDigits: cents % 100 === 0 ? 0 : 2,
   });
   return formatter.format(cents / 100);

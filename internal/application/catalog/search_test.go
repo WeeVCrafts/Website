@@ -152,6 +152,20 @@ func TestSearchServiceNormalizesAndForwardsListingFilters(t *testing.T) {
 	}
 }
 
+func TestSearchServiceRoutesUSCatalogueToPostgresApprovalFilter(t *testing.T) {
+	repository := &listingSearchRepository{searchRepository: &searchRepository{searchProducts: []domain.Product{{Slug: "us-approved"}}, searchTotal: 1}}
+	engine := &searchEngine{result: ports.SearchResult{ProductSlugs: []string{"stale"}, Total: 1}}
+	service := NewSearchServiceWithEngine(repository, nil, engine)
+
+	products, total, _, err := service.SearchWithFilters(context.Background(), ports.ProductSearchOptions{DestinationCountry: "us", Query: "craft", Limit: 24})
+	if err != nil || total != 1 || len(products) != 1 || products[0].Slug != "us-approved" {
+		t.Fatalf("US listing search: total=%d products=%+v err=%v", total, products, err)
+	}
+	if engine.calls != 0 || !repository.options.DatabaseOnly || repository.options.DestinationCountry != "US" {
+		t.Fatalf("US listing was not forced through approval-aware PostgreSQL path: engine=%d options=%+v", engine.calls, repository.options)
+	}
+}
+
 type listingSearchRepository struct {
 	*searchRepository
 	options ports.ProductSearchOptions

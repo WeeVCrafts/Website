@@ -286,7 +286,9 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 					<a class={ "sr-pill-tab", templ.KV("is-active", p.Period == "all") } href="/seller-admin/earnings?period=all">All Time</a>
 				</nav>
 				<div class="sr-toolbar-right">
-					<span class="sr-commission-badge">Transparent { p.CommissionRateLabel } Marketplace Fee</span>
+					if p.CommissionRateLabel != "" {
+						<span class="sr-commission-badge">{ p.CommissionRateLabel }</span>
+					}
 					<a class="seller-button outline" href={ "/seller-admin/earnings/export.csv?period=" + studioPeriodOrDefault(p.Period, "week") }><span class="material-symbols-outlined" aria-hidden="true">download</span>Download Report</a>
 				</div>
 			</div>
@@ -297,7 +299,7 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 					<div>
 						<strong>{ p.TotalSalesRupees }</strong>
 						<span>Total Sales ({ p.PlatformFeeRupees } fee)</span>
-						<small>Period gross sales · 15% standard fee</small>
+						<small>Period gross sales · delivery charged separately at checkout</small>
 					</div>
 				</div>
 				<div class="sr-kpi-card">
@@ -359,8 +361,8 @@ templ StudioEarnings(p viewmodels.SellerAdminPage) {
 					}
 				} else if p.EarningsTab == "invoices" {
 					<div class="sr-info-box">
-						<h3>Commission Invoices &amp; Tax Statements</h3>
-						<p>Each order settled on WeevCrafts carries a 15% standard marketplace commission breakdown. Download the full ledger CSV statement for accounting &amp; GST filings.</p>
+						<h3>Settlement statements &amp; tax records</h3>
+						<p>Download the full ledger CSV statement for accounting and GST filings. Marketplace commission is currently disabled for new orders.</p>
 						<a class="seller-button primary" href="/seller-admin/earnings/export.csv?period=all" style="margin-top:.75rem;">Download All-Time Earnings CSV</a>
 					</div>
 				} else {

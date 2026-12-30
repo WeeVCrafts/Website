@@ -110,11 +110,15 @@ func TestRoleIsolationAndCSVSafety(t *testing.T) {
 	}{
 		{"unauthenticated customer orders", "", http.MethodGet, "/api/v1/mobile/customer/orders", 401},
 		{"unauthenticated seller overview", "", http.MethodGet, "/api/v1/mobile/seller/overview", 401},
+		{"unauthenticated seller international listings", "", http.MethodGet, "/api/v1/mobile/seller/international/listings", 401},
 		{"customer denied seller overview", "tok-customer", http.MethodGet, "/api/v1/mobile/seller/overview", 403},
+		{"customer denied seller international listings", "tok-customer", http.MethodGet, "/api/v1/mobile/seller/international/listings", 403},
 		{"customer denied seller fit", "tok-customer", http.MethodPost, "/api/v1/mobile/seller/packaging/fit", 403},
 		{"customer denied ops dashboard", "tok-customer", http.MethodGet, "/api/v1/mobile/ops/dashboard", 403},
 		{"seller denied customer orders", "tok-seller", http.MethodGet, "/api/v1/mobile/customer/orders", 403},
 		{"seller denied ops support", "tok-seller", http.MethodGet, "/api/v1/mobile/ops/support", 403},
+		{"seller denied ops international listings", "tok-seller", http.MethodGet, "/api/v1/mobile/ops/international/listings", 403},
+		{"admin denied ops international listings", "tok-admin", http.MethodGet, "/api/v1/mobile/ops/international/listings", 403},
 		{"ambiguous role denied", "tok-ambig", http.MethodGet, "/api/v1/mobile/customer/orders", 403},
 		// shipping_support isolation checks
 		{"shipping_support denied finance", "tok-support", http.MethodGet, "/api/v1/mobile/ops/finance", 403},

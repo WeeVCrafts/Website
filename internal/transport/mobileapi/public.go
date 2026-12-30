@@ -554,7 +554,7 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "Product not found.")
 		return
 	}
-	product, err := h.deps.Catalog.Get(r.Context(), slug)
+	product, err := h.deps.Catalog.GetForCountry(r.Context(), slug, r.URL.Query().Get("country_code"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found.")
 		return
@@ -636,6 +636,14 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 				var attrsRaw []byte
 				var mediaID *int64
 				if vRows.Scan(&vid, &vName, &vSKU, &vPrice, &vCompare, &hasCompare, &vAvail, &attrsRaw, &mediaID, &vImage, &wG, &lCM, &wCM, &hCM, &vReturnClass) == nil {
+					// US retail price is approved per product listing. The shared
+					// variant table remains INR-facing, so expose the approved USD
+					// amount consistently on every customer-facing variant choice.
+					if strings.EqualFold(strings.TrimSpace(product.Currency), "USD") && product.PriceCents > 0 {
+						vPrice = product.PriceCents
+						vCompare = 0
+						hasCompare = false
+					}
 					var attrs map[string]string
 					if len(attrsRaw) > 0 && string(attrsRaw) != "{}" {
 						_ = json.Unmarshal(attrsRaw, &attrs)
@@ -652,7 +660,7 @@ func (h *Handler) publicProductDetail(w http.ResponseWriter, r *http.Request, sl
 		}
 	}
 	if product.CategorySlug != "" {
-		if items, err := h.deps.Catalog.List(r.Context(), product.CategorySlug, 8); err == nil {
+		if items, err := h.deps.Catalog.ListForCountry(r.Context(), product.CategorySlug, r.URL.Query().Get("country_code"), 8); err == nil {
 			for _, item := range items {
 				if item.ID != product.ID {
 					related = append(related, item)

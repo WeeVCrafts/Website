@@ -20,6 +20,7 @@ import (
 	applicationcommerce "github.com/wecratfs/commerce/internal/application/commerce"
 	applicationpayment "github.com/wecratfs/commerce/internal/application/payment"
 	applicationprivacy "github.com/wecratfs/commerce/internal/application/privacy"
+	domaincommerce "github.com/wecratfs/commerce/internal/domain/commerce"
 	domainidentity "github.com/wecratfs/commerce/internal/domain/identity"
 	"github.com/wecratfs/commerce/internal/observability"
 	"github.com/wecratfs/commerce/internal/ports"
@@ -348,7 +349,11 @@ func mapServiceError(w http.ResponseWriter, err error, fallbackMessage string) {
 	case errors.Is(err, ports.ErrInsufficientStock):
 		writeError(w, http.StatusConflict, "OUT_OF_STOCK", "Available stock is insufficient for this request.")
 	case errors.Is(err, ports.ErrCheckoutEligibility):
-		writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Review the unavailable items in your cart.")
+		if errors.Is(err, domaincommerce.ErrInternationalCheckoutUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "INTERNATIONAL_CHECKOUT_UNAVAILABLE", "US checkout is temporarily unavailable while international payment, FX, and import-charge providers are being verified.")
+		} else {
+			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Review the unavailable items in your cart.")
+		}
 	case errors.Is(err, ports.ErrPackingLimit):
 		writeError(w, http.StatusUnprocessableEntity, "PACKING_LIMIT", "Split this purchase into orders of up to 32 units per maker for automatic packing. Your cart is saved.")
 	case errors.Is(err, ports.ErrShippingParcelMissing):

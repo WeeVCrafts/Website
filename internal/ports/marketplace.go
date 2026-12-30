@@ -129,36 +129,36 @@ type InvoiceDocument struct {
 	TotalCents, TaxableCents, TaxCents, CGSTCents, SGSTCents, IGSTCents int64
 }
 type MarketplaceView struct {
-	NewReturnPolicy                         bool
-	Claims                                  []PolicyClaim
-	CreditAvailableCents                    int64
-	CreditGrants                            []StoreCreditGrant
-	Policy                                  PolicySettings
-	OrderID                                 int64
-	Number, Status, Payment, Role, Currency string
-	WorkflowVersion                         int
-	Lines                                   []MarketplaceLine
-	Sellers                                 []MarketplaceSellerOrder
-	Packages                                []MarketplacePackage
-	Refunds                                 []MarketplaceRefund
-	Cases                                   []MarketplaceCase
-	Queue                                   []FulfillmentQueueItem
-	Invoices                                []MarketplaceInvoice
-	CreditNotes                             []MarketplaceInvoice
-	Orders                                  []MarketplaceOrderSummary
-	NextOrderID, NextCaseID                 int64
-	Jobs                                    []MarketplaceJobSummary
-	OrderJobs                               []MarketplaceJobSummary
-	Cancellations                           []MarketplaceCancellation
-	PackingVideos                           []MarketplacePackingVideo
-	Returns                                 []MarketplaceReturn
+	NewReturnPolicy                                             bool
+	Claims                                                      []PolicyClaim
+	CreditAvailableCents                                        int64
+	CreditGrants                                                []StoreCreditGrant
+	Policy                                                      PolicySettings
+	OrderID                                                     int64
+	Number, Status, Payment, Role, Currency, DestinationCountry string
+	WorkflowVersion                                             int
+	Lines                                                       []MarketplaceLine
+	Sellers                                                     []MarketplaceSellerOrder
+	Packages                                                    []MarketplacePackage
+	Refunds                                                     []MarketplaceRefund
+	Cases                                                       []MarketplaceCase
+	Queue                                                       []FulfillmentQueueItem
+	Invoices                                                    []MarketplaceInvoice
+	CreditNotes                                                 []MarketplaceInvoice
+	Orders                                                      []MarketplaceOrderSummary
+	NextOrderID, NextCaseID                                     int64
+	Jobs                                                        []MarketplaceJobSummary
+	OrderJobs                                                   []MarketplaceJobSummary
+	Cancellations                                               []MarketplaceCancellation
+	PackingVideos                                               []MarketplacePackingVideo
+	Returns                                                     []MarketplaceReturn
 }
 
 type PackageTrackingStore interface {
 	SavePackageTracking(context.Context, int64, TrackingHistory) error
 }
 type MarketplaceCommand struct {
-	FreightCents                                                 int64
+	FreightCents, RecoveryValueCents, ReturnShippingCostCents    int64
 	PackingReviewKey                                             string
 	InspectionPassed                                             bool
 	Kind, Resolution, EvidenceException, ReturnClass, QCEvidence string
@@ -168,21 +168,22 @@ type MarketplaceCommand struct {
 	SellerID, ItemID, PackageID, RefundID, CaseID, Revision      int64
 	Quantity                                                     int
 	Parcel
-	Items             map[int64]int
-	Restock           bool
-	Carrier, Tracking string
-	PreferredDate     string
-	PickupAddressID   int64
-	PickupLabel       string
-	PickupContactName string
-	PickupPhone       string
-	PickupLine1       string
-	PickupLine2       string
-	PickupCity        string
-	PickupState       string
-	PickupPostalCode  string
-	PickupEdited      bool
-	SavePickupAddress bool
+	Items                  map[int64]int
+	PhysicalReturnRequired bool
+	Restock                bool
+	Carrier, Tracking      string
+	PreferredDate          string
+	PickupAddressID        int64
+	PickupLabel            string
+	PickupContactName      string
+	PickupPhone            string
+	PickupLine1            string
+	PickupLine2            string
+	PickupCity             string
+	PickupState            string
+	PickupPostalCode       string
+	PickupEdited           bool
+	SavePickupAddress      bool
 }
 type MarketplaceJob struct {
 	ID, ResourceID int64

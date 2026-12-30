@@ -30,6 +30,7 @@ import (
 	metricsadapter "github.com/wecratfs/commerce/internal/adapters/metrics"
 	msg91adapter "github.com/wecratfs/commerce/internal/adapters/msg91"
 	"github.com/wecratfs/commerce/internal/adapters/opsalert"
+	paypaladapter "github.com/wecratfs/commerce/internal/adapters/paypal"
 	"github.com/wecratfs/commerce/internal/adapters/photograph"
 	"github.com/wecratfs/commerce/internal/adapters/postgres"
 	razorpayadapter "github.com/wecratfs/commerce/internal/adapters/razorpay"
@@ -222,6 +223,13 @@ func main() {
 	}
 	recoveryService := applicationauth.NewRecoveryService(postgres.NewAuthActionRepository(pool), passwordHasher, emailSender, cfg.PublicURL)
 	commerceRepository := postgres.NewCommerceRepository(pool)
+	if strings.EqualFold(cfg.PaymentMode, "local") {
+		commerceRepository.SetInternationalPaymentProvider("local")
+		commerceRepository.SetInternationalCheckoutReady(true)
+	} else {
+		commerceRepository.SetInternationalPaymentProvider(cfg.USPaymentProvider)
+		logger.Warn("US checkout remains fail-closed until FX and DDP providers are wired and explicitly enabled")
+	}
 	roleAuthorizer := postgres.NewRoleAuthorizer(pool)
 	commerceRepository.RequireInvoiceProfiles(cfg.Environment == "production")
 	commerceRepository.RequirePolicyCheckout(cfg.Environment == "production")
@@ -248,11 +256,29 @@ func main() {
 	var localGateway *localpayment.Gateway
 	if strings.EqualFold(cfg.PaymentMode, "local") {
 		localGateway = localpayment.NewGateway(cfg.LocalPaymentSecret)
-		paymentGateway, refundGateway, webhookVerifier = localGateway, localGateway, localGateway
+		paymentGateway = applicationpayment.NewGatewayRouter(map[string]ports.PaymentGateway{
+			"razorpay": localGateway,
+			"local":    localGateway,
+		}, map[string]ports.PaymentRefundGateway{
+			"razorpay": localGateway,
+			"local":    localGateway,
+		})
+		refundGateway, webhookVerifier = paymentGateway.(ports.PaymentRefundGateway), localGateway
 		logger.Info("local deterministic payment mode enabled")
 	} else {
-		gateway := razorpayadapter.NewGateway(cfg.RazorpayKeyID, cfg.RazorpayKeySecret, cfg.RazorpayWebhookSecret, cfg.RazorpayBaseURL)
-		paymentGateway, refundGateway, webhookVerifier = gateway, gateway, gateway
+		razorpayGateway := razorpayadapter.NewGateway(cfg.RazorpayKeyID, cfg.RazorpayKeySecret, cfg.RazorpayWebhookSecret, cfg.RazorpayBaseURL)
+		paypalGateway := paypaladapter.NewGateway(cfg.PayPalClientID, cfg.PayPalClientSecret, cfg.PayPalBaseURL, cfg.PayPalWebhookSecret)
+		paymentGateway = applicationpayment.NewGatewayRouter(map[string]ports.PaymentGateway{
+			"razorpay": razorpayGateway,
+			"paypal":   paypalGateway,
+		}, map[string]ports.PaymentRefundGateway{
+			"razorpay": razorpayGateway,
+			"paypal":   paypalGateway,
+		})
+		refundGateway, webhookVerifier = paymentGateway.(ports.PaymentRefundGateway), razorpayGateway
+		if strings.EqualFold(cfg.USPaymentProvider, "paypal") && (strings.TrimSpace(cfg.PayPalClientID) == "" || strings.TrimSpace(cfg.PayPalClientSecret) == "") {
+			logger.Warn("US PayPal provider is selected without credentials; US payment creation remains disabled until credentials are configured")
+		}
 	}
 	paymentService := applicationpayment.NewService(webhookVerifier, paymentRepository)
 	checkoutPaymentService := applicationpayment.NewCheckoutVerificationService(paymentGateway, paymentRepository, paymentRepository)
@@ -289,7 +315,7 @@ func main() {
 	phoneOTPService := applicationauth.NewPhoneOTPService(postgres.NewOTPRepository(pool), cfg.LocalMode, cfg.Environment)
 	webHandler.SetPhoneOTPService(phoneOTPService)
 	sellerStudioRepo := postgres.NewSellerStudioRepository(pool)
-	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo).WithRazorpayKeyID(cfg.RazorpayKeyID)
+	apiHandler := apiTransport.NewCompleteHandlerWithMediaPaymentRefundAndRecovery(catalogService, searchService, authService, sessionService, cartService, orderService, privacyService, mediaService, paymentOrderService, refundService, recoveryService, cfg.SecureCookies).WithCheckoutPaymentVerification(checkoutPaymentService).WithNoPaymentDemo(cfg.NoPaymentDemo).WithPhoneOTP(phoneOTPService).WithSellerCatalog(commerceCatalog).WithSellerStudio(sellerStudioRepo).WithInternationalCommerce(commerceRepository).WithRazorpayKeyID(cfg.RazorpayKeyID)
 	var firebaseProvider *firebaseadapter.Provider
 	var firebaseService *applicationauth.FirebaseService
 	if project := os.Getenv("WECRATFS_FIREBASE_PROJECT_ID"); project != "" {
@@ -726,11 +752,19 @@ func main() {
 	mux.HandleFunc("/api/v1/seller/products/media-reorder", apiHandler.MediaReorder)
 	mux.HandleFunc("/api/v1/seller/products/media-primary", apiHandler.MediaPrimary)
 	mux.HandleFunc("/api/v1/seller/products/autosave", apiHandler.ProductAutosave)
+	mux.HandleFunc("/api/v1/international/listings", apiHandler.InternationalListings)
+	mux.HandleFunc("/api/v1/international/listings/", apiHandler.InternationalListings)
+	mux.HandleFunc("/api/v1/international/handover/verify", apiHandler.InternationalHandover)
+	mux.HandleFunc("/api/v1/international/fulfillment", apiHandler.InternationalFulfillment)
 	mux.HandleFunc("/api/v1/seller/categories/", apiHandler.CategoryAttributes)
 	if cfg.LocalMode && !strings.EqualFold(cfg.Environment, "production") {
 		mux.Handle("/api/v1/local/", apiTransport.NewLocalDemoHandler(pool, sessionService))
 	}
 	mux.Handle("/webhooks/razorpay", webhookTransport.NewRazorpayHandler(paymentService))
+	if strings.TrimSpace(cfg.PayPalWebhookSecret) != "" {
+		paypalGateway := paypaladapter.NewGateway(cfg.PayPalClientID, cfg.PayPalClientSecret, cfg.PayPalBaseURL, cfg.PayPalWebhookSecret)
+		mux.Handle("/webhooks/paypal", webhookTransport.NewPayPalHandler(applicationpayment.NewService(paypalGateway, paymentRepository)))
+	}
 	if strings.EqualFold(cfg.PayoutMode, "provider") && strings.EqualFold(cfg.PayoutProvider, "razorpayx") && strings.TrimSpace(cfg.RazorpayPayoutWebhookSecret) != "" {
 		payoutGateway := razorpayxpayout.NewGatewayWithWebhookSecret(cfg.RazorpayPayoutKeyID, cfg.RazorpayPayoutKeySecret, cfg.RazorpayPayoutAccount, cfg.RazorpayBaseURL, cfg.RazorpayPayoutBankMode, cfg.RazorpayPayoutWebhookSecret)
 		mux.Handle(webhookTransport.RazorpayXPayoutCallbackPath, webhookTransport.NewRazorpayXPayoutHandler(payoutGateway, postgres.NewPayoutWebhookRepository(pool)))
@@ -750,6 +784,7 @@ func main() {
 	// development failure/pending controls disabled in production.
 	registerDemoPaymentCapture(mux, cfg, localPaymentHandler(pool, sessionService, paymentService, localGateway, paymentRepository))
 	portalHandler := webHandlers.NewLivePortalHandler(pool, sessionService, webHandler)
+	portalHandler.SetInternationalCommerce(commerceRepository)
 
 	var marketplaceGateway ports.ShippingGateway
 	var productDelivery ports.ProductDeliveryReader
@@ -830,6 +865,7 @@ func main() {
 	portalHandler.SetRoleAdminService(roleAdminService)
 	portalHandler.SetAuthService(authService)
 	portalHandler.SetSupportAttachmentService(supportAttachmentService)
+	portalHandler.SetSellerCatalog(commerceCatalog)
 	storefrontHandler := webHandlers.NewLiveStorefrontHandler(catalogService, searchService, cartService, orderService, sessionService, pool, cfg.PaymentMode, cfg.RazorpayKeyID, cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "", webHandler, cfg.NoPaymentDemo, cfg.PublicURL, supportAttachmentService)
 	storefrontHandler.SetDeliveryChecker(productDelivery)
 	storefrontHandler.SetCheckoutAvailability(cfg.Environment == "production", cfg.CheckoutEnabled)

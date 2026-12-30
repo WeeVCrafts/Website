@@ -129,6 +129,33 @@ func TestPolicyCreditIssuanceInspectionAndIdempotency(t *testing.T) {
 	}
 }
 
+func TestPolicyClaimCanResolveWithoutPhysicalReturnWhenAdminRecordsEconomics(t *testing.T) {
+	x, item, parcel := policyFixture(t)
+	ctx := context.Background()
+	c := submitPolicyClaim(t, x, item, parcel, "change_of_mind")
+	c.Status = "approved"
+	c.RecoveryValueCents = 8000
+	c.ReturnShippingCostCents = 12500
+	c.PhysicalReturnRequired = false
+	c.Reason = "Recovery value is lower than the estimated reverse shipping cost"
+	if err := x.repo.Act(ctx, x.admin, c); err != nil {
+		t.Fatal(err)
+	}
+	c.Status = "completed"
+	if err := x.repo.Act(ctx, x.admin, c); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var recovery, shipping int64
+	var required bool
+	if err := x.pool.QueryRow(ctx, `SELECT status,recovery_value_cents,return_shipping_cost_cents,physical_return_required FROM marketplace_claims WHERE id=$1`, c.CaseID).Scan(&status, &recovery, &shipping, &required); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" || recovery != 8000 || shipping != 12500 || required {
+		t.Fatalf("unexpected no-return decision: status=%q recovery=%d shipping=%d required=%t", status, recovery, shipping, required)
+	}
+}
+
 func TestPolicyClaimsBoundToDeliveredPackageAndWindow(t *testing.T) {
 	x, item, parcel := policyFixture(t)
 	ctx := context.Background()

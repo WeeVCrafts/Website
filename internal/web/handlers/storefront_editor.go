@@ -809,7 +809,7 @@ func applyEditorFormValues(r *http.Request, m *viewmodels.StorefrontEditor, mone
 		if e != nil {
 			return e
 		}
-		c.Settings.Policy = storefront.Policy{ShippingCents: formInt64(r, "shipping_cents"), FreeShippingCents: formInt64(r, "free_shipping_cents"), ReturnDays: formInt(r, "return_days"), PINRestricted: formBool(r, "pin_restricted"), PINCodes: strings.FieldsFunc(r.FormValue("pin_codes"), func(c rune) bool { return c == ',' || c == '\n' || c == ' ' }), Payments: r.Form["payments"]}
+		c.Settings.Policy = storefront.Policy{ShippingCents: formInt64(r, "shipping_cents"), FreeShippingCents: formInt64(r, "free_shipping_cents"), InternationalShippingCents: formInt64(r, "international_shipping_cents"), ReturnDays: formInt(r, "return_days"), PINRestricted: formBool(r, "pin_restricted"), PINCodes: strings.FieldsFunc(r.FormValue("pin_codes"), func(c rune) bool { return c == ',' || c == '\n' || c == ' ' }), Payments: r.Form["payments"]}
 		c.Settings.Policy.RestrictPayments = formBool(r, "restrict_payments")
 		c.Settings.Features = storefront.Features{Wishlist: formBool(r, "wishlist"), QuickView: formBool(r, "quick_view"), Reviews: formBool(r, "reviews"), Coupons: formBool(r, "coupons")}
 	default:

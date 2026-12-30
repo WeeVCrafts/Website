@@ -338,6 +338,9 @@ func applySellerProductInput(r *http.Request, form *viewmodels.SellerProductForm
 	if ret, exists := state.input["returnable"]; exists {
 		form.Returnable = ret == "1" || ret == "true" || ret == "yes" || ret == "on"
 	}
+	if custom, exists := state.input["customization_required"]; exists {
+		form.CustomizationRequired = custom == "1" || custom == "true" || custom == "yes" || custom == "on"
+	}
 	if rw, exists := state.input["return_window_days"]; exists {
 		form.ReturnWindowDays = rw
 	}

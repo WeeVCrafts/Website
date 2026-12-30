@@ -293,7 +293,7 @@ export async function getPublicProductDetail(
   slug: string,
   signal: AbortSignal,
   token?: string,
-  opts?: { pin?: string; variantId?: number; quantity?: number },
+  opts?: { pin?: string; variantId?: number; quantity?: number; countryCode?: 'IN' | 'US' },
 ): Promise<ProductDetailBundle> {
   if (!slug.trim() || /[/\\]/.test(slug) || slug === '.' || slug === '..') {
     throw new CatalogError('This product is no longer available.', 404);
@@ -302,6 +302,7 @@ export async function getPublicProductDetail(
   if (opts?.pin?.trim()) params.set('pin', opts.pin.trim());
   if (opts?.variantId) params.set('variant_id', String(opts.variantId));
   if (opts?.quantity && opts.quantity > 0) params.set('quantity', String(opts.quantity));
+  if (opts?.countryCode) params.set('country_code', opts.countryCode);
   const qs = params.toString();
   const result = await fetchJSON(
     '/api/v1/mobile/public/products/' + encodeURIComponent(slug) + (qs ? '?' + qs : ''),
@@ -335,6 +336,7 @@ export async function getCatalogPage(
   category?: string,
   price?: string,
   stocked?: boolean,
+	countryCode?: 'IN' | 'US',
 ): Promise<CatalogPage> {
   const parameters = new URLSearchParams({ limit: String(pageSize), offset: String(offset) });
   if (query) parameters.set('q', query);
@@ -342,6 +344,7 @@ export async function getCatalogPage(
   if (category) parameters.set('category', category);
   if (price) parameters.set('price', price);
   if (stocked) parameters.set('availability', 'in-stock');
+	if (countryCode) parameters.set('country_code', countryCode);
 
   const result = await fetchJSON('/api/v1/search?' + parameters.toString(), signal);
   if (

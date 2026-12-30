@@ -47,3 +47,16 @@ func TestSpecificTemplateFallsBackAndPolicyServiceability(t *testing.T) {
 		t.Fatal("PIN restriction was ignored")
 	}
 }
+
+func TestPolicyShippingForCountryKeepsIndiaAndUSRulesSeparate(t *testing.T) {
+	p := Policy{ShippingCents: 9900, FreeShippingCents: 150000, InternationalShippingCents: 450000}
+	if got, ok := p.ShippingForCountry("IN", 10000); !ok || got != 9900 {
+		t.Fatalf("India shipping = %d, %v; want 9900, true", got, ok)
+	}
+	if got, ok := p.ShippingForCountry("US", 10000); !ok || got != 450000 {
+		t.Fatalf("US shipping = %d, %v; want 450000, true", got, ok)
+	}
+	if _, ok := p.ShippingForCountry("CA", 10000); ok {
+		t.Fatal("unsupported country unexpectedly received a shipping quote")
+	}
+}

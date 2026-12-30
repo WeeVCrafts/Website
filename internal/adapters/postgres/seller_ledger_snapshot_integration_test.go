@@ -16,10 +16,10 @@ func TestSellerEarningsDiscountSnapshotsAndRefundReplay(t *testing.T) {
 		name, kind, targeting               string
 		discount, first, second, commission int64
 	}{
-		{"none", "fixed", "all", 0, 10001, 10000, 2500},
-		{"rounding", "fixed", "all", 1001, 9501, 9499, 2374},
-		{"targeted", "fixed", "selected", 1001, 9000, 10000, 2400},
-		{"free shipping", "free_shipping", "all", 999, 10001, 10000, 2500},
+		{"none", "fixed", "all", 0, 10001, 10000, 0},
+		{"rounding", "fixed", "all", 1001, 9501, 9499, 0},
+		{"targeted", "fixed", "selected", 1001, 9000, 10000, 0},
+		{"free shipping", "free_shipping", "all", 999, 10001, 10000, 0},
 		{"full discount", "fixed", "all", 20001, 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

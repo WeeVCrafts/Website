@@ -380,7 +380,7 @@ templ StudioSettingsPaymentsPanel(p viewmodels.SellerAdminPage) {
 		<div class="seller-panel-heading">
 			<div>
 				<h2>Bank Account &amp; Payouts</h2>
-				<p>Receive weekly settlements (15% standard marketplace commission deducted transparently) directly to your verified bank.</p>
+				<p>Receive weekly settlements directly to your verified bank after the order and handover checks pass.</p>
 			</div>
 			if p.BankAccount != nil {
 				if p.BankAccount.Verified {
@@ -516,8 +516,8 @@ templ StudioSettingsPoliciesPanel(p viewmodels.SellerAdminPage) {
 				<p>Accept orders with confirmed pickup PIN within 24 hours. Shiprocket AWBs are automatically booked using your packed parcel dimensions.</p>
 			</div>
 			<div class="sr-info-box">
-				<h3>Commission &amp; Returns</h3>
-				<p>WeevCrafts charges a transparent 15% standard marketplace commission per delivered sale. Weekly payouts run on verified bank accounts.</p>
+				<h3>Seller earnings &amp; returns</h3>
+				<p>Marketplace commission is currently disabled for new orders. Weekly payouts run on verified bank accounts and remain subject to returns and dispute controls.</p>
 			</div>
 		</div>
 		<div class="sr-action-strip">

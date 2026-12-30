@@ -25,6 +25,9 @@ func (h *Handler) serveSeller(w http.ResponseWriter, r *http.Request, path strin
 		return
 	}
 	switch {
+	case path == "/seller/international/listings":
+		h.mobileInternationalListings(w, r, session, false)
+		return
 	case path == "/seller/account":
 		h.customerProfile(w, r, session)
 	case path == "/seller/account/avatar":

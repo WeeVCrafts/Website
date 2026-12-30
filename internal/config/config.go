@@ -35,6 +35,11 @@ type Config struct {
 	RazorpayKeySecret           string
 	RazorpayWebhookSecret       string
 	RazorpayBaseURL             string
+	PayPalClientID              string
+	PayPalClientSecret          string
+	PayPalBaseURL               string
+	PayPalWebhookSecret         string
+	USPaymentProvider           string
 	RazorpayPayoutKeyID         string
 	RazorpayPayoutKeySecret     string
 	RazorpayPayoutAccount       string
@@ -118,6 +123,11 @@ func FromEnv() Config {
 		RazorpayKeySecret:           env("RAZORPAY_KEY_SECRET", ""),
 		RazorpayWebhookSecret:       env("RAZORPAY_WEBHOOK_SECRET", ""),
 		RazorpayBaseURL:             env("RAZORPAY_BASE_URL", "https://api.razorpay.com"),
+		PayPalClientID:              env("PAYPAL_CLIENT_ID", ""),
+		PayPalClientSecret:          env("PAYPAL_CLIENT_SECRET", ""),
+		PayPalBaseURL:               env("PAYPAL_BASE_URL", "https://api-m.sandbox.paypal.com"),
+		PayPalWebhookSecret:         env("PAYPAL_WEBHOOK_SECRET", ""),
+		USPaymentProvider:           strings.ToLower(strings.TrimSpace(env("WECRATFS_US_PAYMENT_PROVIDER", "paypal"))),
 		RazorpayPayoutKeyID:         env("RAZORPAYX_KEY_ID", ""),
 		RazorpayPayoutKeySecret:     env("RAZORPAYX_KEY_SECRET", ""),
 		RazorpayPayoutAccount:       env("RAZORPAYX_ACCOUNT_NUMBER", ""),

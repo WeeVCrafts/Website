@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { CatalogError, catalogOrigin, getPublicBootstrap, getPublicMakers, getPublicPolicies, getCatalogPage, getProduct, productImageURL } from '../src/api/catalog.ts';
+import { CatalogError, catalogOrigin, getPublicBootstrap, getPublicMakers, getPublicPolicies, getCatalogPage, getProduct, getPublicProductDetail, productImageURL } from '../src/api/catalog.ts';
 
 globalThis.__DEV__ = false;
 const originalOrigin = process.env.EXPO_PUBLIC_API_URL;
@@ -34,6 +34,27 @@ test('catalog requests use the configured Go origin, encoded search and no cooki
   };
   const result = await getCatalogPage('bowl & cup', 'price_asc', 24, new AbortController().signal);
   assert.deepEqual(result, { products: [product], total: 27, nextOffset: 25 });
+});
+
+test('catalog forwards an explicit US country for approval-aware listing', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async (url) => {
+    const request = new URL(url);
+    assert.equal(request.searchParams.get('country_code'), 'US');
+    return Response.json({ data: [], total: 0 });
+  };
+  await getCatalogPage('', undefined, 0, new AbortController().signal, undefined, undefined, false, 'US');
+});
+
+test('public product detail forwards the selected country for approved retail pricing', async () => {
+  process.env.EXPO_PUBLIC_API_URL = 'https://stage.example';
+  globalThis.fetch = async (url) => {
+    const request = new URL(url);
+    assert.equal(request.searchParams.get('country_code'), 'US');
+    return Response.json({ data: { product, related_products: [], reviews: [] } });
+  };
+  const result = await getPublicProductDetail('clay-bowl', new AbortController().signal, undefined, { countryCode: 'US' });
+  assert.equal(result.product.slug, 'clay-bowl');
 });
 
 test('Go null slices produce a truthful empty catalog', async () => {

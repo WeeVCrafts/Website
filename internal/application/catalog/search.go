@@ -98,6 +98,13 @@ func (s *SearchService) SearchWithFilters(ctx context.Context, options ports.Pro
 	}
 	options.CategorySlugs = normalizeSlugs(options.CategorySlugs)
 	options.BrandSlugs = normalizeSlugs(options.BrandSlugs)
+	options.DestinationCountry = normalizeDestinationCountry(options.DestinationCountry)
+	if options.DestinationCountry == "US" {
+		// The disposable index is built from the India catalogue. US visibility
+		// is a PostgreSQL-authoritative approval decision until the index carries
+		// country-specific documents.
+		options.DatabaseOnly = true
+	}
 	cacheKeyBytes, _ := json.Marshal(options)
 	var revision int64
 	if source, ok := s.repository.(interface {
@@ -168,6 +175,7 @@ func (s *SearchService) searchBackend(ctx context.Context, options ports.Product
 			if len(slugs) > 0 {
 				products, hydrateErr := s.repository.SearchBySlugs(ctx, slugs)
 				if hydrateErr == nil && len(products) > 0 {
+					ensureProductCurrency(products)
 					total := indexed.Total
 					if total < len(products) {
 						total = len(products)
@@ -190,15 +198,40 @@ func (s *SearchService) searchBackend(ctx context.Context, options ports.Product
 	if err != nil {
 		return searchResult{}, err
 	}
+	if pricing, ok := s.repository.(ports.DestinationPricingRepository); ok {
+		if err := pricing.ApplyDestinationPricing(ctx, products, options.DestinationCountry); err != nil {
+			return searchResult{}, err
+		}
+	}
+	ensureProductCurrency(products)
 	result := searchResult{Products: products, Total: total, Facets: s.searchFacets(ctx, options), Backend: "postgresql"}
 	s.storeCachedResult(ctx, cacheKey, options, result)
 	return result, nil
+}
+
+func ensureProductCurrency(products []domaincatalog.Product) {
+	for i := range products {
+		if products[i].Currency == "" {
+			products[i].Currency = "INR"
+		}
+	}
 }
 
 func (s *SearchService) canUseSearchEngine(options ports.ProductSearchOptions) bool {
 	return s.engine != nil && !options.DatabaseOnly && !options.Featured && !options.SelectedOnly &&
 		options.MinPriceCents == 0 && options.MaxPriceCents == 0 && options.PriceRange != "under-1500" &&
 		strings.TrimSpace(options.Query) != ""
+}
+
+func normalizeDestinationCountry(country string) string {
+	switch strings.ToUpper(strings.TrimSpace(country)) {
+	case "US":
+		return "US"
+	case "IN", "":
+		return "IN"
+	default:
+		return "IN"
+	}
 }
 
 func (s *SearchService) storeCachedResult(ctx context.Context, cacheKey string, options ports.ProductSearchOptions, result searchResult) {

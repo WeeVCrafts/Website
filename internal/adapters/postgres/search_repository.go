@@ -21,6 +21,44 @@ func NewProductSearchRepository(pool *pgxpool.Pool) *ProductSearchRepository {
 	return &ProductSearchRepository{pool: pool}
 }
 
+func (r *ProductSearchRepository) ApplyDestinationPricing(ctx context.Context, products []domaincatalog.Product, country string) error {
+	for i := range products {
+		products[i].Currency = "INR"
+	}
+	if !strings.EqualFold(strings.TrimSpace(country), "US") || len(products) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(products))
+	for _, product := range products {
+		ids = append(ids, product.ID)
+	}
+	rows, err := r.pool.Query(ctx, `SELECT product_id,retail_price_minor FROM international_product_listings WHERE country_code='US' AND status='approved' AND retail_price_minor>0 AND product_id=ANY($1::bigint[])`, ids)
+	if err != nil {
+		return fmt.Errorf("load destination prices: %w", err)
+	}
+	defer rows.Close()
+	prices := make(map[int64]int64, len(ids))
+	for rows.Next() {
+		var id, price int64
+		if err := rows.Scan(&id, &price); err != nil {
+			return err
+		}
+		prices[id] = price
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range products {
+		if price, ok := prices[products[i].ID]; ok {
+			products[i].PriceCents = price
+			products[i].CompareAtCents = 0
+			products[i].HasCompareAt = false
+			products[i].Currency = "USD"
+		}
+	}
+	return nil
+}
+
 func (r *ProductSearchRepository) RefreshFeaturedPopularity(ctx context.Context) error {
 	_, err := r.pool.Exec(ctx, `SELECT refresh_featured_popularity()`)
 	return err
@@ -31,6 +69,7 @@ func (r *ProductSearchRepository) Search(ctx context.Context, query, categorySlu
 }
 
 func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options ports.ProductSearchOptions) ([]domaincatalog.Product, int, error) {
+	options.DestinationCountry = normalizeCatalogCountry(options.DestinationCountry)
 	if options.Featured {
 		options.InStock = true
 	}
@@ -47,6 +86,12 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 	if offset < 0 {
 		offset = 0
 	}
+	priceExpr := "pv.price_cents"
+	if options.DestinationCountry == "US" {
+		// US filters and ordering must use the approved USD retail amount, not
+		// the seller's INR variant price used by the India catalogue.
+		priceExpr = "COALESCE((SELECT ipl.retail_price_minor FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code='US' AND ipl.status='approved' ORDER BY ipl.updated_at DESC LIMIT 1),0)"
+	}
 	orderBy := "p.featured_rank ASC, p.id ASC"
 	if query != "" {
 		orderBy = "catalog_search_score(sd,$1) DESC,p.id ASC"
@@ -56,9 +101,9 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 	}
 	switch options.Sort {
 	case "price_asc":
-		orderBy = "pv.price_cents ASC, p.id ASC"
+		orderBy = priceExpr + " ASC, p.id ASC"
 	case "price_desc":
-		orderBy = "pv.price_cents DESC, p.id DESC"
+		orderBy = priceExpr + " DESC, p.id DESC"
 	case "newest":
 		orderBy = "p.created_at DESC, p.id DESC"
 	}
@@ -88,13 +133,14 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 		  AND ($1 = '' OR (sd.document @@ plainto_tsquery('simple',$1) OR lower(btrim($1))=ANY(sd.skus) OR (p.id IN (SELECT product_id FROM catalog_search_candidates($1)) AND catalog_search_score(sd,$1)>0)))
 		  AND (COALESCE(cardinality($2::text[]), 0) = 0 OR EXISTS(SELECT 1 FROM product_categories selected_category WHERE selected_category.product_id=p.id AND selected_category.category_slug=ANY($2::text[])))
 		  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.brand_slug = ANY($3::text[]))
-		  AND ($4 = '' OR ($4 = 'under-1500' AND pv.price_cents < 150000) OR ($4 = 'under-1000' AND pv.price_cents < 100000)
-		       OR ($4 = '1000-2500' AND pv.price_cents >= 100000 AND pv.price_cents < 250000)
-		       OR ($4 = '2500-5000' AND pv.price_cents >= 250000 AND pv.price_cents < 500000)
-		       OR ($4 = 'over-5000' AND pv.price_cents >= 500000))
+		  AND ($4 = '' OR ($4 = 'under-1500' AND `+priceExpr+` < 150000) OR ($4 = 'under-1000' AND `+priceExpr+` < 100000)
+		       OR ($4 = '1000-2500' AND `+priceExpr+` >= 100000 AND `+priceExpr+` < 250000)
+		       OR ($4 = '2500-5000' AND `+priceExpr+` >= 250000 AND `+priceExpr+` < 500000)
+		       OR ($4 = 'over-5000' AND `+priceExpr+` >= 500000))
 		  AND (NOT $5::boolean OR COALESCE(i.available_quantity, 0) > 0)
-		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND $7::int>0 AND $8::int>=0 AND pv.price_cents >= $9::bigint AND ($10::bigint=0 OR pv.price_cents <= $10) AND (NOT $12::boolean OR p.id=ANY($11::bigint[]))`,
-		query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, limit, offset, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly).Scan(&total); err != nil {
+		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND $7::int>0 AND $8::int>=0 AND `+priceExpr+` >= $9::bigint AND ($10::bigint=0 OR `+priceExpr+` <= $10) AND (NOT $12::boolean OR p.id=ANY($11::bigint[]))
+		  AND ($13='IN' OR ($13='US' AND EXISTS (SELECT 1 FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code=$13 AND ipl.status='approved')))`,
+		query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, limit, offset, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly, options.DestinationCountry).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count product search: %w", err)
 	}
 	rows, err := r.pool.Query(ctx, `
@@ -120,14 +166,15 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 		  AND ($1 = '' OR (sd.document @@ plainto_tsquery('simple',$1) OR lower(btrim($1))=ANY(sd.skus) OR (p.id IN (SELECT product_id FROM catalog_search_candidates($1)) AND catalog_search_score(sd,$1)>0)))
 		  AND (COALESCE(cardinality($2::text[]), 0) = 0 OR EXISTS(SELECT 1 FROM product_categories selected_category WHERE selected_category.product_id=p.id AND selected_category.category_slug=ANY($2::text[])))
 		  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.brand_slug = ANY($3::text[]))
-		  AND ($4 = '' OR ($4 = 'under-1500' AND pv.price_cents < 150000) OR ($4 = 'under-1000' AND pv.price_cents < 100000)
-		       OR ($4 = '1000-2500' AND pv.price_cents >= 100000 AND pv.price_cents < 250000)
-		       OR ($4 = '2500-5000' AND pv.price_cents >= 250000 AND pv.price_cents < 500000)
-		       OR ($4 = 'over-5000' AND pv.price_cents >= 500000))
+		  AND ($4 = '' OR ($4 = 'under-1500' AND `+priceExpr+` < 150000) OR ($4 = 'under-1000' AND `+priceExpr+` < 100000)
+		       OR ($4 = '1000-2500' AND `+priceExpr+` >= 100000 AND `+priceExpr+` < 250000)
+		       OR ($4 = '2500-5000' AND `+priceExpr+` >= 250000 AND `+priceExpr+` < 500000)
+		       OR ($4 = 'over-5000' AND `+priceExpr+` >= 500000))
 		  AND (NOT $5::boolean OR COALESCE(i.available_quantity, 0) > 0)
-		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND $7::int>0 AND $8::int>=0 AND pv.price_cents >= $9::bigint AND ($10::bigint=0 OR pv.price_cents <= $10) AND (NOT $12::boolean OR p.id=ANY($11::bigint[]))
+		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND $7::int>0 AND $8::int>=0 AND `+priceExpr+` >= $9::bigint AND ($10::bigint=0 OR `+priceExpr+` <= $10) AND (NOT $12::boolean OR p.id=ANY($11::bigint[]))
+		  AND ($13='IN' OR ($13='US' AND EXISTS (SELECT 1 FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code=$13 AND ipl.status='approved')))
 		ORDER BY `+orderBy+`
-		LIMIT $7 OFFSET $8`, query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, limit, offset, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly)
+		LIMIT $7 OFFSET $8`, query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, limit, offset, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly, options.DestinationCountry)
 	if err != nil {
 		return nil, 0, fmt.Errorf("search products: %w", err)
 	}
@@ -147,6 +194,11 @@ func (r *ProductSearchRepository) SearchWithOptions(ctx context.Context, options
 }
 
 func (r *ProductSearchRepository) SearchFacets(ctx context.Context, options ports.ProductSearchOptions) ([]ports.SearchFacet, error) {
+	options.DestinationCountry = normalizeCatalogCountry(options.DestinationCountry)
+	priceExpr := "pv.price_cents"
+	if options.DestinationCountry == "US" {
+		priceExpr = "COALESCE((SELECT ipl.retail_price_minor FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code='US' AND ipl.status='approved' ORDER BY ipl.updated_at DESC LIMIT 1),0)"
+	}
 	query := strings.TrimSpace(options.Query)
 	categories := append([]string(nil), options.CategorySlugs...)
 	if options.CategorySlug != "" {
@@ -173,15 +225,16 @@ func (r *ProductSearchRepository) SearchFacets(ctx context.Context, options port
 		  AND ($1 = '' OR (sd.document @@ plainto_tsquery('simple',$1) OR lower(btrim($1))=ANY(sd.skus) OR (p.id IN (SELECT product_id FROM catalog_search_candidates($1)) AND catalog_search_score(sd,$1)>0)))
 		  AND (COALESCE(cardinality($2::text[]), 0) = 0 OR EXISTS(SELECT 1 FROM product_categories selected_category WHERE selected_category.product_id=p.id AND selected_category.category_slug=ANY($2::text[])))
 		  AND (COALESCE(cardinality($3::text[]), 0) = 0 OR p.brand_slug = ANY($3::text[]))
-		  AND ($4 = '' OR ($4 = 'under-1500' AND pv.price_cents < 150000) OR ($4 = 'under-1000' AND pv.price_cents < 100000)
-		       OR ($4 = '1000-2500' AND pv.price_cents >= 100000 AND pv.price_cents < 250000)
-		       OR ($4 = '2500-5000' AND pv.price_cents >= 250000 AND pv.price_cents < 500000)
-		       OR ($4 = 'over-5000' AND pv.price_cents >= 500000))
+		  AND ($4 = '' OR ($4 = 'under-1500' AND `+priceExpr+` < 150000) OR ($4 = 'under-1000' AND `+priceExpr+` < 100000)
+		       OR ($4 = '1000-2500' AND `+priceExpr+` >= 100000 AND `+priceExpr+` < 250000)
+		       OR ($4 = '2500-5000' AND `+priceExpr+` >= 250000 AND `+priceExpr+` < 500000)
+		       OR ($4 = 'over-5000' AND `+priceExpr+` >= 500000))
 		  AND (NOT $5::boolean OR COALESCE(i.available_quantity, 0) > 0)
-		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND pv.price_cents >= $7::bigint AND ($8::bigint=0 OR pv.price_cents <= $8) AND (NOT $10::boolean OR p.id=ANY($9::bigint[]))
+		  AND (NOT $6::boolean OR pv.compare_at_cents > pv.price_cents) AND `+priceExpr+` >= $7::bigint AND ($8::bigint=0 OR `+priceExpr+` <= $8) AND (NOT $10::boolean OR p.id=ANY($9::bigint[]))
+		  AND ($11='IN' OR ($11='US' AND EXISTS (SELECT 1 FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code=$11 AND ipl.status='approved')))
 		GROUP BY membership.category_slug, c.name
 		ORDER BY COUNT(DISTINCT p.id) DESC, membership.category_slug
-		LIMIT 24`, query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly)
+		LIMIT 24`, query, categories, options.BrandSlugs, options.PriceRange, options.InStock, options.OffersOnly, options.MinPriceCents, options.MaxPriceCents, options.ProductIDs, options.SelectedOnly, options.DestinationCountry)
 	if err != nil {
 		return nil, fmt.Errorf("search product facets: %w", err)
 	}
@@ -195,6 +248,13 @@ func (r *ProductSearchRepository) SearchFacets(ctx context.Context, options port
 		facets = append(facets, facet)
 	}
 	return facets, rows.Err()
+}
+
+func normalizeCatalogCountry(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return "US"
+	}
+	return "IN"
 }
 
 func (r *ProductSearchRepository) SearchBySlugs(ctx context.Context, slugs []string) ([]domaincatalog.Product, error) {

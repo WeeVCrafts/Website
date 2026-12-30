@@ -383,7 +383,7 @@ func TestOrderServiceRequiresStrongIdempotencyKeyAndAddress(t *testing.T) {
 	}
 }
 
-func TestOrderServiceRestrictsDeliveryToIndiaAndValidPINCodes(t *testing.T) {
+func TestOrderServiceSupportsIndiaAndUSAddressesWithCountryPostalRules(t *testing.T) {
 	repository := &orderRepository{}
 	service := NewOrderService(repository)
 	address := domaincommerce.AddressInput{
@@ -416,14 +416,33 @@ func TestOrderServiceRestrictsDeliveryToIndiaAndValidPINCodes(t *testing.T) {
 		}
 	}
 
+	us := address
+	us.CountryCode = "us"
+	us.City = "Austin"
+	us.State = "Texas"
+	us.PostalCode = "78701-1234"
+	if _, err := service.Create(context.Background(), 1, 1, "us-checkout-key-1234", us); err != nil {
+		t.Fatalf("valid US delivery address was rejected: %v", err)
+	}
+	if repository.address.CountryCode != "US" || repository.address.PostalCode != "787011234" {
+		t.Fatalf("US address was not canonicalized before persistence: %+v", repository.address)
+	}
+
 	for _, invalid := range []domaincommerce.AddressInput{
-		{RecipientName: "Test Buyer", Phone: "9876543210", Line1: "12 Local Street", City: "Bengaluru", State: "Karnataka", PostalCode: "560034", CountryCode: "US"},
+		{RecipientName: "Test Buyer", Phone: "9876543210", Line1: "12 Local Street", City: "Bengaluru", State: "Karnataka", PostalCode: "560034", CountryCode: "CA"},
 		{RecipientName: "Test Buyer", Phone: "9876543210", Line1: "12 Local Street", City: "Bengaluru", State: "Karnataka", PostalCode: "012345", CountryCode: "IN"},
 		{RecipientName: "Test Buyer", Phone: "9876543210", Line1: "12 Local Street", City: "Bengaluru", State: "Karnataka", PostalCode: "ABCDE", CountryCode: "IN"},
 		{RecipientName: "Test Buyer", Phone: "12", Line1: "12 Local Street", City: "Bengaluru", State: "Karnataka", PostalCode: "560034", CountryCode: "IN"},
 	} {
 		if _, err := service.Create(context.Background(), 1, 1, "india-checkout-key-1234", invalid); !errors.Is(err, ErrInvalidAddress) {
 			t.Errorf("expected India delivery validation error for %+v; got %v", invalid, err)
+		}
+	}
+	for _, postal := range []string{"1234", "ABCDE", "123456"} {
+		invalid := us
+		invalid.PostalCode = postal
+		if _, err := service.Create(context.Background(), 1, 1, "us-checkout-key-1234", invalid); !errors.Is(err, ErrInvalidAddress) {
+			t.Errorf("expected US postal validation error for %q; got %v", postal, err)
 		}
 	}
 }

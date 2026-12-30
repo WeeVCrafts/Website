@@ -115,7 +115,7 @@ func (r *MarketplaceRepository) ConfigurePolicy(ctx context.Context, actor int64
 
 const verifiedDeliveryPilotSQL = `SELECT 1 FROM orders o
 	WHERE o.id=m.pilot_order_id AND o.status='delivered' AND marketplace_order_funded(o.id)
-	AND EXISTS (SELECT 1 FROM payment_attempts p WHERE p.order_id=o.id AND p.provider='razorpay'
+	AND EXISTS (SELECT 1 FROM payment_attempts p WHERE p.order_id=o.id AND p.provider IN ('razorpay','paypal','local')
 		AND p.status='captured' AND p.amount_cents>0 AND COALESCE(p.provider_payment_id,'')<>'')
 	AND EXISTS (SELECT 1 FROM marketplace_packages p WHERE p.order_id=o.id AND p.delivery_method='shiprocket'
 		AND p.status='delivered' AND p.provider_shipment_id IS NOT NULL AND p.awb<>'')`
@@ -196,13 +196,13 @@ func (r *MarketplaceRepository) policyView(ctx context.Context, actor int64, a m
 	if err := r.readSource().QueryRow(ctx, `SELECT COALESCE(policy_snapshot ? 'return_policy_version',false) FROM orders WHERE id=$1`, v.OrderID).Scan(&v.NewReturnPolicy); err != nil {
 		return err
 	}
-	rows, err := r.readSource().Query(ctx, `SELECT id,order_item_id,seller_id,quantity,kind,resolution,status,reason,evidence_exception,inspection_note,return_awb,return_courier,return_status,amount_cents,fee_cents,COALESCE(replacement_package_id,0),submitted_at FROM marketplace_claims WHERE order_id=$1 AND ($2=0 OR seller_id=$2) ORDER BY id`, v.OrderID, a.seller)
+	rows, err := r.readSource().Query(ctx, `SELECT id,order_item_id,seller_id,quantity,kind,resolution,status,reason,evidence_exception,inspection_note,return_awb,return_courier,return_status,amount_cents,fee_cents,COALESCE(replacement_package_id,0),recovery_value_cents,return_shipping_cost_cents,physical_return_required,return_decision_reason,submitted_at FROM marketplace_claims WHERE order_id=$1 AND ($2=0 OR seller_id=$2) ORDER BY id`, v.OrderID, a.seller)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var c ports.PolicyClaim
-		if err = rows.Scan(&c.ID, &c.ItemID, &c.SellerID, &c.Quantity, &c.Kind, &c.Resolution, &c.Status, &c.Reason, &c.EvidenceException, &c.InspectionNote, &c.ReturnAWB, &c.ReturnCourier, &c.ReturnStatus, &c.AmountCents, &c.FeeCents, &c.ReplacementPackageID, &c.SubmittedAt); err != nil {
+		if err = rows.Scan(&c.ID, &c.ItemID, &c.SellerID, &c.Quantity, &c.Kind, &c.Resolution, &c.Status, &c.Reason, &c.EvidenceException, &c.InspectionNote, &c.ReturnAWB, &c.ReturnCourier, &c.ReturnStatus, &c.AmountCents, &c.FeeCents, &c.ReplacementPackageID, &c.RecoveryValueCents, &c.ReturnShippingCostCents, &c.PhysicalReturnRequired, &c.ReturnDecisionReason, &c.SubmittedAt); err != nil {
 			break
 		}
 		v.Claims = append(v.Claims, c)
@@ -257,11 +257,14 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 		var delivered *time.Time
 		var seller, paid int64
 		var total, used, itemWindowDays int
-		var class, version, openingStatus string
+		var class, version, openingStatus, country string
 		var itemReturnable bool
-		err := tx.QueryRow(ctx, `SELECT oi.seller_id,oi.quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),oi.return_class,oi.returnable,oi.return_window_days::int,oi.opening_status,COALESCE(o.policy_snapshot->>'return_policy_version',''),(SELECT p.delivered_at FROM marketplace_packages p JOIN marketplace_package_items pi ON pi.package_id=p.id WHERE p.id=$3 AND pi.order_item_id=oi.id AND p.order_id=oi.order_id AND p.status='delivered' AND p.replacement_claim_id IS NULL),oi.refunded_quantity+oi.compensated_quantity-COALESCE((SELECT sum(c.quantity) FROM marketplace_claims c JOIN marketplace_refunds mr ON mr.id=c.refund_id AND mr.status='processed' WHERE c.order_item_id=oi.id AND c.status='completed'),0)+COALESCE((SELECT sum(quantity) FROM marketplace_claims WHERE order_item_id=oi.id AND status NOT IN ('completed','rejected')),0)+COALESCE((SELECT sum(quantity) FROM marketplace_refunds mr WHERE order_item_id=oi.id AND status NOT IN ('processed','rejected') AND NOT EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.refund_id=mr.id)),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=oi.seller_id WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order, c.PackageID).Scan(&seller, &total, &paid, &class, &itemReturnable, &itemWindowDays, &openingStatus, &version, &delivered, &used)
+		err := tx.QueryRow(ctx, `SELECT oi.seller_id,oi.quantity,oi.line_total_cents-COALESCE(oi.allocated_discount_cents,0),oi.return_class,oi.returnable,oi.return_window_days::int,oi.opening_status,COALESCE(o.policy_snapshot->>'return_policy_version',''),COALESCE(o.address_snapshot->>'country_code','IN'),(SELECT p.delivered_at FROM marketplace_packages p JOIN marketplace_package_items pi ON pi.package_id=p.id WHERE p.id=$3 AND pi.order_item_id=oi.id AND p.order_id=oi.order_id AND p.status='delivered' AND p.replacement_claim_id IS NULL),oi.refunded_quantity+oi.compensated_quantity-COALESCE((SELECT sum(c.quantity) FROM marketplace_claims c JOIN marketplace_refunds mr ON mr.id=c.refund_id AND mr.status='processed' WHERE c.order_item_id=oi.id AND c.status='completed'),0)+COALESCE((SELECT sum(quantity) FROM marketplace_claims WHERE order_item_id=oi.id AND status NOT IN ('completed','rejected')),0)+COALESCE((SELECT sum(quantity) FROM marketplace_refunds mr WHERE order_item_id=oi.id AND status NOT IN ('processed','rejected') AND NOT EXISTS(SELECT 1 FROM marketplace_claims c WHERE c.refund_id=mr.id)),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id LEFT JOIN seller_fulfillments sf ON sf.order_id=o.id AND sf.seller_id=oi.seller_id WHERE oi.id=$1 AND oi.order_id=$2 FOR UPDATE OF oi`, c.ItemID, order, c.PackageID).Scan(&seller, &total, &paid, &class, &itemReturnable, &itemWindowDays, &openingStatus, &version, &country, &delivered, &used)
 		if err != nil {
 			return err
+		}
+		if country == "US" && c.Kind == "change_of_mind" {
+			return ports.ErrInvalidState
 		}
 		if openingStatus == "confirmed_ok" || !itemReturnable {
 			return ports.ErrInvalidState
@@ -297,7 +300,8 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 	var current, resolution, kind string
 	var seller, item, amount, fee, variant int64
 	var quantity int
-	if err := tx.QueryRow(ctx, `SELECT c.status,c.resolution,c.kind,c.seller_id,c.order_item_id,c.quantity,c.amount_cents,c.fee_cents,oi.variant_id FROM marketplace_claims c JOIN order_items oi ON oi.id=c.order_item_id WHERE c.id=$1 AND c.order_id=$2 FOR UPDATE OF c,oi`, c.CaseID, order).Scan(&current, &resolution, &kind, &seller, &item, &quantity, &amount, &fee, &variant); err != nil {
+	var physicalReturnRequired bool
+	if err := tx.QueryRow(ctx, `SELECT c.status,c.resolution,c.kind,c.seller_id,c.order_item_id,c.quantity,c.amount_cents,c.fee_cents,oi.variant_id,c.physical_return_required FROM marketplace_claims c JOIN order_items oi ON oi.id=c.order_item_id WHERE c.id=$1 AND c.order_id=$2 FOR UPDATE OF c,oi`, c.CaseID, order).Scan(&current, &resolution, &kind, &seller, &item, &quantity, &amount, &fee, &variant, &physicalReturnRequired); err != nil {
 		return err
 	}
 	if c.Action == "prepare_replacement" {
@@ -313,18 +317,22 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 	if c.Status == current {
 		return nil
 	}
-	if !domain.CanTransition("return", current, c.Status) {
+	directNoReturnCompletion := c.Status == "completed" && current == "approved" && !physicalReturnRequired
+	if !directNoReturnCompletion && !domain.CanTransition("return", current, c.Status) {
 		return ports.ErrInvalidState
 	}
 	if c.Status == "approved" {
 		if a.role != "super_admin" {
 			return ports.ErrForbidden
 		}
-		var video bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM marketplace_claim_evidence WHERE claim_id=$1 AND content_type LIKE 'video/%')`, c.CaseID).Scan(&video); err != nil {
+		var photo bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM marketplace_claim_evidence WHERE claim_id=$1 AND content_type LIKE 'image/%')`, c.CaseID).Scan(&photo); err != nil {
 			return err
 		}
-		if kind != "change_of_mind" && !video && len(strings.TrimSpace(c.EvidenceException)) < 10 {
+		if kind != "change_of_mind" && !photo && len(strings.TrimSpace(c.EvidenceException)) < 10 {
+			return ports.ErrInvalidState
+		}
+		if c.RecoveryValueCents == 0 && c.ReturnShippingCostCents == 0 {
 			return ports.ErrInvalidState
 		}
 		if resolution == "replacement" {
@@ -343,11 +351,14 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE marketplace_claims SET resolution=$2,evidence_exception=$3,approved_by=$4,pickup_due_at=$5 WHERE id=$1`, c.CaseID, resolution, c.EvidenceException, actor, domain.BusinessDeadline(time.Now(), 40)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE marketplace_claims SET resolution=$2,evidence_exception=$3,approved_by=$4,pickup_due_at=$5,recovery_value_cents=$6,return_shipping_cost_cents=$7,physical_return_required=$8,return_decision_reason=$9 WHERE id=$1`, c.CaseID, resolution, c.EvidenceException, actor, domain.BusinessDeadline(time.Now(), 40), c.RecoveryValueCents, c.ReturnShippingCostCents, c.PhysicalReturnRequired, strings.TrimSpace(c.Reason)); err != nil {
 			return err
 		}
 	}
 	if c.Status == "pickup_pending" {
+		if !physicalReturnRequired {
+			return ports.ErrInvalidState
+		}
 		if !c.Parcel.Valid() || c.WeightGrams < 100 {
 			return ports.ErrShippingInput
 		}
@@ -381,8 +392,12 @@ func policyClaimAction(ctx context.Context, tx pgx.Tx, actor, order int64, a mar
 		if err := tx.QueryRow(ctx, `SELECT inspection_passed,restock FROM marketplace_claims WHERE id=$1`, c.CaseID).Scan(&passed, &restock); err != nil {
 			return err
 		}
-		if !passed {
+		if physicalReturnRequired && !passed {
 			return ports.ErrInvalidState
+		}
+		if !physicalReturnRequired {
+			passed = true
+			restock = false
 		}
 		c.Restock = restock
 		if err := completePolicyClaim(ctx, tx, actor, order, c.CaseID, item, seller, quantity, amount, fee, resolution, c.Key, c.Reason, c.Restock); err != nil {

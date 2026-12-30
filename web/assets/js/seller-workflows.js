@@ -351,7 +351,7 @@
       const netEl = wizard.querySelector('[data-calc-net]');
       const marginEl = wizard.querySelector('[data-calc-margin]');
       if (!grossEl || !feeEl || !netEl || !marginEl) return;
-      const fee = Math.floor(Math.round(price * 100) * 15 / 100) / 100;
+      const fee = 0;
       const net = Math.max(0, Math.round((price - fee) * 100) / 100);
       grossEl.textContent = '₹' + price.toFixed(0);
       feeEl.textContent = '-₹' + fee.toFixed(2);
@@ -360,7 +360,7 @@
         const pct = Math.round(((net - cost) / price) * 100);
         marginEl.textContent = pct + '%';
       } else {
-        marginEl.textContent = net > 0 ? '85% after fee' : '—';
+        marginEl.textContent = net > 0 ? '100% before delivery and payment costs' : '—';
       }
     }
 

@@ -62,6 +62,30 @@ func TestPublishedContentAndPaginationSEO(t *testing.T) {
 	}
 }
 
+func TestCountryAwareCatalogueSEOUsesExplicitAlternates(t *testing.T) {
+	page := viewmodels.CustomerPage{Route: "/products/blue-bowl", PublicURL: "https://weevcrafts.com", DestinationCountry: "US"}
+	if got := pageCanonicalURL(page); got != "https://weevcrafts.com/products/blue-bowl?country_code=US" {
+		t.Fatalf("US canonical = %s", got)
+	}
+	if got := pageCountryURL(page, "IN"); got != "https://weevcrafts.com/products/blue-bowl?country_code=IN" {
+		t.Fatalf("India alternate = %s", got)
+	}
+	var body bytes.Buffer
+	if err := Document(page).Render(t.Context(), &body); err != nil {
+		t.Fatal(err)
+	}
+	html := body.String()
+	for _, want := range []string{
+		`hreflang="en-IN" href="https://weevcrafts.com/products/blue-bowl?country_code=IN"`,
+		`hreflang="en-US" href="https://weevcrafts.com/products/blue-bowl?country_code=US"`,
+		`hreflang="x-default"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing country alternate: %s", want)
+		}
+	}
+}
+
 func TestPublishedContentDescriptionUsesVisibleContent(t *testing.T) {
 	page := viewmodels.CustomerPage{Title: "Shipping information", StorefrontPage: &storefront.Page{Slug: "shipping", Sections: []storefront.Section{{Text: "Hidden copy", Hidden: true}, {Text: "Delivery is available to serviceable PIN codes within India."}}}}
 	if got := pageDescription(page); got != "Delivery is available to serviceable PIN codes within India." {

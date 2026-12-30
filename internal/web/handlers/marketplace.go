@@ -252,6 +252,9 @@ func (h *MarketplaceHandler) Middleware(next http.Handler) http.Handler {
 			c.Status = f.Get("status")
 			c.Restock = f.Get("restock") == "yes"
 			c.InspectionPassed = f.Get("inspection_passed") == "yes"
+			c.PhysicalReturnRequired = f.Get("physical_return_required") == "yes"
+			c.RecoveryValueCents, _ = parseStorefrontMoney(f.Get("recovery_value"))
+			c.ReturnShippingCostCents, _ = parseStorefrontMoney(f.Get("return_shipping_cost"))
 			c.Carrier = f.Get("carrier")
 			c.Tracking = f.Get("tracking_number")
 			c.PreferredDate = f.Get("preferred_date")

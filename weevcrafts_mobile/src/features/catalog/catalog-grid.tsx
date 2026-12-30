@@ -17,12 +17,12 @@ import type { WishlistItem } from '@/api/customer';
 import { useAccount } from '@/features/workspace/session';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
-import { formatINR, type SupportedLanguage } from '@/i18n';
+import { formatCurrency, type SupportedLanguage } from '@/i18n';
 import { useCatalog } from './catalog-data';
 import { ProductMedia } from './product-media';
 
-export function money(cents: number, language: SupportedLanguage = 'en'): string {
-  return formatINR(cents, language);
+export function money(cents: number, language: SupportedLanguage = 'en', currency: 'INR' | 'USD' = 'INR'): string {
+  return formatCurrency(cents, currency, language);
 }
 
 export function CatalogMessage({
@@ -192,7 +192,7 @@ export function ProductTile({
       <Link href={{ pathname: '/products/[slug]', params: { slug: product.slug } }} asChild>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${product.name}, ${money(product.price_cents, preferredLanguage)}`}
+          accessibilityLabel={`${product.name}, ${money(product.price_cents, preferredLanguage, product.currency)}`}
           onPress={hapticLight}
           style={({ pressed }) => [styles.tileCard, pressed && { opacity: 0.9 }]}
         >
@@ -205,8 +205,8 @@ export function ProductTile({
               {product.name}
             </Text>
             <View style={styles.priceRow}>
-              <Text style={styles.price}>{money(product.price_cents, preferredLanguage)}</Text>
-              {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents, preferredLanguage)}</Text> : null}
+              <Text style={styles.price}>{money(product.price_cents, preferredLanguage, product.currency)}</Text>
+              {hasDiscount ? <Text style={styles.compareAt}>{money(product.compare_at_cents, preferredLanguage, product.currency)}</Text> : null}
               {pct >= 5 ? <Text style={styles.discount}>{pct}% off</Text> : null}
             </View>
             {product.review_count > 0 || product.available === 0 ? (

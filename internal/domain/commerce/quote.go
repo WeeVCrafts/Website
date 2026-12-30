@@ -2,8 +2,29 @@ package commerce
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 )
+
+var ErrUnsupportedDeliveryCountry = errors.New("unsupported delivery country")
+
+// NormalizeDeliveryCountry applies an explicit customer choice first, then a
+// low-trust inferred country (for example Cloudflare's CF-IPCountry header).
+// Empty input defaults to India; any non-empty unsupported code fails closed.
+func NormalizeDeliveryCountry(requested, inferred string) (string, error) {
+	country := strings.ToUpper(strings.TrimSpace(requested))
+	if country == "" {
+		country = strings.ToUpper(strings.TrimSpace(inferred))
+	}
+	if country == "" {
+		return "IN", nil
+	}
+	if country != "IN" && country != "US" {
+		return "", ErrUnsupportedDeliveryCountry
+	}
+	return country, nil
+}
 
 type ShipmentParcel struct {
 	Contents      []string `json:"contents"`
@@ -41,17 +62,20 @@ type CheckoutDelivery struct {
 	EstimatedArrival string                     `json:"estimated_arrival,omitempty"`
 }
 
-// ShippingSupport is funded once per cart from net merchandise. Amounts are paise.
+// ShippingSupport is retained as a compatibility boundary for older callers.
+// Customer checkout pays the quoted delivery amount by default. Super Admin
+// promotions are represented by the coupon/promotion path, so this baseline
+// function intentionally contributes no platform-funded subsidy.
 func ShippingSupport(netMerchandise, standardFreight int64) int64 {
-	if netMerchandise <= 0 || standardFreight <= 0 {
-		return 0
-	}
-	return min(standardFreight, min(netMerchandise, 166667)*6/100)
+	return 0
 }
 
 type CheckoutQuote struct {
-	ShippingSupportCents int64  `json:"shipping_support_cents"`
-	CartItemsKey         string `json:"cart_items_key,omitempty"`
+	DestinationCountry   string        `json:"destination_country,omitempty"`
+	Currency             string        `json:"currency"`
+	DDP                  *DDPBreakdown `json:"ddp,omitempty"`
+	ShippingSupportCents int64         `json:"shipping_support_cents"`
+	CartItemsKey         string        `json:"cart_items_key,omitempty"`
 	CheckoutDelivery
 	ShippingPending      bool  `json:"shipping_pending,omitempty"`
 	CreditAvailableCents int64 `json:"credit_available_cents"`
@@ -65,6 +89,24 @@ type CheckoutQuote struct {
 	TotalCents           int64 `json:"total_cents"`
 	ItemCount            int   `json:"item_count"`
 	Available            bool  `json:"available"`
+}
+
+type deliveryCountryKey struct{}
+
+func WithDeliveryCountry(ctx context.Context, country string) context.Context {
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" {
+		country = "IN"
+	}
+	return context.WithValue(ctx, deliveryCountryKey{}, country)
+}
+
+func DeliveryCountry(ctx context.Context) string {
+	country, _ := ctx.Value(deliveryCountryKey{}).(string)
+	if country == "" {
+		return "IN"
+	}
+	return country
 }
 
 func CheckoutShipping(subtotal int64) int64 {

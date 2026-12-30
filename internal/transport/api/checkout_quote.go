@@ -20,14 +20,27 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pin := strings.TrimSpace(r.URL.Query().Get("postal_code"))
+	country, countryErr := domaincommerce.NormalizeDeliveryCountry(r.URL.Query().Get("country_code"), r.Header.Get("CF-IPCountry"))
+	if countryErr != nil {
+		writeError(w, http.StatusUnprocessableEntity, "COUNTRY_UNSUPPORTED", "Choose India or the United States for delivery.")
+		return
+	}
 	if pin != "" {
-		if !regexp.MustCompile(`^[1-9][0-9]{5}$`).MatchString(pin) {
-			writeError(w, http.StatusUnprocessableEntity, "PIN_INVALID", "Enter a valid six-digit Indian PIN code.")
+		postalPattern := regexp.MustCompile(`^[1-9][0-9]{5}$`)
+		message := "Enter a valid six-digit Indian PIN code."
+		if country == "US" {
+			postalPattern = regexp.MustCompile(`^[0-9]{5}(?:[0-9]{4})?$`)
+			message = "Enter a valid five or nine-digit US ZIP code."
+		}
+		if !postalPattern.MatchString(pin) {
+			writeError(w, http.StatusUnprocessableEntity, "PIN_INVALID", message)
 			return
 		}
-		if revision, exists := storefront.Current(r.Context()); exists && !revision.Config.Settings.Policy.Serves(pin) {
-			writeError(w, http.StatusUnprocessableEntity, "PIN_OUTSIDE_COVERAGE", "This PIN code is outside our delivery area. Try another address. Your cart is saved.")
-			return
+		if country == "IN" {
+			if revision, exists := storefront.Current(r.Context()); exists && !revision.Config.Settings.Policy.Serves(pin) {
+				writeError(w, http.StatusUnprocessableEntity, "PIN_OUTSIDE_COVERAGE", "This PIN code is outside our delivery area. Try another address. Your cart is saved.")
+				return
+			}
 		}
 	}
 	var cart domaincommerce.Cart
@@ -42,7 +55,8 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "DELIVERY_OPTION_INVALID", "Choose an available delivery option.")
 		return
 	}
-	ctx := domaincommerce.WithDeliverySelection(r.Context(), speed, "")
+	ctx := domaincommerce.WithDeliveryCountry(r.Context(), country)
+	ctx = domaincommerce.WithDeliverySelection(ctx, speed, "")
 	ctx = domaincommerce.WithExpeditedMakers(ctx, r.URL.Query().Get("expedited_makers"))
 	r = r.WithContext(domaincommerce.WithDeliveryBy(ctx, deliveryBy))
 	var err error
@@ -64,7 +78,11 @@ func (h *Handler) CheckoutQuote(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ports.ErrDeliveryDateUnavailable):
 			writeError(w, http.StatusUnprocessableEntity, "DELIVERY_DATE_UNAVAILABLE", "We couldn’t find delivery for all items by that date. Try a later date or see regular options.")
 		case errors.Is(err, ports.ErrCheckoutEligibility):
-			writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items in your cart cannot be checked out right now. Review your cart.")
+			if errors.Is(err, domaincommerce.ErrInternationalCheckoutUnavailable) {
+				writeError(w, http.StatusServiceUnavailable, "INTERNATIONAL_CHECKOUT_UNAVAILABLE", "US checkout is temporarily unavailable while international payment, FX, and import-charge providers are being verified.")
+			} else {
+				writeError(w, http.StatusUnprocessableEntity, "ITEMS_UNAVAILABLE", "Some items in your cart cannot be checked out right now. Review your cart.")
+			}
 		case errors.Is(err, ports.ErrDeliveryUnavailable):
 			writeError(w, http.StatusUnprocessableEntity, "PIN_UNSERVICEABLE", "Delivery is not currently available to this PIN code. Your cart is saved.")
 		case errors.Is(err, ports.ErrPackingLimit):

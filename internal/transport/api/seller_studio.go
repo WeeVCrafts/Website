@@ -110,22 +110,23 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		ProductID        int64             `json:"product_id"`
-		Name             string            `json:"name"`
-		CategorySlug     string            `json:"category_slug"`
-		ProductType      string            `json:"product_type"`
-		CraftAttributes  map[string]string `json:"craft_attributes"`
-		Description      string            `json:"description"`
-		SKU              string            `json:"sku"`
-		PriceRupees      string            `json:"price_rupees"`
-		CompareAtRupees  string            `json:"compare_at_rupees"`
-		CostPriceRupees  string            `json:"cost_price_rupees"`
-		InitialStock     string            `json:"initial_stock"`
-		SearchTags       string            `json:"search_tags"`
+		ProductID                int64             `json:"product_id"`
+		Name                     string            `json:"name"`
+		CategorySlug             string            `json:"category_slug"`
+		ProductType              string            `json:"product_type"`
+		CraftAttributes          map[string]string `json:"craft_attributes"`
+		Description              string            `json:"description"`
+		SKU                      string            `json:"sku"`
+		PriceRupees              string            `json:"price_rupees"`
+		CompareAtRupees          string            `json:"compare_at_rupees"`
+		CostPriceRupees          string            `json:"cost_price_rupees"`
+		InitialStock             string            `json:"initial_stock"`
+		SearchTags               string            `json:"search_tags"`
 		DeliveryLabel            string            `json:"delivery_label"`
 		PreparationDays          *int              `json:"preparation_days"`
 		Returnable               *bool             `json:"returnable"`
 		ReturnWindowDays         *int              `json:"return_window_days"`
+		CustomizationRequired    *bool             `json:"customization_required"`
 		InitialVariantName       string            `json:"initial_variant_name"`
 		InitialVariantAttributes map[string]string `json:"initial_variant_attributes"`
 		Variants                 []struct {
@@ -263,6 +264,7 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 	}
 	returnable := existing.Returnable
 	returnWindowDays := existing.ReturnWindowDays
+	customizationRequired := existing.CustomizationRequired
 	if input.Returnable != nil {
 		returnable = *input.Returnable
 		if !returnable {
@@ -274,6 +276,9 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if returnable && input.ReturnWindowDays != nil {
 		returnWindowDays = *input.ReturnWindowDays
+	}
+	if input.CustomizationRequired != nil {
+		customizationRequired = *input.CustomizationRequired
 	}
 	draftInput := domaincommerce.ProductDraftInput{
 		Slug:                     slug,
@@ -292,6 +297,7 @@ func (h *Handler) ProductAutosave(w http.ResponseWriter, r *http.Request) {
 		PreparationDays:          input.PreparationDays,
 		Returnable:               returnable,
 		ReturnWindowDays:         returnWindowDays,
+		CustomizationRequired:    customizationRequired,
 		SearchTags:               strings.Split(input.SearchTags, ","),
 		ProductType:              productType,
 		CraftAttributes:          craftAttrs,

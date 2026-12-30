@@ -56,6 +56,8 @@ type LivePortalHandler struct {
 	assets             http.Handler
 	paymentMode        string
 	runtimeProbes      map[string]func(context.Context) error
+	international      ports.InternationalCommerceStore
+	sellerCatalog      *applicationcommerce.CatalogService
 }
 
 func (h *LivePortalHandler) EnableLocalDeliverySimulation(enabled bool) { h.localMode = enabled }
@@ -326,6 +328,14 @@ func (h *LivePortalHandler) SetSupportAttachmentService(service *applicationcomm
 	h.supportAttachments = service
 }
 
+func (h *LivePortalHandler) SetInternationalCommerce(store ports.InternationalCommerceStore) {
+	h.international = store
+}
+
+func (h *LivePortalHandler) SetSellerCatalog(service *applicationcommerce.CatalogService) {
+	h.sellerCatalog = service
+}
+
 func NewLivePortalHandler(pool *pgxpool.Pool, sessions *applicationauth.SessionService, fallback http.Handler) *LivePortalHandler {
 	return &LivePortalHandler{
 		pool: pool, sessions: sessions, fallback: fallback,
@@ -373,6 +383,10 @@ func (h *LivePortalHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	currentRole := roles[0]
+	if r.URL.Path == "/super-admin/international/listings" || r.URL.Path == "/seller-admin/international/listings" {
+		h.serveInternationalCommerce(w, r, session.UserID, currentRole, session.CSRFToken)
+		return
+	}
 	if r.URL.Path == adminListingReview || r.URL.Path == sellerListingReview {
 		h.serveListingReview(w, r, session.UserID, currentRole, session.CSRFToken)
 		return
@@ -2290,12 +2304,12 @@ func (h *LivePortalHandler) renderSellerProductForm(w http.ResponseWriter, r *ht
 		err = h.queryRow(r, `
 			SELECT p.status,p.id::text,p.name,p.slug,p.brand_slug,b.name,p.category_slug,c.name,p.description,COALESCE(v.price_cents,p.price_cents),COALESCE(v.compare_at_cents,0),v.compare_at_cents IS NOT NULL,v.cost_price_cents,COALESCE(NULLIF(p.image_url,''),(SELECT pm.public_url FROM product_media pm WHERE pm.product_id=p.id AND pm.status='ready' AND pm.content_type LIKE 'image/%' ORDER BY pm.id DESC LIMIT 1),''),
 			       COALESCE(v.sku,''),COALESCE(i.available_quantity,0),p.delivery_label,COALESCE(v.id::text,''),COALESCE(p.preparation_days::text,''),COALESCE(p.returnable,false),CASE WHEN COALESCE(p.returnable,false) THEN COALESCE(NULLIF(p.return_window_days,0),7)::text ELSE '' END,
-			       COALESCE(v.name,''),COALESCE(v.attrs,'{}'::jsonb)
+			       COALESCE(v.name,''),COALESCE(v.attrs,'{}'::jsonb),COALESCE(p.customization_required,false)
 			FROM products p JOIN brands b ON b.slug=p.brand_slug JOIN categories c ON c.slug=p.category_slug
 			LEFT JOIN LATERAL (SELECT id,sku,price_cents,compare_at_cents,cost_price_cents,name,COALESCE(attributes,'{}'::jsonb) AS attrs FROM product_variants WHERE product_id=p.id AND status='active' ORDER BY sort_order ASC,id ASC LIMIT 1) v ON TRUE
 			LEFT JOIN inventory_stock i ON i.variant_id=v.id
 			WHERE p.id=$1 AND p.status<>'archived' AND p.seller_id IN (
-				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel, &form.InitialStockVariant, &form.PreparationDays, &form.Returnable, &form.ReturnWindowDays, &form.InitialVariantName, &primaryAttrsRaw)
+				SELECT s.id FROM sellers s WHERE s.owner_user_id=$2 )`, id, userID).Scan(&form.Status, &form.ID, &form.Name, &form.Slug, &form.BrandSlug, &form.BrandName, &form.CategorySlug, &form.CategoryName, &form.Description, &price, &compareAt, &hasCompareAt, &cost, &form.Image, &form.SKU, &stock, &form.DeliveryLabel, &form.InitialStockVariant, &form.PreparationDays, &form.Returnable, &form.ReturnWindowDays, &form.InitialVariantName, &primaryAttrsRaw, &form.CustomizationRequired)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				http.NotFound(w, r)

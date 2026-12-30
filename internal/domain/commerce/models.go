@@ -108,6 +108,7 @@ type ProductDraftInput struct {
 	DeliveryLabel            string
 	ImageURL                 string
 	ProductType              string
+	CustomizationRequired    bool
 	CraftAttributes          map[string]string
 	InitialVariantName       string
 	InitialVariantAttributes map[string]string
@@ -168,33 +169,34 @@ func (p ParcelDimensions) Valid() bool {
 }
 
 type ManagedProduct struct {
-	SearchTags       []string          `json:"search_tags"`
-	FeaturedPinned   bool              `json:"featured_pinned"`
-	ID               int64             `json:"id"`
-	VariantID        int64             `json:"variant_id"`
-	SellerID         int64             `json:"seller_id"`
-	SellerName       string            `json:"seller_name"`
-	Slug             string            `json:"slug"`
-	BrandSlug        string            `json:"brand_slug"`
-	BrandName        string            `json:"brand_name"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description"`
-	SKU              string            `json:"sku"`
-	PriceCents       int64             `json:"price_cents"`
-	CompareAtCents   int64             `json:"compare_at_cents"`
-	HasCompareAt     bool              `json:"has_compare_at"`
-	Stock            int               `json:"stock"`
-	Status           string            `json:"status"`
-	CategorySlug     string            `json:"category_slug"`
-	CategoryName     string            `json:"category_name"`
-	DeliveryLabel    string            `json:"delivery_label"`
-	ProductType      string            `json:"product_type,omitempty"`
-	CraftAttributes  map[string]string `json:"craft_attributes,omitempty"`
-	Returnable       bool              `json:"returnable,omitempty"`
-	ReturnWindowDays int               `json:"return_window_days,omitempty"`
-	VariantCount     int               `json:"variant_count,omitempty"`
-	PriceMinCents    int64             `json:"price_min_cents,omitempty"`
-	PriceMaxCents    int64             `json:"price_max_cents,omitempty"`
+	SearchTags            []string          `json:"search_tags"`
+	FeaturedPinned        bool              `json:"featured_pinned"`
+	ID                    int64             `json:"id"`
+	VariantID             int64             `json:"variant_id"`
+	SellerID              int64             `json:"seller_id"`
+	SellerName            string            `json:"seller_name"`
+	Slug                  string            `json:"slug"`
+	BrandSlug             string            `json:"brand_slug"`
+	BrandName             string            `json:"brand_name"`
+	Name                  string            `json:"name"`
+	Description           string            `json:"description"`
+	SKU                   string            `json:"sku"`
+	PriceCents            int64             `json:"price_cents"`
+	CompareAtCents        int64             `json:"compare_at_cents"`
+	HasCompareAt          bool              `json:"has_compare_at"`
+	Stock                 int               `json:"stock"`
+	Status                string            `json:"status"`
+	CategorySlug          string            `json:"category_slug"`
+	CategoryName          string            `json:"category_name"`
+	DeliveryLabel         string            `json:"delivery_label"`
+	ProductType           string            `json:"product_type,omitempty"`
+	CustomizationRequired bool              `json:"customization_required,omitempty"`
+	CraftAttributes       map[string]string `json:"craft_attributes,omitempty"`
+	Returnable            bool              `json:"returnable,omitempty"`
+	ReturnWindowDays      int               `json:"return_window_days,omitempty"`
+	VariantCount          int               `json:"variant_count,omitempty"`
+	PriceMinCents         int64             `json:"price_min_cents,omitempty"`
+	PriceMaxCents         int64             `json:"price_max_cents,omitempty"`
 }
 
 // InventoryItem is the seller-scoped stock record used by the live seller
@@ -358,16 +360,19 @@ type OrderDetail struct {
 	ProcessingStatus string                 `json:"processing_status,omitempty"`
 	WorkflowVersion  int                    `json:"workflow_version,omitempty"`
 	Order
-	PaymentExpired         bool               `json:"-"`
-	PaymentInProgress      bool               `json:"-"`
-	PaymentCreationPending bool               `json:"payment_creation_pending,omitempty"`
-	PaymentCreationReview  bool               `json:"payment_creation_review,omitempty"`
-	PaymentReview          bool               `json:"payment_review_required"`
-	CanPay                 bool               `json:"can_pay"`
-	Contact                AddressInput       `json:"-"`
-	Items                  []OrderItem        `json:"items"`
-	PaymentStatus          string             `json:"payment_status"`
-	Fulfillments           []OrderFulfillment `json:"fulfillments"`
+	PaymentExpired         bool         `json:"-"`
+	PaymentInProgress      bool         `json:"-"`
+	PaymentCreationPending bool         `json:"payment_creation_pending,omitempty"`
+	PaymentCreationReview  bool         `json:"payment_creation_review,omitempty"`
+	PaymentReview          bool         `json:"payment_review_required"`
+	CanPay                 bool         `json:"can_pay"`
+	Contact                AddressInput `json:"-"`
+	// ShippingAddress is the customer-safe address snapshot used by mobile
+	// policy UX. Contact remains private to internal/server-rendered flows.
+	ShippingAddress AddressInput       `json:"shipping_address"`
+	Items           []OrderItem        `json:"items"`
+	PaymentStatus   string             `json:"payment_status"`
+	Fulfillments    []OrderFulfillment `json:"fulfillments"`
 }
 
 // OrderFulfillment is the customer-safe delivery projection. It contains

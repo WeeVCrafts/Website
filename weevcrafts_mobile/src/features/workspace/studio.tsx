@@ -18,7 +18,7 @@ const tabs: [Destination,string,Icon][] = [
 const groups: [string, [Section, string, Icon][]][] = [
   ['Orders & support', [['packaging','Box fit','box'],['sellerConfirmations','Confirmations','check-circle'],
     ['sellerReturns','Returns & claims','rotate-ccw'],['sellerSupport','Support cases','headphones']]],
-  ['Studio', [['sellerInventory','Stock levels','layers'],['sellerAnalytics','Store analytics','pie-chart'],
+  ['Studio', [['sellerInventory','Stock levels','layers'],['sellerInternational','US export catalogue','globe'],['sellerAnalytics','Store analytics','pie-chart'],
     ['sellerSetup','Studio profile','sliders']]],
   ['Account & security', [['profile','My profile & password','user'],['notifications','Notifications','bell'],
     ['sessions','Devices & sessions','smartphone'],['privacy','Privacy centre','lock']]],
@@ -60,7 +60,7 @@ const titles:Partial<Record<Destination,string>> = {
   profile:'Account & security', privacy:'Privacy centre', sessions:'Devices & sessions',
   more:'Studio tools', fulfillment:'Fulfillment', packaging:'Box fit', sellerInventory:'Stock levels',
   sellerEarnings:'Earnings & reports', sellerSupport:'Support cases', sellerAnalytics:'Store analytics',
-  sellerSetup:'Studio profile', sellerReturns:'Returns & claims', sellerConfirmations:'Confirmations',
+  sellerSetup:'Studio profile', sellerInternational:'US export catalogue', sellerReturns:'Returns & claims', sellerConfirmations:'Confirmations',
 };
 export function StudioPage({section,children,...refresh}:ComponentProps<typeof WorkspacePage> & {section:Destination}) {
   const {account, avatarVersion} = useAccount();

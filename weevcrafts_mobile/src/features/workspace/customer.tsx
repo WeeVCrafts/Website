@@ -419,37 +419,47 @@ function DeliveryQuote({ quote }: { quote: Quote }) {
     return <Copy>Delivery is currently unavailable for this bag and PIN code.</Copy>;
   }
   const support = quote.shipping_support_cents ?? 0;
+  const quoteCurrency = quote.currency === 'USD' ? 'USD' : 'INR';
+  const format = (cents: number) => money(cents, 'en', quoteCurrency);
   const coupon = (quote.discount_cents ?? 0) - support;
   const shipments = quote.delivery_shipments ?? [];
   const savings = shipments.reduce((total, shipment) => total + (shipment.shipping_savings_cents ?? 0), 0);
   return (
     <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
-      <Copy>Delivery {money(quote.shipping_cents)}</Copy>
+      <Copy>Delivery {format(quote.shipping_cents)}</Copy>
       {shipments.map((shipment, index) => (
         <View key={shipment.variant_id} style={{ gap: 4 }}>
           <Text style={workspaceStyles.emphasis}>
-            {shipment.maker || `Shipment ${index + 1}`} · {money(shipment.shipping_cents ?? 0)}
+            {shipment.maker || `Shipment ${index + 1}`} · {format(shipment.shipping_cents ?? 0)}
           </Text>
           {shipment.parcels?.map((parcel, i) => (
             <Copy key={i}>
-              {shipment.parcels!.length > 1 ? `Parcel ${i + 1} · ${money(parcel.shipping_cents)} · ` : ''}
+              {shipment.parcels!.length > 1 ? `Parcel ${i + 1} · ${format(parcel.shipping_cents)} · ` : ''}
               {parcel.contents.join(', ')}
               {parcel.arrival ? ` · Estimated arrival ${parcel.arrival}` : parcel.transit_days ? ` · ${parcel.transit_days} days in transit` : ''}
             </Copy>
           ))}
         </View>
       ))}
-      {support > 0 ? <Copy>WeevCrafts shipping support −{money(support)}</Copy> : null}
-      {support > 0 ? <Copy>Delivery after support {money(quote.shipping_cents - support)}</Copy> : null}
-      {coupon > 0 ? <Copy>Coupon discount −{money(coupon)}</Copy> : null}
+      {support > 0 ? <Copy>WeevCrafts shipping support −{format(support)}</Copy> : null}
+      {support > 0 ? <Copy>Delivery after support {format(quote.shipping_cents - support)}</Copy> : null}
+      {coupon > 0 ? <Copy>Coupon discount −{format(coupon)}</Copy> : null}
+      {quote.ddp && quoteCurrency === 'USD' ? (
+        <View style={{ gap: 2 }}>
+          <Copy>Import charges (delivery included)</Copy>
+          <Copy>Import duty {format(quote.ddp.duty_minor)}</Copy>
+          <Copy>Import tax {format(quote.ddp.tax_minor)}</Copy>
+          <Copy>Customs brokerage {format(quote.ddp.brokerage_minor)}</Copy>
+        </View>
+      ) : null}
       {savings > 0 ? (
-        <Text style={workspaceStyles.emphasis}>You save {money(savings)} on delivery by shipping items together.</Text>
+        <Text style={workspaceStyles.emphasis}>You save {format(savings)} on delivery by shipping items together.</Text>
       ) : null}
       {shipments.some((shipment) => shipment.included_with_variant_id) ? (
         <Copy>Eligible items ship together at no extra delivery charge.</Copy>
       ) : null}
       {quote.estimated_arrival ? <Copy>Estimated arrival {quote.estimated_arrival}</Copy> : null}
-      <Text style={workspaceStyles.emphasis}>Estimated total {money(quote.total_cents)}</Text>
+      <Text style={workspaceStyles.emphasis}>Estimated total {format(quote.total_cents)}</Text>
     </View>
   );
 }
@@ -478,6 +488,7 @@ export function CheckoutScreen() {
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [countryCode, setCountryCode] = useState('IN');
 
   // Step 2 quote options
   const [speed, setSpeed] = useState<'standard' | 'faster'>('standard');
@@ -515,7 +526,7 @@ export function CheckoutScreen() {
           city: city.trim(),
           state: stateName.trim(),
           postal_code: postalCode.trim(),
-          country_code: 'IN',
+          country_code: countryCode.trim().toUpperCase() || 'IN',
         },
       });
       const nextAddr: Address = {
@@ -527,12 +538,12 @@ export function CheckoutScreen() {
         city: city.trim(),
         state: stateName.trim(),
         postal_code: postalCode.trim(),
-        country_code: 'IN',
+        country_code: countryCode.trim().toUpperCase() || 'IN',
       };
       setSelectedAddress(nextAddr);
       setCreatingAddress(false);
       void addressesQuery.refetch();
-      await fetchQuote(nextAddr.postal_code,speed,useStoreCredit,deliveryBy,[]);
+      await fetchQuote(nextAddr.postal_code,speed,useStoreCredit,deliveryBy,[],nextAddr.country_code);
     } catch (e) {
       hapticError();
       setError((e as Error).message);
@@ -541,7 +552,7 @@ export function CheckoutScreen() {
     }
   };
 
-  const fetchQuote = useCallback(async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy, makers = expedited) => {
+  const fetchQuote = useCallback(async (pin: string, nextSpeed = speed, nextCredit = useStoreCredit, nextDeliveryBy = deliveryBy, makers = expedited, nextCountry = selectedAddress?.country_code || countryCode) => {
     if (quoting.current || placing.current) return;
     quoting.current = true;
     const selected = nextSpeed === 'standard' && !nextDeliveryBy.trim() ? makers : [];
@@ -554,6 +565,7 @@ export function CheckoutScreen() {
         method: 'POST',
         body: {
           postal_code: pin,
+          country_code: nextCountry.trim().toUpperCase() || 'IN',
           include_items: true,
           delivery_speed: nextSpeed,
           ...(selected.length ? { expedited_makers: selected.join(',') } : {}),
@@ -578,16 +590,16 @@ export function CheckoutScreen() {
       quoting.current = false;
       setBusy(false);
     }
-  }, [coupon, deliveryBy, expedited, intent, request, speed, useStoreCredit]);
+  }, [coupon, countryCode, deliveryBy, expedited, intent, request, selectedAddress?.country_code, speed, useStoreCredit]);
 
   useEffect(() => {
     if (!addressesQuery.data || autoChecked.current) return;
     const timer = setTimeout(() => {
       autoChecked.current = true;
       const latest = addressesQuery.data[0];
-      if (latest?.country_code === 'IN' && (latest.phone?.replace(/\D/g, '').length ?? 0) >= 7 && /^[1-9][0-9]{5}$/.test(latest.postal_code)) {
+      if ((latest?.country_code === 'IN' && /^[1-9][0-9]{5}$/.test(latest.postal_code) || latest?.country_code === 'US' && /^\d{5}(?:\d{4})?$/.test(latest.postal_code)) && (latest.phone?.replace(/\D/g, '').length ?? 0) >= 7) {
         setSelectedAddress(latest);
-        void fetchQuote(latest.postal_code);
+        void fetchQuote(latest.postal_code, speed, useStoreCredit, deliveryBy, [], latest.country_code || 'IN');
       }
     }, 0);
     return () => clearTimeout(timer);
@@ -664,6 +676,10 @@ export function CheckoutScreen() {
   const paying = useRef(false);
   const runRazorpay = async (res: CheckoutPlaceResponse) => {
     if (!res.payment_intent || !res.razorpay_key_id || paying.current) return;
+    if (res.payment_intent.provider !== 'razorpay') {
+      setError('This payment provider is not available in the native checkout yet. Please use the web checkout or contact support.');
+      return;
+    }
     paying.current = true;
     setBusy(true);
     setError('');
@@ -732,6 +748,8 @@ export function CheckoutScreen() {
   };
 
   const payable = quoteData?.cash_due_cents ?? quoteData?.total_cents ?? 0;
+  const checkoutCurrency = quoteData?.currency === 'USD' ? 'USD' : 'INR';
+  const checkoutMoney = (cents: number) => money(cents, 'en', checkoutCurrency);
   const missingPhone = selectedAddress != null &&
     (selectedAddress.phone?.replace(/\D/g, '').length ?? 0) < 7 &&
     contactPhone.replace(/\D/g, '').length < 7;
@@ -739,7 +757,7 @@ export function CheckoutScreen() {
   return (
     <WorkspacePage footer={step === 2 && quoteData ? (
       <View style={{ gap: 6 }}>
-        <Text accessibilityLiveRegion="polite" style={workspaceStyles.emphasis}>Payable {money(payable)}</Text>
+        <Text accessibilityLiveRegion="polite" style={workspaceStyles.emphasis}>Payable {checkoutMoney(payable)}</Text>
         <Action
           label={busy ? 'Updating checkout…' : quoteNeedsReview ? 'Refresh total' : noPayment ? 'Place demo order' : payable === 0 ? 'Confirm prepaid order' : 'Pay securely'}
           disabled={busy || (!quoteNeedsReview && (!quoteData.available || quoteData.shipping_pending || missingPhone))}
@@ -776,7 +794,7 @@ export function CheckoutScreen() {
                         disabled={busy}
                         onPress={() => {
                           setSelectedAddress(addr);
-                          void fetchQuote(addr.postal_code,speed,useStoreCredit,deliveryBy,[]);
+                          void fetchQuote(addr.postal_code,speed,useStoreCredit,deliveryBy,[],addr.country_code || 'IN');
                         }}
                       />
                     </Card>
@@ -806,10 +824,11 @@ export function CheckoutScreen() {
                 <Field label="Address line 2 (optional)" value={line2} onChangeText={setLine2} />
                 <Field label="City" value={city} onChangeText={setCity} />
                 <Field label="State" value={stateName} onChangeText={setStateName} />
-                <Field label="6-digit PIN code" value={postalCode} onChangeText={setPostalCode} keyboardType="number-pad" maxLength={6} />
+                <Field label="Country code (IN or US)" value={countryCode} onChangeText={setCountryCode} autoCapitalize="characters" maxLength={2} />
+                <Field label="PIN / ZIP code" value={postalCode} onChangeText={setPostalCode} keyboardType="number-pad" maxLength={10} />
                 <Action
                   label={busy ? 'Saving…' : 'Save & deliver here'}
-                  disabled={busy || !recipientName.trim() || !line1.trim() || !/^[1-9][0-9]{5}$/.test(postalCode)}
+                  disabled={busy || !recipientName.trim() || !line1.trim() || (countryCode.trim().toUpperCase() === 'US' ? !/^\d{5}(?:\d{4})?$/.test(postalCode.replace(/[- ]/g, '')) : !/^[1-9][0-9]{5}$/.test(postalCode))}
                   onPress={() => void saveAddressAndContinue()}
                 />
           </Card> : null}
@@ -839,7 +858,7 @@ export function CheckoutScreen() {
             options={
               quoteData.delivery_options?.length
                 ? quoteData.delivery_options.map((opt) => ({
-                    label: `${opt.speed === 'faster' ? 'Faster' : 'Standard'} · ${money(opt.shipping_cents)}${opt.transit_days ? ` (${opt.transit_days}d)` : ''}`,
+                    label: `${opt.speed === 'faster' ? 'Faster' : 'Standard'} · ${checkoutMoney(opt.shipping_cents)}${opt.transit_days ? ` (${opt.transit_days}d)` : ''}`,
                     value: opt.speed === 'faster' ? ('faster' as const) : ('standard' as const),
                   }))
                 : [
@@ -891,7 +910,7 @@ export function CheckoutScreen() {
             />
           </View> : null}
           <Action
-            label={useStoreCredit ? 'Remove store credit' : `Use store credit · ${money(quoteData.credit_available_cents ?? 0)} available`}
+            label={useStoreCredit ? 'Remove store credit' : `Use store credit · ${checkoutMoney(quoteData.credit_available_cents ?? 0)} available`}
             secondary={!useStoreCredit}
             compact
             disabled={busy || (!useStoreCredit && !quoteData.credit_available_cents)}
@@ -904,7 +923,7 @@ export function CheckoutScreen() {
             <DeliveryQuote quote={quoteData} />
             {!deliveryBy.trim() && quoteData.delivery_shipments?.map(shipment => shipment.alternative ? (
               <Action key={shipment.variant_id} secondary disabled={busy}
-                label={`${shipment.maker || 'Shipment'} · ${shipment.expedited ? 'Use standard' : 'Get faster delivery'} · ${money(shipment.alternative.shipping_cents)} · ${shipment.alternative.transit_days} days in transit`}
+                label={`${shipment.maker || 'Shipment'} · ${shipment.expedited ? 'Use standard' : 'Get faster delivery'} · ${checkoutMoney(shipment.alternative.shipping_cents)} · ${shipment.alternative.transit_days} days in transit`}
                 onPress={() => {
                   const next = shipment.expedited ? expedited.filter(id => id !== shipment.variant_id) : [...expedited, shipment.variant_id].sort();
                   void fetchQuote(selectedAddress.postal_code, 'standard', useStoreCredit, '', next);
@@ -929,17 +948,17 @@ export function CheckoutScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={workspaceStyles.emphasis}>{item.product_name}</Text>
                   <Copy>{item.variant_name} · Qty {item.quantity}</Copy>
-                  <Text style={workspaceStyles.emphasis}>{money(item.line_total_cents)}</Text>
+                  <Text style={workspaceStyles.emphasis}>{checkoutMoney(item.line_total_cents)}</Text>
                 </View>
               </View>
             ))}
-            <DetailRow label="Items" value={money(quoteData.subtotal_cents)} />
-            <DetailRow label="Delivery" value={money(quoteData.shipping_cents)} />
-            {!!quoteData.discount_cents && <DetailRow label="Discounts" value={`−${money(quoteData.discount_cents)}`} />}
-            {!!quoteData.credit_cents && <DetailRow label="Store credit" value={`−${money(quoteData.credit_cents)}`} />}
-            <DetailRow label="Payable" value={money(payable)} />
+            <DetailRow label="Items" value={checkoutMoney(quoteData.subtotal_cents)} />
+            <DetailRow label="Delivery" value={checkoutMoney(quoteData.shipping_cents)} />
+            {!!quoteData.discount_cents && <DetailRow label="Discounts" value={`−${checkoutMoney(quoteData.discount_cents)}`} />}
+            {!!quoteData.credit_cents && <DetailRow label="Store credit" value={`−${checkoutMoney(quoteData.credit_cents)}`} />}
+            <DetailRow label="Payable" value={checkoutMoney(payable)} />
           </Card>
-          <Copy>Secure online payment through Razorpay.</Copy>
+          <Copy>Secure online payment through the approved payment provider.</Copy>
         </Card>
       ) : null}
 
@@ -948,7 +967,7 @@ export function CheckoutScreen() {
           <StepHeader step={3} total={3} title={`Order ${placed.order.order_number}`} subtitle="Complete payment to confirm with the artisan." />
           <View style={workspaceStyles.between}>
             <Text style={workspaceStyles.emphasis}>Amount due</Text>
-            <Text style={workspaceStyles.emphasis}>{money(placed.payment_intent?.amount_cents ?? payable)}</Text>
+            <Text style={workspaceStyles.emphasis}>{checkoutMoney(placed.payment_intent?.amount_cents ?? payable)}</Text>
           </View>
           {placed.local_dev_helper ? (
             <Card accent>
@@ -960,7 +979,7 @@ export function CheckoutScreen() {
               </View>
             </Card>
           ) : placed.payment_intent && placed.razorpay_key_id ? (
-            <Action label="Pay now with Razorpay" disabled={busy} onPress={() => void runRazorpay(placed)} />
+            <Action label={placed.payment_intent.provider === 'paypal' ? 'Pay now with PayPal' : 'Pay now with Razorpay'} disabled={busy} onPress={() => void runRazorpay(placed)} />
           ) : (
             <Copy>Order recorded. Open My Orders to view payment and fulfillment updates.</Copy>
           )}
@@ -1048,6 +1067,7 @@ export function CustomerOrders() {
 function CustomerOrderDetail({ number }: { number: string }) {
   const { account, request } = useAccount();
   const query = useWorkspaceQuery<OrderDetailResponse>('/customer/orders/' + encodeURIComponent(number));
+  const isUSOrder = (query.data?.detail.shipping_address?.country_code || '').toUpperCase() === 'US';
   const [cancelOpen, setCancelOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [claimModal, setClaimModal] = useState(false);
@@ -1098,6 +1118,10 @@ function CustomerOrderDetail({ number }: { number: string }) {
         basePath: '/api/v1',
         method: 'POST',
       }), orderNumber);
+      if (pi.provider !== 'razorpay') {
+        setError('This payment provider is not available in the native checkout yet. Please use the web checkout or contact support.');
+        return;
+      }
       if (pi.razorpay_key_id && pi.provider_order_id) {
         const paid = await openRazorpayCheckout({
           key: pi.razorpay_key_id,
@@ -1252,6 +1276,13 @@ function CustomerOrderDetail({ number }: { number: string }) {
                   <DetailRow key={item.sku || idx} label={item.product_name} value={`Qty ${item.quantity}`} />
                 ))}
               </Card>
+
+              {isUSOrder ? (
+                <Card accent>
+                  <Subheading>United States delivery</Subheading>
+                  <Copy>Import duties, taxes, brokerage, and delivery are collected together at checkout under DDP. US change-of-mind returns are not available initially; damage, defect, or wrong-item claims require photo evidence (video preferred).</Copy>
+                </Card>
+              ) : null}
 
               {payable ? (
                 <Card accent>
@@ -1415,7 +1446,7 @@ function CustomerOrderDetail({ number }: { number: string }) {
             { label: 'Damage', value: 'damage' },
             { label: 'Defect', value: 'defect' },
             { label: 'Wrong item', value: 'wrong_item' },
-            { label: 'Change of mind', value: 'change_of_mind' },
+            ...(!isUSOrder ? [{ label: 'Change of mind', value: 'change_of_mind' as const }] : []),
           ]}
         />
         <Field label="Quantity (available units)" value={claimQuantity} onChangeText={setClaimQuantity} keyboardType="number-pad" />

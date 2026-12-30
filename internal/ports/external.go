@@ -14,6 +14,7 @@ type PaymentGateway interface {
 }
 
 type PaymentOrderRequest struct {
+	Provider    string
 	Reference   string
 	AmountCents int64
 	Currency    string
@@ -26,6 +27,7 @@ type PaymentOrder struct {
 }
 
 type PaymentVerification struct {
+	Provider          string `json:"provider,omitempty"`
 	ProviderOrderID   string `json:"provider_order_id"`
 	ProviderPaymentID string `json:"provider_payment_id"`
 	Signature         string `json:"signature"`

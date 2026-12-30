@@ -39,6 +39,7 @@ type Handler struct {
 	media           *applicationcommerce.MediaService
 	commerceCatalog *applicationcommerce.CatalogService
 	sellerStudio    ports.SellerStudioStore
+	international   ports.InternationalCommerceStore
 	payment         *applicationpayment.OrderService
 	razorpayKeyID   string
 	checkoutPayment *applicationpayment.CheckoutVerificationService
@@ -105,6 +106,11 @@ func (h *Handler) WithSellerStudio(store ports.SellerStudioStore) *Handler {
 	return h
 }
 
+func (h *Handler) WithInternationalCommerce(store ports.InternationalCommerceStore) *Handler {
+	h.international = store
+	return h
+}
+
 func (h *Handler) WithSellerCatalog(service *applicationcommerce.CatalogService) *Handler {
 	h.commerceCatalog = service
 	return h
@@ -152,7 +158,7 @@ func (h *Handler) Products(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found.")
 		return
 	}
-	product, err := h.catalog.Get(r.Context(), slug)
+	product, err := h.catalog.GetForCountry(r.Context(), slug, r.URL.Query().Get("country_code"))
 	if errors.Is(err, applicationcatalog.ErrProductNotFound) {
 		writeError(w, http.StatusNotFound, "PRODUCT_NOT_FOUND", "Product not found.")
 		return
@@ -184,6 +190,7 @@ func (h *Handler) Search(w http.ResponseWriter, r *http.Request) {
 	products, total, facets, err := h.search.SearchWithFilters(r.Context(), ports.ProductSearchOptions{
 		Query: r.URL.Query().Get("q"), CategorySlug: r.URL.Query().Get("category"), Sort: r.URL.Query().Get("sort"), Limit: limit, Offset: offset,
 		PriceRange: r.URL.Query().Get("price"), InStock: r.URL.Query().Get("availability") == "in-stock",
+		DestinationCountry: r.URL.Query().Get("country_code"),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "SEARCH_UNAVAILABLE", "Search could not be completed.")
@@ -498,6 +505,10 @@ func (h *Handler) checkout(w http.ResponseWriter, r *http.Request, noPayment boo
 	if err != nil {
 		if errors.Is(err, ports.ErrDeliveryDateUnavailable) {
 			writeError(w, http.StatusConflict, "DELIVERY_DATE_UNAVAILABLE", "Delivery by that date is no longer available. Try a later date or see regular options.")
+			return
+		}
+		if errors.Is(err, domaincommerce.ErrInternationalCheckoutUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "INTERNATIONAL_CHECKOUT_UNAVAILABLE", "US checkout is temporarily unavailable while international payment, FX, and import-charge providers are being verified.")
 			return
 		}
 		if errors.Is(err, ports.ErrQuoteChanged) {

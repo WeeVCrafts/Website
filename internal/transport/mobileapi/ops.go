@@ -82,6 +82,30 @@ func (h *Handler) serveOps(w http.ResponseWriter, r *http.Request, path string) 
 
 	// Super-admin exclusive routes
 	switch {
+	case path == "/ops/international/settings":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.mobileInternationalSettings(w, r, s)
+		}
+		return
+	case path == "/ops/international/listings":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.mobileInternationalListings(w, r, s, true)
+		}
+		return
+	case path == "/ops/international/handover":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.mobileInternationalHandover(w, r, s)
+		}
+		return
+	case path == "/ops/international/fulfillment":
+		s, _, ok := h.requireRole(w, r, "super_admin")
+		if ok {
+			h.mobileInternationalFulfillment(w, r, s)
+		}
+		return
 	case path == "/ops/users":
 		s, _, ok := h.requireRole(w, r, "super_admin")
 		if ok {

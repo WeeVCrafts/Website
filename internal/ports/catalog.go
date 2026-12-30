@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/wecratfs/commerce/internal/domain/catalog"
+	commerce "github.com/wecratfs/commerce/internal/domain/commerce"
 )
 
 type ProductRepository interface {
@@ -24,6 +25,12 @@ type ProductSearchOptionsRepository interface {
 	SearchWithOptions(ctx context.Context, options ProductSearchOptions) ([]catalog.Product, int, error)
 }
 
+// DestinationPricingRepository applies an already-approved country retail
+// price after catalogue matching. It never creates or approves a listing.
+type DestinationPricingRepository interface {
+	ApplyDestinationPricing(context.Context, []catalog.Product, string) error
+}
+
 // ProductSearchFacetsRepository is an additive read capability. Facets are
 // advisory navigation data and never replace PostgreSQL product hydration.
 type ProductSearchFacetsRepository interface {
@@ -31,7 +38,10 @@ type ProductSearchFacetsRepository interface {
 }
 
 type ProductSearchOptions struct {
-	SkipFacets                   bool // Server-rendered sections only consume products and totals.
+	SkipFacets bool // Server-rendered sections only consume products and totals.
+	// DestinationCountry scopes public listings. India is the default and the
+	// US path requires an individually approved international listing.
+	DestinationCountry           string
 	Featured                     bool
 	MinPriceCents, MaxPriceCents int64
 	ProductIDs                   []int64
@@ -70,4 +80,24 @@ type SearchObserver interface {
 type ApprovedIndexSource interface {
 	ListApprovedForIndex(ctx context.Context) ([]SearchDocument, error)
 	FindApprovedForIndex(ctx context.Context, productID int64) (*SearchDocument, error)
+}
+
+// InternationalCommerceStore owns seller export metadata and Super Admin
+// approval. It is intentionally separate from public catalogue search so an
+// unapproved product cannot leak into the US catalogue.
+type InternationalCommerceStore interface {
+	ListInternationalListings(context.Context, int64, string) ([]commerce.InternationalListing, error)
+	SaveInternationalListing(context.Context, int64, int64, commerce.InternationalListingInput) (commerce.InternationalListing, error)
+	RecommendInternationalRetailPrice(context.Context, int64, int64, commerce.RetailPriceRecommendationRequest) (commerce.InternationalListing, error)
+	ReviewInternationalListing(context.Context, int64, int64, string, string) error
+	VerifyInternationalHandover(context.Context, int64, string, int64, string) error
+	UpdateInternationalFulfillment(context.Context, int64, commerce.InternationalFulfillmentUpdate) error
+}
+
+// InternationalCommerceControlsStore is intentionally additive so existing
+// listing stores and test doubles remain compatible while Super Admin controls
+// gain a dedicated, audited persistence seam.
+type InternationalCommerceControlsStore interface {
+	GetInternationalCommerceSettings(context.Context) (commerce.InternationalCommerceSettings, error)
+	SaveInternationalCommerceSettings(context.Context, int64, commerce.InternationalCommerceSettings) error
 }

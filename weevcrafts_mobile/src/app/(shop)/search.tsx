@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getPublicCategories, type Sort } from '@/api/catalog';
 import { CatalogGrid, useCatalog } from '@/features/catalog';
+import { usePreferredCountry } from '@/features/catalog/catalog-data';
 import { hapticSelection } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 import { Action, ChipBar, SheetModal } from '@/features/workspace/ui';
@@ -27,6 +28,7 @@ export default function SearchScreen() {
   const [stocked, setStocked] = useState(false);
   const [category, setCategory] = useState<string>('');
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [country, setCountry] = usePreferredCountry();
 
   const categoriesQuery = useQuery({
     queryKey: ['public-categories'],
@@ -39,7 +41,7 @@ export default function SearchScreen() {
     return () => clearTimeout(timer);
   }, [draft]);
 
-  const result = useCatalog(query, sort === 'relevance' ? undefined : sort, category || undefined, price || undefined, stocked);
+  const result = useCatalog(query, sort === 'relevance' ? undefined : sort, category || undefined, price || undefined, stocked, country);
   const categories = categoriesQuery.data ?? [];
   const activeFilterCount = Number(Boolean(category)) + Number(Boolean(price)) + Number(stocked);
   const clearFilters = () => {
@@ -82,6 +84,14 @@ export default function SearchScreen() {
         </View>
 
         <View style={styles.controlRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Showing ${country === 'US' ? 'United States' : 'India'} catalogue. Tap to switch country`}
+            onPress={() => setCountry(country === 'IN' ? 'US' : 'IN')}
+            style={styles.countryButton}
+          >
+            <Text style={styles.countryLabel}>{country === 'IN' ? 'INR · India' : 'USD · US'}</Text>
+          </Pressable>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={styles.chips}>
           {sorts.slice(0, 2).map((option) => {
             const active = sort === option.value;
@@ -150,11 +160,11 @@ export default function SearchScreen() {
           onChange={(value) => setPrice(value === 'all' ? '' : value)}
           options={[
             { label: 'Any price', value: 'all' },
-            { label: 'Under ₹1,000', value: 'under-1000' },
-            { label: 'Under ₹1,500', value: 'under-1500' },
-            { label: '₹1,000 – ₹2,500', value: '1000-2500' },
-            { label: '₹2,500 – ₹5,000', value: '2500-5000' },
-            { label: '₹5,000+', value: 'over-5000' },
+            { label: country === 'US' ? 'Under $10' : 'Under ₹1,000', value: 'under-1000' },
+            { label: country === 'US' ? 'Under $15' : 'Under ₹1,500', value: 'under-1500' },
+            { label: country === 'US' ? '$10 – $25' : '₹1,000 – ₹2,500', value: '1000-2500' },
+            { label: country === 'US' ? '$25 – $50' : '₹2,500 – ₹5,000', value: '2500-5000' },
+            { label: country === 'US' ? '$50+' : '₹5,000+', value: 'over-5000' },
           ]}
         />
         <Pressable
@@ -205,6 +215,8 @@ const styles = StyleSheet.create({
   },
   chips: { gap: 8, paddingVertical: 2 },
   controlRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  countryButton: { minHeight: 44, justifyContent: 'center', borderRadius: 999, paddingHorizontal: 11, backgroundColor: colors.surfaceSoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  countryLabel: { color: colors.forest, fontFamily: fonts.strong, fontSize: 11.5 },
   chip: {
     minHeight: 44,
     justifyContent: 'center',

@@ -39,7 +39,7 @@ func (s *OrderService) Create(ctx context.Context, userID int64, orderNumber str
 	if record.AmountCents < 100 {
 		return domaincommerce.PaymentIntent{}, ErrPaymentAmountTooSmall
 	}
-	if record.Provider == "razorpay" && record.ProviderOrderID == "" && record.PaymentStatus == "created" {
+	if record.Provider != "" && record.ProviderOrderID == "" && record.PaymentStatus == "created" {
 		if gateway, ok := s.gateway.(ports.PaymentOrderLookupGateway); ok {
 			repository, ok := s.repository.(ports.PaymentCreationRepository)
 			if !ok {
@@ -89,6 +89,7 @@ func (s *OrderService) Create(ctx context.Context, userID int64, orderNumber str
 		return domaincommerce.PaymentIntent{}, ports.ErrPaymentState
 	}
 	providerOrder, err := s.gateway.CreateOrder(ctx, ports.PaymentOrderRequest{
+		Provider:    record.Provider,
 		Reference:   record.OrderNumber,
 		AmountCents: record.AmountCents,
 		Currency:    record.Currency,

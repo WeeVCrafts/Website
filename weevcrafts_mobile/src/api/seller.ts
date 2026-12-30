@@ -133,10 +133,32 @@ export type SellerProductDraft = {
   category_name: string;
   delivery_label?: string;
   returnable?: boolean;
+  customization_required?: boolean;
   return_window_days?: number;
   variant_count?: number;
   price_min_cents?: number;
   price_max_cents?: number;
+};
+
+export type InternationalListing = {
+  product_id: number;
+  product_name?: string;
+  seller_name?: string;
+  country_code: string;
+  status: string;
+  export_purchase_price_minor: number;
+  export_currency: string;
+  retail_price_minor: number;
+  retail_currency: string;
+  hs_code?: string;
+  origin_country?: string;
+  materials?: string;
+  customs_description?: string;
+  dimensions?: { length_mm?: number; width_mm?: number; height_mm?: number; weight_g?: number };
+  restricted_item?: boolean;
+  restriction_reason?: string;
+  delivery_promise_days?: number;
+  rejection_reason?: string;
 };
 
 export type SellerInventoryRow = {

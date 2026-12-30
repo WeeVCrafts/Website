@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,10 +16,11 @@ import (
 
 type ProductRepository struct {
 	queries *generated.Queries
+	pool    *pgxpool.Pool
 }
 
 func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
-	return &ProductRepository{queries: generated.New(pool)}
+	return &ProductRepository{queries: generated.New(pool), pool: pool}
 }
 
 func NewProductRepositoryFromQueries(queries *generated.Queries) *ProductRepository {
@@ -54,6 +56,7 @@ func (r *ProductRepository) ListApproved(ctx context.Context, categorySlug strin
 			ImageURL:       row.ImageUrl,
 			Swatches:       row.Swatches,
 			Available:      int(row.AvailableQuantity),
+			Currency:       "INR",
 		})
 	}
 	return products, nil
@@ -85,5 +88,44 @@ func (r *ProductRepository) GetApprovedBySlug(ctx context.Context, slug string) 
 		ImageURL:       row.ImageUrl,
 		Swatches:       row.Swatches,
 		Available:      int(row.AvailableQuantity),
+		Currency:       "INR",
 	}, nil
+}
+
+func (r *ProductRepository) ApplyDestinationPricing(ctx context.Context, products []catalog.Product, country string) error {
+	for i := range products {
+		products[i].Currency = "INR"
+	}
+	if r.pool == nil || !strings.EqualFold(strings.TrimSpace(country), "US") || len(products) == 0 {
+		return nil
+	}
+	ids := make([]int64, 0, len(products))
+	for _, product := range products {
+		ids = append(ids, product.ID)
+	}
+	rows, err := r.pool.Query(ctx, `SELECT product_id,retail_price_minor FROM international_product_listings WHERE country_code='US' AND status='approved' AND retail_price_minor>0 AND product_id=ANY($1::bigint[])`, ids)
+	if err != nil {
+		return fmt.Errorf("load destination prices: %w", err)
+	}
+	defer rows.Close()
+	prices := make(map[int64]int64, len(ids))
+	for rows.Next() {
+		var id, price int64
+		if err := rows.Scan(&id, &price); err != nil {
+			return err
+		}
+		prices[id] = price
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range products {
+		if price, ok := prices[products[i].ID]; ok {
+			products[i].PriceCents = price
+			products[i].CompareAtCents = 0
+			products[i].HasCompareAt = false
+			products[i].Currency = "USD"
+		}
+	}
+	return nil
 }

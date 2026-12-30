@@ -28,11 +28,13 @@ type PolicySettings struct {
 	PilotUserID, PilotVariantID, PilotOrderID int64
 }
 type PolicyClaim struct {
-	ID, ItemID, SellerID, AmountCents, FeeCents, ReplacementPackageID                                           int64
-	Quantity                                                                                                    int
-	Kind, Resolution, Status, Reason, EvidenceException, InspectionNote, ReturnAWB, ReturnCourier, ReturnStatus string
-	SubmittedAt                                                                                                 time.Time
-	Evidence                                                                                                    []ClaimEvidence
+	ID, ItemID, SellerID, AmountCents, FeeCents, ReplacementPackageID                                                                 int64
+	RecoveryValueCents, ReturnShippingCostCents                                                                                       int64
+	Quantity                                                                                                                          int
+	Kind, Resolution, Status, Reason, EvidenceException, InspectionNote, ReturnAWB, ReturnCourier, ReturnStatus, ReturnDecisionReason string
+	PhysicalReturnRequired                                                                                                            bool
+	SubmittedAt                                                                                                                       time.Time
+	Evidence                                                                                                                          []ClaimEvidence
 }
 type ClaimEvidence struct {
 	ID                    int64

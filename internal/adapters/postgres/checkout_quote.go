@@ -31,7 +31,7 @@ func shippingSupport(subtotal, coupon int64, freeShipping bool, decisions []deli
 
 // checkoutDiscount is shared by preview and transactional order placement.
 // Placement locks coupon counters before validating their remaining capacity.
-func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cartID, shipping int64, code string, lock bool) (couponID, promotionID, discount int64, freeShipping bool, err error) {
+func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cartID, shipping int64, code, country string, lock bool) (couponID, promotionID, discount int64, freeShipping bool, err error) {
 	if code == "" {
 		return
 	}
@@ -54,7 +54,11 @@ func checkoutDiscount(ctx context.Context, q catalogProductQuerier, userID, cart
 		return
 	}
 	var eligible int64
-	err = q.QueryRow(ctx, `SELECT COALESCE(SUM(ci.quantity*pv.price_cents),0) FROM cart_items ci JOIN product_variants pv ON pv.id=ci.variant_id JOIN promotions p ON p.id=$2
+	priceExpr := "pv.price_cents"
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		priceExpr = "COALESCE((SELECT ipl.retail_price_minor FROM international_product_listings ipl WHERE ipl.product_id=pv.product_id AND ipl.country_code='US' AND ipl.status='approved' AND ipl.retail_price_minor>0 ORDER BY ipl.updated_at DESC LIMIT 1),0)"
+	}
+	err = q.QueryRow(ctx, `SELECT COALESCE(SUM(ci.quantity*`+priceExpr+`),0) FROM cart_items ci JOIN product_variants pv ON pv.id=ci.variant_id JOIN promotions p ON p.id=$2
 	 WHERE ci.cart_id=$1 AND (p.targeting_mode='all'
 	 OR EXISTS(SELECT 1 FROM promotion_products WHERE promotion_id=$2 AND product_id=pv.product_id))`, cartID, promotionID).Scan(&eligible)
 	if err != nil {
@@ -89,21 +93,46 @@ func (r *CommerceRepository) QuoteOrder(ctx context.Context, userID, cartID int6
 func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, cartID int64, coupon, pin string) (domaincommerce.CheckoutQuote, error) {
 	var quote domaincommerce.CheckoutQuote
 	quote.CartID = cartID
-	if domaincommerce.ExpeditedMakers(ctx) != "" && (pin == "" || !r.LiveDeliveryRates()) {
+	country := domaincommerce.DeliveryCountry(ctx)
+	if !r.internationalCheckoutAllowed(country) {
+		return quote, errors.Join(ports.ErrCheckoutEligibility, domaincommerce.ErrInternationalCheckoutUnavailable)
+	}
+	quote.DestinationCountry = country
+	quote.Currency = "INR"
+	domesticLiveRates := country == "IN" && r.LiveDeliveryRates()
+	if domaincommerce.ExpeditedMakers(ctx) != "" && (pin == "" || !domesticLiveRates) {
 		return quote, ports.ErrQuoteChanged
 	}
-	if domaincommerce.DeliveryBy(ctx) != "" && (pin == "" || !r.LiveDeliveryRates()) {
+	if domaincommerce.DeliveryBy(ctx) != "" && (pin == "" || !domesticLiveRates) {
 		return quote, ports.ErrDeliveryDateUnavailable
 	}
 	err := WithinTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		var internationalSettings domaincommerce.InternationalCommerceSettings
+		if country == "US" {
+			if err := tx.QueryRow(ctx, `SELECT us_enabled,emergency_disabled,payment_provider,fx_source,fx_rate_micros,ddp_currency,ddp_provider,ddp_guaranteed,seller_settlement_currency,duty_minor,tax_minor,brokerage_minor FROM international_commerce_settings WHERE singleton`).Scan(&internationalSettings.USEnabled, &internationalSettings.EmergencyDisabled, &internationalSettings.PaymentProvider, &internationalSettings.FXSource, &internationalSettings.FXRateMicros, &internationalSettings.DDPCurrency, &internationalSettings.DDPProvider, &internationalSettings.DDPGuaranteed, &internationalSettings.SellerSettlementCurrency, &internationalSettings.DutyMinor, &internationalSettings.TaxMinor, &internationalSettings.BrokerageMinor); err != nil {
+				return err
+			}
+			if !internationalSettings.USEnabled || internationalSettings.EmergencyDisabled {
+				return errors.Join(ports.ErrCheckoutEligibility, domaincommerce.ErrInternationalCheckoutUnavailable)
+			}
+			if err := internationalSettings.Validate(); err != nil {
+				return err
+			}
+			quote.Currency = internationalSettings.DDPCurrency
+		}
 		revision, e := readPlacementPolicy(ctx, tx)
 		if e != nil {
 			return e
 		}
 		quote.PolicyRevision = revision.ID
-		err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(ci.quantity*pv.price_cents),0),COALESCE(SUM(ci.quantity),0),
-	 COALESCE(string_agg(ci.variant_id::text||':'||ci.quantity::text||':'||pv.price_cents::text, ',' ORDER BY ci.variant_id),''),
-	 COALESCE(BOOL_AND(COALESCE(p.status='approved' AND s.status='active' AND pv.status='active',false) AND COALESCE(i.available_quantity,0)>=ci.quantity),false)
+		priceExpr := "pv.price_cents"
+		availabilityExpr := "COALESCE(p.status='approved' AND s.status='active' AND pv.status='active',false)"
+		if country == "US" {
+			priceExpr = "COALESCE((SELECT ipl.retail_price_minor FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code='US' AND ipl.status='approved' AND ipl.retail_price_minor>0 ORDER BY ipl.updated_at DESC LIMIT 1),0)"
+		}
+		err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(ci.quantity*`+priceExpr+`),0),COALESCE(SUM(ci.quantity),0),
+	 COALESCE(string_agg(ci.variant_id::text||':'||ci.quantity::text||':'||(`+priceExpr+`)::text, ',' ORDER BY ci.variant_id),''),
+	 COALESCE(BOOL_AND(`+availabilityExpr+` AND COALESCE(i.available_quantity,0)>=ci.quantity),false)
 	 FROM carts c JOIN cart_items ci ON ci.cart_id=c.id JOIN product_variants pv ON pv.id=ci.variant_id
 	 JOIN products p ON p.id=pv.product_id LEFT JOIN sellers s ON s.id=p.seller_id LEFT JOIN inventory_stock i ON i.variant_id=pv.id
 	 WHERE c.id=$1 AND c.user_id=$2 AND c.status='active' AND c.expires_at>NOW()`, cartID, userID).Scan(&quote.SubtotalCents, &quote.ItemCount, &quote.CartItemsKey, &quote.Available)
@@ -112,6 +141,15 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 		}
 		if quote.ItemCount == 0 {
 			return ports.ErrCartNotFound
+		}
+		if country == "US" {
+			var listingMissing bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cart_items ci JOIN product_variants pv ON pv.id=ci.variant_id JOIN products p ON p.id=pv.product_id WHERE ci.cart_id=$1 AND NOT EXISTS(SELECT 1 FROM international_product_listings ipl WHERE ipl.product_id=p.id AND ipl.country_code='US' AND ipl.status='approved' AND ipl.retail_price_minor>0))`, cartID).Scan(&listingMissing); err != nil {
+				return err
+			}
+			if listingMissing {
+				return domaincommerce.ErrInternationalListingUnavailable
+			}
 		}
 		if !quote.Available {
 			return ports.ErrInsufficientStock
@@ -127,14 +165,32 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 		if strings.TrimSpace(coupon) != "" && !revision.Config.Settings.Features.Coupons {
 			return ports.ErrCouponInvalid
 		}
-		if !r.LiveDeliveryRates() {
-			quote.ShippingCents = revision.Config.Settings.Policy.Shipping(quote.SubtotalCents)
+		if !domesticLiveRates {
+			var available bool
+			quote.ShippingCents, available = revision.Config.Settings.Policy.ShippingForCountry(country, quote.SubtotalCents)
+			if !available {
+				return ports.ErrDeliveryUnavailable
+			}
+			if country == "US" {
+				quote.CheckoutDelivery.State = "confirmed"
+				quote.CheckoutDelivery.TransitDays = 10
+				shippingUSD, ddpErr := domaincommerce.ConvertINRMinorToUSDMinor(quote.ShippingCents, internationalSettings.FXRateMicros)
+				if ddpErr != nil {
+					return ddpErr
+				}
+				quote.ShippingCents = shippingUSD
+				ddp, ddpErr := domaincommerce.NewDDPBreakdown(internationalSettings.DDPCurrency, shippingUSD, internationalSettings.DutyMinor, internationalSettings.TaxMinor, internationalSettings.BrokerageMinor)
+				if ddpErr != nil {
+					return ddpErr
+				}
+				quote.DDP = &ddp
+			}
 		}
-		if pin != "" && !revision.Config.Settings.Policy.Serves(pin) {
+		if country == "IN" && pin != "" && !revision.Config.Settings.Policy.Serves(pin) {
 			return ports.ErrDeliveryUnavailable
 		}
 		var priced []deliveryDecision
-		if r.delivery != nil && pin != "" {
+		if r.delivery != nil && pin != "" && domesticLiveRates {
 			lines, err := checkoutDeliveryLines(ctx, tx, userID, cartID, false)
 			if err != nil {
 				return err
@@ -157,12 +213,12 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 			if err != nil {
 				return err
 			}
-			if r.LiveDeliveryRates() {
+			if domesticLiveRates {
 				r.delivery.compareShipping(ctx, lines, decisions, r.deliveryProfiles(lines), pin)
 			}
 			quote.CheckoutDelivery = summarizeCheckoutDelivery(decisions)
 			addParcelDetails(&quote.CheckoutDelivery, lines, decisions)
-			if r.LiveDeliveryRates() {
+			if domesticLiveRates {
 				priced = decisions
 				quote.ShippingCents, err = checkoutDeliveryCharge(decisions)
 				if err != nil {
@@ -183,12 +239,16 @@ func (r *CommerceRepository) QuoteOrderForDelivery(ctx context.Context, userID, 
 				}
 			}
 		}
-		quote.ShippingPending = r.LiveDeliveryRates() && pin == ""
+		quote.ShippingPending = domesticLiveRates && pin == ""
 		var freeShipping bool
-		_, _, quote.DiscountCents, freeShipping, err = checkoutDiscount(ctx, tx, userID, cartID, quote.ShippingCents, strings.TrimSpace(coupon), false)
+		_, _, quote.DiscountCents, freeShipping, err = checkoutDiscount(ctx, tx, userID, cartID, quote.ShippingCents, strings.TrimSpace(coupon), country, false)
 		quote.ShippingSupportCents = shippingSupport(quote.SubtotalCents, quote.DiscountCents, freeShipping, priced)
 		quote.DiscountCents += quote.ShippingSupportCents
-		quote.TotalCents = quote.SubtotalCents + quote.ShippingCents - quote.DiscountCents
+		shippingTotal := quote.ShippingCents
+		if quote.DDP != nil {
+			shippingTotal = quote.DDP.TotalMinor
+		}
+		quote.TotalCents = quote.SubtotalCents + shippingTotal - quote.DiscountCents
 		if err == nil {
 			quote.CreditAvailableCents, err = creditAvailable(ctx, tx, userID)
 			if domaincommerce.UsesStoreCredit(ctx) {

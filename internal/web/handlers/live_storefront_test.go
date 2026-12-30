@@ -56,6 +56,20 @@ func TestStorefrontMoneyPreservesMinorUnits(t *testing.T) {
 	}
 }
 
+func TestProjectCustomerVariantPricesUsesApprovedUSDListing(t *testing.T) {
+	variants := []viewmodels.ProductVariant{{
+		PriceCents: "12500", Price: "INR 125.00", CompareAtCents: "15000",
+		CompareAt: "INR 150.00", Discount: "17% OFF", HasCompareAt: true,
+	}}
+	projectCustomerVariantPrices(variants, viewmodels.Product{Currency: "USD", PriceCents: 2499, Price: "USD 24.99"})
+	if variants[0].PriceCents != "2499" || variants[0].Price != "USD 24.99" {
+		t.Fatalf("projected price = (%q, %q), want approved USD listing", variants[0].PriceCents, variants[0].Price)
+	}
+	if variants[0].HasCompareAt || variants[0].CompareAtCents != "0" || variants[0].CompareAt != "" || variants[0].Discount != "" {
+		t.Fatalf("projected compare-at fields = %+v, want cleared destination fields", variants[0])
+	}
+}
+
 func TestGuestCartHashUsesOpaqueCookieValue(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/cart", nil)
 	request.AddCookie(&http.Cookie{Name: guestCartCookieName, Value: "opaque-guest-token"})
@@ -88,6 +102,24 @@ func TestCustomerPagesUseTheSharedStorefront(t *testing.T) {
 		if handler.ownsRoute(path) {
 			t.Errorf("ownsRoute(%q) = true, want non-storefront route to remain outside customer shell", path)
 		}
+	}
+}
+
+func TestStorefrontCountryUsesCloudflareOnlyAsDefault(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/?country_code=IN", nil)
+	request.Header.Set("CF-IPCountry", "US")
+	if got := storefrontCountry(request); got != "IN" {
+		t.Fatalf("explicit country selector = %q, want IN", got)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("CF-IPCountry", "US")
+	if got := storefrontCountry(request); got != "US" {
+		t.Fatalf("Cloudflare country default = %q, want US", got)
+	}
+	request = httptest.NewRequest(http.MethodGet, "/", nil)
+	request.Header.Set("CF-IPCountry", "ZZ")
+	if got := storefrontCountry(request); got != "IN" {
+		t.Fatalf("unsupported Cloudflare country = %q, want IN fallback", got)
 	}
 }
 

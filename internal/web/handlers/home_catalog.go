@@ -37,6 +37,7 @@ func (h *LiveStorefrontHandler) loadHomeCatalog(r *http.Request, p *viewmodels.C
 		section.options.SkipFacets = true
 		section.options.InStock = true
 		section.options.DatabaseOnly = true
+		section.options.DestinationCountry = storefrontCountry(r)
 		products, _, _, err := h.search.SearchWithFilters(r.Context(), section.options)
 		if err != nil {
 			return err

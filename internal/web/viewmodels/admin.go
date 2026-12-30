@@ -434,6 +434,7 @@ type SellerProductForm struct {
 	Variants                                                                                                 []ProductVariant
 	Media                                                                                                    []ProductMedia
 	ProductType                                                                                              string
+	CustomizationRequired                                                                                    bool
 	CraftAttributes                                                                                          map[string]string
 	CategorySchemas                                                                                          []CategoryAttributeOption
 	AutoSaveEndpoint, ReorderEndpoint, PrimaryEndpoint                                                       string

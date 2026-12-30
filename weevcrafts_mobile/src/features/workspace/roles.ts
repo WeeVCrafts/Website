@@ -20,6 +20,7 @@ const sections = {
   fulfillment: 'Fulfillment',
   packaging: 'Packing assistant',
   sellerCatalog: 'My listings',
+  sellerInternational: 'US export catalogue',
   sellerInventory: 'Inventory',
   sellerConfirmations: 'Company confirmations',
   sellerSupport: 'Seller support',
@@ -59,6 +60,7 @@ const sections = {
   emails: 'Email delivery history',
   audit: 'Audit log',
   systemHealth: 'System health',
+  internationalCommerce: 'International commerce',
 } as const;
 
 export type Section = keyof typeof sections;
@@ -93,6 +95,7 @@ const workspaces = {
       'fulfillment',
       'packaging',
       'sellerCatalog',
+      'sellerInternational',
       'sellerInventory',
       'sellerConfirmations',
       'sellerReturns',
@@ -175,6 +178,7 @@ const workspaces = {
       'emails',
       'audit',
       'systemHealth',
+      'internationalCommerce',
       'profile',
       'notifications',
       'sessions',

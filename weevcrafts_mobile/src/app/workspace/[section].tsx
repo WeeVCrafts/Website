@@ -61,6 +61,8 @@ import {
   SellerSetupScreen,
   SellerSupportScreen,
 } from '@/features/workspace/seller';
+import { SellerInternationalScreen } from '@/features/workspace/international';
+import { InternationalCommerceScreen } from '@/features/workspace/international-ops';
 import { useAccount } from '@/features/workspace/session';
 import { Action, Card, Copy, Loading, Subheading, WorkspacePage } from '@/features/workspace/ui';
 
@@ -86,6 +88,7 @@ const screens: Record<Section, ComponentType> = {
   fulfillment: SellerFulfillment,
   packaging: PackagingAssistant,
   sellerCatalog: SellerCatalogScreen,
+  sellerInternational: SellerInternationalScreen,
   sellerInventory: SellerInventoryScreen,
   sellerConfirmations: SellerConfirmationsScreen,
   sellerSupport: SellerSupportScreen,
@@ -125,6 +128,7 @@ const screens: Record<Section, ComponentType> = {
   emails: EmailHistoryScreen,
   audit: AuditLogScreen,
   systemHealth: SystemHealthScreen,
+  internationalCommerce: InternationalCommerceScreen,
 };
 
 let lastWorkspaceReport = 0;

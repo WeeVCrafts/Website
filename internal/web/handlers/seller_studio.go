@@ -542,7 +542,9 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 	if h.pool == nil {
 		return
 	}
-	page.CommissionRateLabel = "15%"
+	// Commission rules remain available to operations for future policy changes,
+	// but seller-facing pages hide the current zero-commission policy.
+	page.CommissionRateLabel = ""
 	page.ViewMode = "list"
 	if r.URL.Query().Get("view") == "grid" {
 		page.ViewMode = "grid"
@@ -588,7 +590,7 @@ func (h *LivePortalHandler) enrichSellerStudioPage(r *http.Request, page *viewmo
 		h.loadSellerAddresses(r, page, studio, sellerID)
 	case "earnings":
 		page.Title = "Earnings & Payouts"
-		page.Subtitle = "Track sales, transparent 15% marketplace fees, and payout settlements."
+		page.Subtitle = "Track sales, delivery charges, and payout settlements."
 		h.loadSellerBankAccount(r, page, studio, sellerID)
 		h.loadSellerControlMetrics(r, page, studio, sellerID)
 		h.enrichEarningsPage(r, page, sellerID)

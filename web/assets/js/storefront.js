@@ -96,7 +96,16 @@
     "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
   })[char]);
   const money = (cents) => "INR " + (Number(cents || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const checkoutMoney = (cents) => "₹" + (Number(cents || 0) / 100).toLocaleString("en-IN", { useGrouping: false, minimumFractionDigits: Number(cents) % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 });
+  let checkoutQuoteCurrency = "INR";
+  const checkoutMoney = (cents, currency = checkoutQuoteCurrency) => {
+    const value = Number(cents || 0) / 100;
+    const usd = currency === "USD";
+    return (usd ? "$" : "₹") + value.toLocaleString(usd ? "en-US" : "en-IN", {
+      useGrouping: false,
+      minimumFractionDigits: Number(cents) % 100 === 0 ? 0 : 2,
+      maximumFractionDigits: 2
+    });
+  };
   const unwrap = (value) => value && Object.prototype.hasOwnProperty.call(value, "data") ? value.data : value;
 
   function notice(message, error) {
@@ -713,8 +722,9 @@
         cost.textContent = "Unavailable";
         return;
       }
-      cost.textContent = checkoutMoney(quote.shipping_cents - (quote.shipping_support_cents || 0));
-      total.textContent = checkoutMoney(quote.total_cents);
+      const currency = quote?.currency === "USD" ? "USD" : "INR";
+      cost.textContent = checkoutMoney(quote.shipping_cents - (quote.shipping_support_cents || 0), currency);
+      total.textContent = checkoutMoney(quote.total_cents, currency);
       status.textContent = "Checkout confirms the delivery fee.";
     } catch (_) {
       if (request.signal.aborted || !form.isConnected) return;
@@ -724,6 +734,7 @@
   });
 
   function resetCheckoutShipping() {
+    checkoutQuoteCurrency = "INR";
     quotedShippingPIN = "";
     document.querySelectorAll("[data-shipping-support]").forEach(row => { row.hidden = true; });
     reviewedDeliveryBy = "";
@@ -736,6 +747,8 @@
       element.textContent = element.hasAttribute("data-quote-shipping") ? "Calculated with your PIN" : "—";
       delete element.dataset.cents;
     });
+    const ddp = document.querySelector("[data-quote-ddp]");
+    if (ddp) ddp.hidden = true;
     const payLabel = document.querySelector("[data-checkout-pay-label]");
     if (payLabel) payLabel.textContent = "Review total to pay";
   }
@@ -834,8 +847,10 @@
     }
     if (feedback) {
       const assisted = quote?.delivery_state === "assisted";
+      const ddp = quote?.destination_country === "US" && quote?.delivery_state === "confirmed";
       feedback.textContent = assisted
         ? "A live delivery estimate is unavailable. You can continue with assisted delivery."
+        : ddp ? "DDP delivery confirmed. Import duties and delivery charges are included in this total."
         : estimate || (quote?.delivery_state === "confirmed" ? "Delivery is available to this PIN." : "");
     }
   }
@@ -892,10 +907,11 @@
     const pinField = document.querySelector('#checkout-address-form [name="postal_code"]');
     const pin = pinField?.value.trim() || '';
     const useCredit=!!document.querySelector('[name="use_store_credit"]')?.checked;
+    const country = (document.querySelector('#checkout-address-form [name="country_code"]')?.value || "IN").toUpperCase();
     const deliveryBy = deliveryByField()?.value || "";
     const speed = pin && !deliveryBy ? checkoutDeliverySpeed : "standard";
     const makers = Array.from(expeditedMakers).sort().join(",");
-    const query = new URLSearchParams({coupon_code: code, use_store_credit: String(useCredit), delivery_speed: speed});
+    const query = new URLSearchParams({coupon_code: code, use_store_credit: String(useCredit), delivery_speed: speed, country_code: country});
     if (pin) query.set("postal_code", pin);
     if (makers) query.set("expedited_makers", makers);
     if (deliveryBy) query.set("delivery_by", deliveryBy);
@@ -912,6 +928,7 @@
     if (makers !== Array.from(expeditedMakers).sort().join(",") || pin !== (pinField?.value.trim() || "") ||
         code !== (document.getElementById("checkout-coupon-code")?.value.trim() || "") ||
         useCredit !== !!document.querySelector('[name="use_store_credit"]')?.checked ||
+        country !== (document.querySelector('#checkout-address-form [name="country_code"]')?.value || "IN").toUpperCase() ||
         deliveryBy !== (deliveryByField()?.value || "") ||
         (pin && !deliveryBy && speed !== checkoutDeliverySpeed)) {
       throw new Error("Your checkout details changed. Check the current details and try again.");
@@ -923,6 +940,7 @@
       throw error;
     }
     const quote = unwrap(body);
+    checkoutQuoteCurrency = quote?.currency === "USD" ? "USD" : "INR";
     const layout = document.querySelector("[data-checkout-item-count]");
     if (layout && (quote.cart_items_key
       ? quote.cart_items_key !== layout.dataset.checkoutItemsKey
@@ -953,6 +971,17 @@
     for (const field of ["subtotal", "shipping", "discount", "total"]) {
       const elements = document.querySelectorAll("[data-quote-" + field + "]");
       elements.forEach((element) => { element.textContent = checkoutMoney(quote[field + "_cents"] - (field === "discount" ? support : 0)); element.dataset.cents = String(quote[field + "_cents"]); });
+    }
+    const ddp = quote?.ddp;
+    const ddpRow = document.querySelector("[data-quote-ddp]");
+    if (ddpRow) {
+      const isUSD = checkoutQuoteCurrency === "USD" && ddp;
+      ddpRow.hidden = !isUSD;
+      if (isUSD) {
+        ddpRow.querySelector("[data-quote-ddp-duty]").textContent = checkoutMoney(ddp.duty_minor);
+        ddpRow.querySelector("[data-quote-ddp-tax]").textContent = checkoutMoney(ddp.tax_minor);
+        ddpRow.querySelector("[data-quote-ddp-brokerage]").textContent = checkoutMoney(ddp.brokerage_minor);
+      }
     }
     const discountRow = document.querySelector("[data-checkout-discount-row]");
     if (discountRow) discountRow.hidden = quote.discount_cents <= support;
@@ -1320,6 +1349,28 @@
     const checkoutAddressForm = document.getElementById("checkout-address-form");
     if (checkoutAddressForm) {
       const liveRates = !!document.querySelector("[data-checkout-live-rates]");
+      const countryField = checkoutAddressForm.elements.namedItem("country_code");
+      const postalField = checkoutAddressForm.elements.namedItem("postal_code");
+      const stateField = checkoutAddressForm.elements.namedItem("state");
+      const applyCountryFields = () => {
+        const us = (countryField?.value || "IN").toUpperCase() === "US";
+        if (postalField) {
+          postalField.pattern = us ? "[0-9]{5}(-[0-9]{4})?" : "[1-9][0-9]{5}";
+          postalField.minLength = us ? 5 : 6;
+          postalField.maxLength = us ? 10 : 6;
+          postalField.title = us ? "Enter a valid five or nine-digit US ZIP code" : "Enter a valid six-digit Indian PIN code";
+          postalField.inputMode = "numeric";
+        }
+        if (stateField) stateField.removeAttribute("list");
+        if (!us && stateField) stateField.setAttribute("list", "indian-states");
+      };
+      countryField?.addEventListener("change", () => {
+        applyCountryFields();
+        resetCheckoutShipping();
+        updateCheckoutDelivery(null);
+        updateSummary();
+      });
+      applyCountryFields();
       const updateSummary = function () {
         const values = formData(checkoutAddressForm);
         if (liveRates && quotedShippingPIN && quotedShippingPIN !== (values.postal_code || "").trim()) {
@@ -1384,7 +1435,7 @@
           city: option.dataset.city,
           state: option.dataset.state,
           postal_code: option.dataset.postalCode,
-          country_code: "IN"
+          country_code: option.dataset.countryCode || "IN"
         };
         for (const [name, value] of Object.entries(fields)) {
           const field = form.elements.namedItem(name);

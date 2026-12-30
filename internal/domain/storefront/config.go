@@ -159,13 +159,17 @@ type Features struct {
 	Coupons   bool `json:"coupons"`
 }
 type Policy struct {
-	RestrictPayments  bool     `json:"restrict_payments"`
-	ShippingCents     int64    `json:"shipping_cents"`
-	FreeShippingCents int64    `json:"free_shipping_cents"`
-	PINRestricted     bool     `json:"pin_restricted"`
-	PINCodes          []string `json:"pin_codes"`
-	ReturnDays        int      `json:"return_days"` // zero preserves legacy eligibility
-	Payments          []string `json:"payments"`    // empty preserves configured options
+	RestrictPayments  bool  `json:"restrict_payments"`
+	ShippingCents     int64 `json:"shipping_cents"`
+	FreeShippingCents int64 `json:"free_shipping_cents"`
+	// InternationalShippingCents is the customer-paid DDP delivery amount for
+	// supported international destinations. It stays in the marketplace's
+	// settlement minor unit until a currency-specific checkout is selected.
+	InternationalShippingCents int64    `json:"international_shipping_cents"`
+	PINRestricted              bool     `json:"pin_restricted"`
+	PINCodes                   []string `json:"pin_codes"`
+	ReturnDays                 int      `json:"return_days"` // zero preserves legacy eligibility
+	Payments                   []string `json:"payments"`    // empty preserves configured options
 }
 
 func (p Policy) Shipping(subtotal int64) int64 {
@@ -173,6 +177,18 @@ func (p Policy) Shipping(subtotal int64) int64 {
 		return 0
 	}
 	return p.ShippingCents
+}
+func (p Policy) ShippingForCountry(country string, subtotal int64) (int64, bool) {
+	if country == "US" {
+		if p.InternationalShippingCents <= 0 {
+			return 0, false
+		}
+		return p.InternationalShippingCents, true
+	}
+	if country != "IN" {
+		return 0, false
+	}
+	return p.Shipping(subtotal), true
 }
 func (p Policy) Serves(pin string) bool { return !p.PINRestricted || slices.Contains(p.PINCodes, pin) }
 func (p Policy) PaymentEnabled(mode string) bool {
@@ -323,7 +339,7 @@ func (c Config) Validate() error {
 		return e
 	}
 	p := c.Settings.Policy
-	if p.ShippingCents < 0 || p.ShippingCents > 1000000 || p.FreeShippingCents < 0 || p.FreeShippingCents > 100000000 || p.ReturnDays < 0 || p.ReturnDays > 365 || p.PINRestricted && len(p.PINCodes) == 0 {
+	if p.ShippingCents < 0 || p.ShippingCents > 1000000 || p.FreeShippingCents < 0 || p.FreeShippingCents > 100000000 || p.InternationalShippingCents < 0 || p.InternationalShippingCents > 100000000 || p.ReturnDays < 0 || p.ReturnDays > 365 || p.PINRestricted && len(p.PINCodes) == 0 {
 		return fail("check shipping, PIN codes and return window")
 	}
 	for _, pin := range p.PINCodes {

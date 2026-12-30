@@ -21,6 +21,8 @@ export type Cart = {
 };
 
 export type Quote = {
+	destination_country?: string;
+	currency?: 'INR' | 'USD' | string;
   items?: CartItem[];
   cart_id?: number;
   subtotal_cents: number;
@@ -31,6 +33,14 @@ export type Quote = {
   available: boolean;
   shipping_pending?: boolean;
   shipping_support_cents?: number;
+	ddp?: {
+		currency?: 'INR' | 'USD' | string;
+		shipping_minor: number;
+		duty_minor: number;
+		tax_minor: number;
+		brokerage_minor: number;
+		total_minor: number;
+	};
   delivery_plan_key?: string;
   estimated_arrival?: string;
   policy_revision?: number;

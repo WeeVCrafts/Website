@@ -16,6 +16,20 @@ type fakeRepository struct {
 	seenCtx  context.Context
 }
 
+type destinationPricingRepository struct {
+	*fakeRepository
+	seenCountry string
+}
+
+func (f *destinationPricingRepository) ApplyDestinationPricing(_ context.Context, products []domain.Product, country string) error {
+	f.seenCountry = country
+	for i := range products {
+		products[i].PriceCents = 1299
+		products[i].Currency = "USD"
+	}
+	return nil
+}
+
 func (f *fakeRepository) ListApproved(ctx context.Context, _ string, _ int) ([]domain.Product, error) {
 	f.seenCtx = ctx
 	return f.products, f.listErr
@@ -63,5 +77,46 @@ func TestGetPropagatesNotFound(t *testing.T) {
 
 	if _, err := service.Get(context.Background(), "missing"); !errors.Is(err, ErrProductNotFound) {
 		t.Fatalf("expected repository error, got %v", err)
+	}
+}
+
+func TestGetForCountryAppliesApprovedDestinationPrice(t *testing.T) {
+	repository := &destinationPricingRepository{fakeRepository: &fakeRepository{products: []domain.Product{{Slug: "real-product", PriceCents: 1900}}}}
+	service := NewService(repository)
+
+	product, err := service.GetForCountry(context.Background(), "real-product", "US")
+	if err != nil {
+		t.Fatalf("get US product: %v", err)
+	}
+	if product.PriceCents != 1299 || product.Currency != "USD" || repository.seenCountry != "US" {
+		t.Fatalf("destination price was not applied: product=%+v country=%q", product, repository.seenCountry)
+	}
+}
+
+type selectiveDestinationPricingRepository struct{ *fakeRepository }
+
+func (f *selectiveDestinationPricingRepository) ApplyDestinationPricing(_ context.Context, products []domain.Product, country string) error {
+	if country != "US" {
+		return nil
+	}
+	for i := range products {
+		if products[i].ID == 2 {
+			products[i].PriceCents = 2499
+			products[i].Currency = "USD"
+		}
+	}
+	return nil
+}
+
+func TestListForCountryExcludesUnapprovedUSProducts(t *testing.T) {
+	repository := &selectiveDestinationPricingRepository{fakeRepository: &fakeRepository{products: []domain.Product{
+		{ID: 1, Slug: "india-only"}, {ID: 2, Slug: "approved-us"},
+	}}}
+	products, err := NewService(repository).ListForCountry(context.Background(), "gifts", "US", 8)
+	if err != nil {
+		t.Fatalf("list US products: %v", err)
+	}
+	if len(products) != 1 || products[0].Slug != "approved-us" || products[0].Currency != "USD" {
+		t.Fatalf("US products = %#v, want only approved destination listing", products)
 	}
 }

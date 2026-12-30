@@ -51,7 +51,7 @@ func (r *PaymentRepository) claimPaymentCreation(ctx context.Context, userID int
 			claim.AttemptID = 0
 			return nil
 		}
-		if (allowSubmit && !payable) || order.Provider != "razorpay" || order.AmountCents < 100 || order.Currency == "" {
+		if (allowSubmit && !payable) || !isCheckoutPaymentProvider(order.Provider) || order.AmountCents < 100 || order.Currency == "" {
 			return ports.ErrPaymentState
 		}
 		if order.ProviderOrderID != "" {
@@ -73,7 +73,7 @@ func (r *PaymentRepository) claimPaymentCreation(ctx context.Context, userID int
 
 func (r *PaymentRepository) ClaimPaymentCreationRecovery(ctx context.Context, limit int) ([]ports.PaymentCreationClaim, error) {
 	rows, err := r.pool.Query(ctx, `WITH due AS (
-		SELECT id FROM payment_attempts WHERE provider='razorpay' AND provider_order_id IS NULL
+		SELECT id FROM payment_attempts WHERE provider IN ('razorpay','paypal','local') AND provider_order_id IS NULL
 		  AND creation_started_at IS NOT NULL AND creation_review_reason='' AND creation_next_lookup_at<=NOW()
 		ORDER BY creation_next_lookup_at,id LIMIT $1 FOR UPDATE SKIP LOCKED
 	), claimed AS (
@@ -127,13 +127,13 @@ func (r *PaymentRepository) ReviewPaymentCreation(ctx context.Context, claim por
 func (r *PaymentRepository) PaymentReconciliationBacklog(ctx context.Context) (due, oldestSeconds, creationReview int64, err error) {
 	err = r.pool.QueryRow(ctx, `WITH pending(created_at,due_at) AS (
 		SELECT creation_started_at,creation_next_lookup_at FROM payment_attempts
-		WHERE provider='razorpay' AND provider_order_id IS NULL AND creation_started_at IS NOT NULL AND creation_review_reason=''
+		WHERE provider IN ('razorpay','paypal','local') AND provider_order_id IS NULL AND creation_started_at IS NOT NULL AND creation_review_reason=''
 		UNION ALL
 		SELECT created_at,next_reconcile_at FROM payment_attempts
-		WHERE provider='razorpay' AND provider_order_id IS NOT NULL AND status IN ('pending','authorized','failed')
+		WHERE provider IN ('razorpay','paypal','local') AND provider_order_id IS NOT NULL AND status IN ('pending','authorized','failed')
 	) SELECT COUNT(*) FILTER (WHERE due_at<=NOW()),
 		COALESCE(GREATEST(EXTRACT(EPOCH FROM NOW()-MIN(created_at)),0),0)::bigint,
-		(SELECT COUNT(*) FROM payment_attempts WHERE provider='razorpay' AND creation_review_reason<>'')
+		(SELECT COUNT(*) FROM payment_attempts WHERE provider IN ('razorpay','paypal','local') AND creation_review_reason<>'')
 	FROM pending`).Scan(&due, &oldestSeconds, &creationReview)
 	return
 }

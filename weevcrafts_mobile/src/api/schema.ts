@@ -4,6 +4,286 @@
  */
 
 export interface paths {
+    "/api/v1/mobile/seller/international/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the seller's US export listings */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description International listings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        put?: never;
+        /** Save a seller export listing for Super Admin review */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InternationalListingInput"];
+                };
+            };
+            responses: {
+                /** @description Listing submitted */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/international/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List US export listings for Super Admin review */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description International listings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        put?: never;
+        /** Approve or reject a US export listing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        product_id: number;
+                        /** @enum {string} */
+                        status: "approved" | "rejected";
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Decision saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/international/handover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify an Indian seller handover for an international order */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        order_number: string;
+                        /** Format: int64 */
+                        seller_id: number;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Handover verified */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/international/fulfillment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update international carrier, tracking and exception state */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        order_number: string;
+                        /** Format: int64 */
+                        seller_id: number;
+                        /** @enum {string} */
+                        status: "pending" | "packed" | "in_transit" | "delivered" | "exception" | "cancelled";
+                        carrier?: string;
+                        tracking_number?: string;
+                        exception_reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Fulfilment status updated */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mobile/ops/international/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Super Admin US launch controls */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description International commerce settings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["InternationalCommerceSettings"];
+                        };
+                    };
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        put?: never;
+        /** Save Super Admin US launch controls */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InternationalCommerceSettings"];
+                };
+            };
+            responses: {
+                /** @description Controls saved */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                default: components["responses"]["MobileFailure"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mobile/public/gift-finder": {
         parameters: {
             query?: never;
@@ -5554,7 +5834,10 @@ export interface paths {
         /** Read public products {slug} */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Applies an approved country retail price when available */
+                    country_code?: "IN" | "US";
+                };
                 header?: never;
                 path: {
                     slug: string;
@@ -8282,7 +8565,10 @@ export interface paths {
         /** Get one approved product */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description Applies an approved country retail price when available */
+                    country_code?: "IN" | "US";
+                };
                 header?: never;
                 path: {
                     slug: string;
@@ -9693,6 +9979,8 @@ export interface paths {
                         preparation_days?: number;
                         returnable?: boolean;
                         return_window_days?: number;
+                        /** @description Whether the item is made to order or personalised */
+                        customization_required?: boolean;
                     };
                 };
             };
@@ -9720,6 +10008,193 @@ export interface paths {
                 };
                 /** @description Invalid listing */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/international/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List US export listings visible to the signed-in seller or operations role */
+        get: {
+            parameters: {
+                query?: {
+                    status?: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description International listings */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            data: components["schemas"]["InternationalListing"][];
+                        };
+                    };
+                };
+                /** @description Authentication required */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        /** Save seller export metadata for US review */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        product_id?: number;
+                    } & components["schemas"]["InternationalListingInput"];
+                };
+            };
+            responses: {
+                /** @description Listing submitted for review */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Access denied or CSRF check failed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Listing invalid */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/international/listings/{productId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Super Admin approves or rejects an individual US listing */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    productId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "approved" | "rejected";
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Review recorded */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Super Admin or CSRF check failed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/international/handover/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify Indian seller handover and release purchase-price eligibility */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        order_number: string;
+                        /** Format: int64 */
+                        seller_id: number;
+                        reason?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Handover verified and payout marked eligible */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Access denied or CSRF check failed */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -9871,8 +10346,10 @@ export interface paths {
                     use_store_credit?: boolean;
                     /** @description Faster excludes a requested delivery date */
                     delivery_speed?: "standard" | "faster";
-                    /** @description Indian delivery PIN for serviceability and live shipping rates */
+                    /** @description Indian PIN or US ZIP for delivery */
                     postal_code?: string;
+                    /** @description Delivery country */
+                    country_code?: "IN" | "US";
                     /** @description Comma-separated representative variant IDs from offered seller shipments */
                     expedited_makers?: string;
                     /** @description Optional requested arrival date in India. Requires live rates and a delivery PIN. */
@@ -10131,7 +10608,14 @@ export interface paths {
             requestBody: {
                 content: {
                     "application/json": {
+                        /** @description Indian PIN or US ZIP */
                         postal_code?: string;
+                        /**
+                         * @description Delivery country
+                         * @default IN
+                         * @enum {string}
+                         */
+                        country_code?: "IN" | "US";
                         /** @description Include the display rows for the same cart or Buy Now intent. */
                         include_items?: boolean;
                         intent?: string;
@@ -11070,6 +11554,77 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        InternationalListing: {
+            /** Format: int64 */
+            product_id: number;
+            /** @enum {string} */
+            country_code: "US";
+            /** @enum {string} */
+            status: "draft" | "pending_review" | "approved" | "rejected" | "archived";
+            /** Format: int64 */
+            export_purchase_price_minor: number;
+            /** @example INR */
+            export_currency: string;
+            /** Format: int64 */
+            retail_price_minor: number;
+            /** @example USD */
+            retail_currency: string;
+            hs_code?: string;
+            /** @example IN */
+            origin_country: string;
+            materials?: string;
+            customs_description?: string;
+            dimensions?: {
+                [key: string]: number;
+            };
+            restricted_item?: boolean;
+            restriction_reason?: string;
+            delivery_promise_days?: number;
+            rejection_reason?: string;
+        };
+        InternationalListingInput: {
+            /** Format: int64 */
+            export_purchase_price_minor: number;
+            /** @example INR */
+            export_currency: string;
+            /** Format: int64 */
+            retail_price_minor: number;
+            /** @enum {string} */
+            retail_currency: "USD";
+            hs_code?: string;
+            /** @enum {string} */
+            origin_country: "IN";
+            materials?: string;
+            customs_description?: string;
+            dimensions?: {
+                [key: string]: number;
+            };
+            restricted_item?: boolean;
+            restriction_reason?: string;
+            delivery_promise_days?: number;
+        };
+        InternationalCommerceSettings: {
+            us_enabled: boolean;
+            emergency_disabled: boolean;
+            /** @enum {string} */
+            payment_provider: "paypal" | "razorpay";
+            fx_source: string;
+            /** Format: int64 */
+            fx_rate_micros: number;
+            /** @enum {string} */
+            ddp_currency: "USD";
+            /** @enum {string} */
+            ddp_provider: "zonos";
+            ddp_guaranteed: boolean;
+            /** @enum {string} */
+            seller_settlement_currency: "INR";
+            /** Format: int64 */
+            duty_minor: number;
+            /** Format: int64 */
+            tax_minor: number;
+            /** Format: int64 */
+            brokerage_minor: number;
+        };
         MobileLogin: {
             identifier?: string;
             email?: string;
@@ -11184,6 +11739,8 @@ export interface components {
              * @description Price in INR paise
              */
             price_cents: number;
+            /** @enum {string} */
+            currency: "INR" | "USD";
             /** Format: int64 */
             compare_at_cents: number;
             has_compare_at: boolean;
@@ -11311,6 +11868,23 @@ export interface components {
                 cash_due_cents: number;
                 item_count: number;
                 available: boolean;
+                /** @enum {string} */
+                destination_country?: "IN" | "US";
+                /** @description Customer-paid delivery components for a US DDP quote. */
+                ddp?: {
+                    /** @example INR */
+                    currency: string;
+                    /** Format: int64 */
+                    shipping_minor: number;
+                    /** Format: int64 */
+                    duty_minor: number;
+                    /** Format: int64 */
+                    tax_minor: number;
+                    /** Format: int64 */
+                    brokerage_minor: number;
+                    /** Format: int64 */
+                    total_minor: number;
+                };
                 /** @description Optional mobile checkout line items for the quoted cart or Buy Now intent. */
                 items?: {
                     /** Format: int64 */

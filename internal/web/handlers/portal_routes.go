@@ -43,7 +43,7 @@ func sellerPortalAllowed(path string, isOwner bool, permissions []string) bool {
 	}
 	relative := strings.Trim(strings.TrimPrefix(path, "/seller-admin"), "/")
 	switch relative {
-	case "", "products", "products/new", "inventory", "orders", "returns", "reviews", "earnings", "analytics", "storefront", "settings", "profile", "account", "onboarding", "support", "terms", "addresses", "earnings/export.csv", "analytics/export.csv":
+	case "", "products", "products/new", "inventory", "orders", "returns", "reviews", "earnings", "analytics", "storefront", "settings", "profile", "account", "onboarding", "support", "terms", "addresses", "international/listings", "earnings/export.csv", "analytics/export.csv":
 		return true
 	}
 	return isSellerProductEditPath(relative) || sellerOrderDetailPath(relative)

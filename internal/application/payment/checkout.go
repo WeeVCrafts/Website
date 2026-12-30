@@ -14,7 +14,7 @@ import (
 var ErrCheckoutPaymentInvalid = errors.New("checkout payment could not be verified")
 var ErrCheckoutPaymentUnavailable = errors.New("checkout payment verification is unavailable")
 
-// CheckoutVerificationService verifies the Razorpay Checkout signature and
+// CheckoutVerificationService verifies the provider-specific approval and
 // records the resulting authorization through the same idempotent repository
 // path used by provider webhooks. A later captured webhook remains the source
 // of truth for marking an order paid.
@@ -31,7 +31,7 @@ func NewCheckoutVerificationService(gateway ports.PaymentGateway, orders ports.P
 func (s *CheckoutVerificationService) Verify(ctx context.Context, userID int64, orderNumber string, verification ports.PaymentVerification) error {
 	orderNumber = strings.TrimSpace(orderNumber)
 	if userID <= 0 || orderNumber == "" || s.gateway == nil || s.orders == nil || s.webhooks == nil ||
-		strings.TrimSpace(verification.ProviderOrderID) == "" || strings.TrimSpace(verification.ProviderPaymentID) == "" || strings.TrimSpace(verification.Signature) == "" {
+		strings.TrimSpace(verification.ProviderOrderID) == "" || strings.TrimSpace(verification.ProviderPaymentID) == "" {
 		return ErrCheckoutPaymentInvalid
 	}
 	record, err := s.orders.GetPaymentOrder(ctx, userID, orderNumber)
@@ -41,12 +41,16 @@ func (s *CheckoutVerificationService) Verify(ctx context.Context, userID int64, 
 		}
 		return ErrCheckoutPaymentUnavailable
 	}
-	if record.Provider != "razorpay" || record.OrderStatus != "pending_payment" || record.ProviderOrderID == "" || record.ProviderOrderID != verification.ProviderOrderID || record.AmountCents <= 0 || record.Currency == "" {
+	if record.Provider == "" || record.OrderStatus != "pending_payment" || record.ProviderOrderID == "" || record.ProviderOrderID != verification.ProviderOrderID || record.AmountCents <= 0 || record.Currency == "" {
 		return ErrCheckoutPaymentInvalid
 	}
 	// Verify against the provider order ID persisted on the server. The
 	// callback value is checked above, but never becomes the HMAC source.
 	verification.ProviderOrderID = record.ProviderOrderID
+	verification.Provider = record.Provider
+	if record.Provider != "paypal" && strings.TrimSpace(verification.Signature) == "" {
+		return ErrCheckoutPaymentInvalid
+	}
 	if err := s.gateway.VerifyPayment(ctx, verification); err != nil {
 		return ErrCheckoutPaymentInvalid
 	}

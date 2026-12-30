@@ -184,7 +184,40 @@ func pageCanonicalURL(p viewmodels.CustomerPage) string {
 	if p.Page > 1 && (p.Route == "/products" || strings.HasPrefix(p.Route, "/categories/")) {
 		canonical += "?page=" + strconv.Itoa(p.Page)
 	}
+	if p.DestinationCountry == "US" && pageCountryAware(p) {
+		canonical = addCountryQuery(canonical, "US")
+	}
 	return canonical
+}
+
+// pageCountryAware identifies public catalogue pages whose inventory and price
+// can differ by destination. Private/account and checkout pages never expose
+// regional SEO URLs.
+func pageCountryAware(p viewmodels.CustomerPage) bool {
+	if !pageIsIndexable(p) || p.StorefrontPreview {
+		return false
+	}
+	return p.Route == "/" || p.Route == "/products" || p.Route == "/categories" ||
+		p.Route == "/makers" || p.Route == "/brands" || strings.HasPrefix(p.Route, "/products/") ||
+		strings.HasPrefix(p.Route, "/categories/") || strings.HasPrefix(p.Route, "/makers/") ||
+		strings.HasPrefix(p.Route, "/brands/")
+}
+
+func addCountryQuery(raw, country string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	query := u.Query()
+	query.Set("country_code", strings.ToUpper(strings.TrimSpace(country)))
+	u.RawQuery = query.Encode()
+	return u.String()
+}
+
+func pageCountryURL(p viewmodels.CustomerPage, country string) string {
+	clone := p
+	clone.DestinationCountry = strings.ToUpper(strings.TrimSpace(country))
+	return addCountryQuery(pageCanonicalURL(clone), clone.DestinationCountry)
 }
 
 func razorpayTestMode(p viewmodels.CustomerPage) bool {
@@ -299,7 +332,7 @@ func productStructuredData(p viewmodels.CustomerPage) string {
 		"offers": map[string]any{
 			"@type":         "Offer",
 			"url":           pageCanonicalURL(p),
-			"priceCurrency": "INR",
+			"priceCurrency": productCurrency(p.Product.Currency),
 			"price":         fmt.Sprintf("%.2f", float64(p.Product.PriceCents)/100),
 			"availability":  availability,
 			"itemCondition": "https://schema.org/NewCondition",
@@ -318,6 +351,48 @@ func productStructuredData(p viewmodels.CustomerPage) string {
 		return ""
 	}
 	return string(encoded)
+}
+
+func productCurrency(currency string) string {
+	if strings.EqualFold(strings.TrimSpace(currency), "USD") {
+		return "USD"
+	}
+	return "INR"
+}
+
+func productPostalPattern(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return `\d{5}(?:\d{4})?`
+	}
+	return `[1-9][0-9]{5}`
+}
+
+func productPostalMaxLength(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return "9"
+	}
+	return "6"
+}
+
+func productPostalPlaceholder(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return "5 or 9-digit ZIP code"
+	}
+	return "6-digit PIN code"
+}
+
+func productPostalAction(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return "Check ZIP"
+	}
+	return "Check PIN"
+}
+
+func productShippingRegion(country string) string {
+	if strings.EqualFold(strings.TrimSpace(country), "US") {
+		return "United States · DDP at checkout"
+	}
+	return "India"
 }
 
 func breadcrumbStructuredData(p viewmodels.CustomerPage) string {

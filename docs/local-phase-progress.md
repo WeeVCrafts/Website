@@ -365,8 +365,11 @@ SQL generation checks, architecture checks, `git diff --check`, the local
 performance probe and `govulncheck` (no vulnerabilities after the `x/net`
 upgrade) are clean.
 
-The standard commission is now documented as 15% by default with explicit Super
-Admin exceptions and priority **Product → Seller → Category → Standard 15%**.
+Historical record for this checkpoint: the earlier commercial model documented
+15% by default with explicit Super Admin exceptions and priority **Product →
+Seller → Category → Standard 15%**. The 29 December commerce checkpoint
+supersedes that new-order behavior with the explicit commission-disabled policy
+while retaining the rules for history and future activation.
 Hybrid automatic weekly payouts use a configurable default seller cap of
 ₹10,000, provider-neutral bank/UPI execution and callback/idempotency controls;
 live dispatch remains gated until provider evidence is supplied. English,
@@ -380,3 +383,510 @@ payment/payout/carrier/messaging provider sandboxes and credentials, external
 Sentry delivery, independent-host failover/rollback rehearsal and the owner's
 separate push/deployment decision. No GitHub push, Coolify deployment,
 production write or store submission was made.
+
+### 29 December 2026 · India and US commerce checkpoint
+
+The current local checkout now follows the owner decisions recorded in
+[`global-commerce-implementation-plan.md`](global-commerce-implementation-plan.md).
+New-order commission is explicitly disabled by policy while historical
+commission rules and administrative reports remain available. Customer-paid
+delivery is authoritative by default, with promotional exceptions still
+available through the existing Super Admin promotion path. Seller-facing copy
+describes delivery and payout settlement without publishing a marketplace fee.
+
+Country-aware checkout now accepts India and the United States with separate
+address validation. India continues to use the domestic delivery reader and PIN
+coverage rules. US quotes use the controlled international delivery amount,
+return a confirmed DDP state, and show DDP wording in the checkout feedback.
+US damage and defect claims require image evidence, video is preferred, and
+change-of-mind claims are rejected. US ordinary customer cancellation remains
+available until Ready to ship, while recognised custom product types are
+blocked from customer cancellation.
+
+The payment application now has a provider router seam and tests for provider
+selection and refund routing. Live PayPal integration, USD payment records,
+FX locking, DDP tax and duty calculation, per-product US approval, export
+purchase-price records, and international handover settlement remain open
+because they require provider, tax, legal, and currency decisions.
+
+Verification after the latest JavaScript and template changes passed:
+
+- `make templ-check`.
+- `npm run typecheck && npm run test` in `weevcrafts_mobile` (24/24 tests).
+- A rebuilt isolated Docker candidate with `bash scripts/phase0.sh up`, `seed`,
+  and `verify` on Chromium and WebKit. Evidence is under
+  `.tmp/phase0/run-1798598106365` and `.tmp/phase0/run-1798598120462`.
+- Earlier core and extended PostgreSQL 17 and 18 integration matrices, Go
+  tests, mobile contract checks, and restore-hash comparisons remain passing.
+
+This checkpoint is local only. Physical Android and iPhone checks, live
+payment, carrier, tax, messaging and Sentry sandboxes, and the final push or
+deployment approval remain blocked or deferred.
+
+### 29 December 2026 · International commerce foundation checkpoint
+
+The next local slice adds the international commerce foundations without
+changing the approved branding or enabling production providers. Migration
+`0124_international_commerce.sql` adds display/payment currency and locked-rate
+fields, DDP confirmation, per-product US listing approval metadata, and
+auditable order pricing components. The quote domain now has integer-safe
+minor-unit conversion and a structured DDP breakdown. US orders persist their
+DDP confirmation and shipping/duty/tax/brokerage components; the latter three
+remain explicit zero placeholders until an approved DDP provider is connected.
+
+The US catalogue is now country-aware on web, API and mobile. US search is
+forced through PostgreSQL and only returns products with an approved US listing;
+India keeps its existing index path. The mobile catalogue contract forwards
+`country_code=US` and its regression test passed. Product approval CRUD and
+seller export metadata screens are still required.
+
+Payment routing now selects PayPal for US orders while retaining Razorpay for
+India. A local PayPal REST adapter covers OAuth, USD order creation, capture and
+refund with `httptest` coverage; it is not enabled with live credentials. The
+browser PayPal approval/buttons flow, webhook verifier, reconciliation lookup,
+FX source, USD payment capture, and provider sandbox checks remain blocked until
+their credentials and contracts are approved.
+
+Verification for this checkpoint:
+
+- Focused PayPal, payment-router, international money, quote, configuration and
+  PostgreSQL packages passed.
+- `go test ./internal/... ./cmd/website ./web/...` passed.
+- `npm run api:generate`, mobile typecheck, contract checks and **25/25** mobile
+  tests passed. Expo lint retains one pre-existing warning in
+  `src/features/workspace/customer.tsx:596` and no errors.
+- `bash scripts/phase0.sh up`, `seed`, and `verify` passed on Chromium and
+  WebKit after rebuilding the isolated Docker candidate. Evidence is under
+  `.tmp/phase0/run-1798599343065` and `.tmp/phase0/run-1798599353807`.
+- `QA_EXTENDED=1 QA_PG_MAJOR=17 bash scripts/phase0-integration.sh` and
+  `QA_EXTENDED=1 QA_PG_MAJOR=18 bash scripts/phase0-integration.sh` passed,
+  including the US DDP persistence and approved-US-catalogue tests, with the
+  11-table restore hash matching on both versions.
+
+No GitHub push, Coolify deployment, production write, live payment, carrier,
+tax, messaging or Sentry call was made. Physical Android and iPhone checks
+remain blocked. The 14-phase local implementation is approximately **99% of
+the currently authorized code scope**; external provider/legal/currency gates
+are intentionally not represented as complete.
+
+### 30 December 2026 · Provider defaults, customization flag, and final local gate
+
+The owner-selected provider defaults are now explicit in the local commerce
+configuration: PayPal for US payments, Open Exchange Rates for reviewed FX,
+Zonos Guaranteed Landed Cost for DDP, and INR seller settlement. The migration
+stores these values, validates them server-side, exposes them in the Super Admin
+web and mobile controls, and keeps the values auditable. A dedicated
+`products.customization_required` field is now carried through seller creation,
+autosave, admin editing, API contracts, recovery, and US cancellation rules.
+
+The current candidate passed the complete local verification set:
+
+- `bash scripts/phase0.sh up && bash scripts/phase0.sh verify`, including
+  PostgreSQL, Redis, Garage restore/checksum, Mailpit, Meilisearch, role
+  boundaries, monitoring redaction, Chromium and WebKit browser matrices,
+  responsive widths 320/390/768/1440, keyboard focus, long-name wrapping,
+  category filters, and mobile-to-web cart parity. Evidence is under
+  `.tmp/phase0/run-1798644877904`, `.tmp/phase0/run-1798644899487`,
+  `.tmp/phase0/run-1798644884899`, and `.tmp/phase0/run-1798644899397`.
+- `QA_PG_MAJOR=18 bash scripts/phase0-integration.sh`, with the US USD/DDP
+  checkout, strict international fulfilment transitions, approval gating,
+  Super Admin settings, payment recovery, and 11-table restore comparison.
+- `go test -p 1 ./...`, `go vet ./...`, architecture checks, SQLC 1.30.0
+  generated-output verification, templ freshness, CSS checks, mobile contract
+  generation, typecheck, 28 mobile tests, asset tests, and `git diff --check`.
+
+The only non-error advisory is the existing mobile exhaustive-deps warning in
+`src/features/workspace/customer.tsx:606`. Physical devices, live PayPal,
+Open Exchange Rates, Zonos, carrier and payout sandboxes, production Sentry,
+independent-host recovery, GitHub push, and deployment remain external gates.
+No production write, provider call, GitHub push, deployment, or store submission
+occurred.
+
+### 30 December 2026 · US listing review and seller handover controls
+
+The local candidate now fails US checkout closed unless every cart product has
+an approved US listing with a positive seller export purchase price. Approved
+checkout creates one `international_seller_fulfillments` record per seller,
+with a consolidated-handover mode, the seller-approved INR purchase price, and
+an initially held payout state. A Super Admin handover verification operation
+transitions that record to `handover_verified` and `eligible`, with an audit
+record; it does not dispatch money automatically.
+
+Authenticated API endpoints now support seller/admin listing metadata reads and
+saves, Super Admin approve/reject decisions, and Super Admin handover
+verification. The OpenAPI contract and generated mobile schema include these
+operations. The domain also contains strict international fulfilment transition
+rules and an integer-only retail-price recommendation that includes DDP,
+fulfilment, risk reserve and payment-fee gross-up inputs.
+
+The focused Go tests and both PostgreSQL 17 and 18 extended suites passed. The
+new tests cover approved-listing persistence, rejection of unapproved US
+checkout, seller handover creation, listing review permissions, and the
+11-table restore hash. The Docker browser evidence was rebuilt after migration
+`0125_international_fulfillment.sql` and remains under the latest phase-0 run
+directories.
+
+The visual Super Admin listing queue, seller export form, live payment/FX/DDP
+providers, carrier handoff, payout dispatch and physical-device checks remain
+separate gates. No push, deployment, production write or live provider call was
+made.
+
+### 30 December 2026 · Combined local gate rerun
+
+After correcting the typed Super Admin listing-review update, the core
+integration matrix passed on PostgreSQL 17 and PostgreSQL 18. Both runs passed
+the approved-US-listing checkout guard, listing review and seller-handover
+verification, payment recovery, role isolation, and the 11-table restore-hash
+comparison. The rebuilt Docker candidate then passed `phase0.sh up`, `seed`, and
+`verify` on Chromium and WebKit; evidence is under
+`.tmp/phase0/run-1798601563657` and `.tmp/phase0/run-1798601572019`.
+
+The final local checks also passed `make templ-check`, `go test ./...`,
+`go vet ./...`, `git diff --check`, and the mobile contract/type/test suite
+(25/25 tests, typecheck clean). Expo lint has one existing warning in
+`weevcrafts_mobile/src/features/workspace/customer.tsx:596` and no errors.
+This is still a local candidate only: no GitHub push, deployment, production
+write, live provider call, or physical-device verification was performed.
+
+The Super Admin and seller server-rendered international listing page is now
+included in the candidate. Sellers can submit export metadata for review;
+Super Admin can approve/reject a US listing and verify an Indian handover from
+the same branded portal shell. The page deliberately keeps payout dispatch and
+external provider calls behind the existing stateful API boundary.
+
+After that UI slice, `make templ-check`, `go test ./...`, `go vet ./...`, and a
+fresh isolated Docker rebuild/seed/verify passed on Chromium and WebKit. The
+new browser evidence is under `.tmp/phase0/run-1798602095298` and
+`.tmp/phase0/run-1798602106069`.
+
+Mobile parity was extended with role-scoped international commerce endpoints:
+sellers can submit export metadata, and Super Admin can review listings and
+verify Indian handover from the mobile API. The OpenAPI contract was regenerated
+and the mobile contract suite remained 25/25 passing. This adds transport parity
+without enabling live USD payment or DDP providers.
+
+The candidate was rebuilt again after the mobile transport change. Docker
+verification passed on Chromium and WebKit with evidence under
+`.tmp/phase0/run-1798602687256` and `.tmp/phase0/run-1798602695033`.
+
+Cloudflare country-hint handling was then added and the candidate rebuilt once
+more. The final browser evidence is under
+`.tmp/phase0/run-1798602954310` and `.tmp/phase0/run-1798602961514`; Chromium,
+WebKit, storage, search, mail, role, monitoring and Redis/PostgreSQL checks all
+passed.
+
+### 30 December 2026 · International checkout fail-closed guard
+
+The repository now rejects non-local US quote and order creation when a real
+international provider is selected but the FX/DDP readiness switch is false.
+The error is exposed as `INTERNATIONAL_CHECKOUT_UNAVAILABLE` by web and mobile
+transports. Local deterministic mode explicitly enables the guard for Docker
+workflow tests. This closes the previous path where a US checkout could create
+an INR payment attempt and zero-duty placeholders. Focused Go tests passed;
+production credentials, FX, DDP and carrier providers were not contacted.
+
+The exact guarded candidate was rebuilt and verified once more after preserving
+idempotent retries for existing orders. Chromium and WebKit passed the complete
+phase-0 browser/storage/search/mail/role/monitoring checks; evidence is under
+`.tmp/phase0/run-1798603765993` and `.tmp/phase0/run-1798603773865`.
+
+The seller international listing form now uses the seller's approved India
+catalogue as a product selector instead of accepting a free-form product ID.
+This keeps the existing server-side ownership checks while making the workflow
+usable for normal sellers. A branded template regression test covers the
+selector, and the rebuilt Docker candidate passed Chromium and WebKit with
+evidence under `.tmp/phase0/run-1798604107080` and
+`.tmp/phase0/run-1798604114353`.
+
+The Expo seller workspace now exposes the same export-listing workflow: it
+loads approved India products, allows the seller to enter INR export and USD
+retail minor-unit prices plus customs metadata, and submits through the
+role-scoped mobile API. Mobile typecheck and 25 existing tests plus the new
+international-listing contract test pass; lint has only the pre-existing
+customer workspace hook warning. Native device checks remain deferred.
+
+The combined web/mobile candidate was rebuilt and rerun through phase-0 after
+the Expo seller screen was added. Chromium and WebKit passed; the latest
+evidence is `.tmp/phase0/run-1798604410752` and
+`.tmp/phase0/run-1798604417795`.
+
+### 29 December 2026 · International operations mobile parity
+
+Added the Super Admin Expo international-commerce screen over the existing
+role-scoped `/ops/international/listings` and `/ops/international/handover`
+contracts. Super Admin can review individual US listing approvals and verify an
+Indian seller handover from the same branded operations shell; seller and
+non-Super-Admin permissions remain unchanged. The local mobile contract suite
+now passes 27 tests, TypeScript typecheck passes, and Expo lint reports only the
+pre-existing customer checkout hook warning at
+`src/features/workspace/customer.tsx:596`. No provider call, production write,
+GitHub push or deployment occurred.
+
+The combined candidate was then rebuilt and verified with `bash scripts/phase0.sh
+verify`. Chromium and WebKit storefront, cart, role, storage, search, mail,
+Redis/PostgreSQL and monitoring checks passed; evidence is under
+`.tmp/phase0/run-1798604793154` and `.tmp/phase0/run-1798604800736`. The Go
+suite, `go vet`, generated-template check, mobile typecheck, 27 mobile tests,
+and `git diff --check` also passed.
+
+### 30 December 2026 · Export customs metadata contract
+
+Completed the missing Phase 8 listing fields locally. International listings
+now require bounded package dimensions, a delivery promise from 1–365 days,
+and an explanation whenever a product is marked restricted or regulated. The
+same fields are present in the PostgreSQL migration, Go validation and audit
+record, server-rendered seller form, Expo seller form, Super Admin review rows,
+OpenAPI contract and generated mobile schema. Existing rows receive a safe
+one-day legacy default during migration; new saves remain fail-closed.
+
+Focused Go, templ, mobile typecheck/tests, PostgreSQL 17 and PostgreSQL 18
+extended suites passed. The current Docker candidate passed Chromium and
+WebKit verification with evidence under `.tmp/phase0/run-1798605551336` and
+`.tmp/phase0/run-1798605559378`. No production write, provider call, GitHub
+push or deployment occurred.
+
+### 30 December 2026 · Approved US retail-price projection
+
+The public catalogue now carries an explicit `currency` field. India results
+remain INR; an individually approved US listing projects its Super Admin-approved
+USD retail minor-unit price into web product tiles, product detail, structured
+metadata, mobile catalogue cards and the country-aware API. US catalogue search,
+price ranges and ordering use the approved USD retail amount rather than the
+seller's INR variant price. Unapproved products remain excluded. Focused service,
+PostgreSQL integration and mobile contract coverage passed; the complete Go,
+vet, template, mobile and Docker checks are being rerun on this candidate.
+
+The final local rerun completed: PostgreSQL 17 and 18 extended suites passed
+with 11-table restore matches; `go test ./...`, `go vet ./...`, generated
+template checks, OpenAPI generation, mobile typecheck and all 28 mobile tests
+passed. The rebuilt Docker candidate passed Chromium evidence
+`.tmp/phase0/run-1798608256813` and WebKit evidence
+`.tmp/phase0/run-1798608264157`, with zero overflow, storage restore/checksum,
+role boundaries, search/mail/Redis health, parity and sanitized monitoring
+checks passing. No production write, provider call, GitHub push or deployment
+occurred.
+
+The checkout country contract was hardened after the final gate: explicit or
+Cloudflare-inferred country codes other than `IN` and `US` now fail with
+`COUNTRY_UNSUPPORTED` instead of silently becoming India. Empty input still
+defaults to India, and an explicit customer choice still overrides the
+inferred header. The new domain regression and focused API/mobile tests passed,
+followed by `go test ./...`, `go vet ./...`, `git diff --check`, mobile
+typecheck/lint (one existing exhaustive-deps warning) and all 28 mobile tests.
+No production write, provider call, GitHub push or deployment occurred.
+
+The US claim workflow now persists Super Admin recovery value, estimated return
+shipping cost, physical-return-required choice and the decision reason through
+migration `0128_claim_return_economics.sql`. A no-return credit/refund path is
+covered by a PostgreSQL integration regression; PostgreSQL 18 extended
+integration and the 11-table restore comparison passed after the migration.
+
+After the final web/native parity correction, the rebuilt Docker/browser
+candidate passed again. Chromium evidence is `.tmp/phase0/run-1798612740361`
+and WebKit evidence is `.tmp/phase0/run-1798612747277`. Product detail now
+uses the selected destination for ZIP/PIN validation and shipping-region copy;
+all phase-0 storefront, role, parity, storage, search, mail, Redis/PostgreSQL,
+and sanitized monitoring checks passed. The complete Go suite and `go vet`
+also passed after this correction. No production write, provider call, GitHub
+push, or deployment occurred.
+
+### 30 December 2026 · Super Admin international launch controls
+
+Added a dedicated, audited `international_commerce_settings` record and
+role-scoped controls for US enablement, emergency stop, provider selection, FX
+source/rate and DDP duty/tax/brokerage values. The server-rendered Super Admin
+international page and Expo Super Admin screen use the same mobile/API contract;
+non-Super-Admin writes are rejected. Checkout and quote creation fail closed
+when the US emergency stop or country enablement switch is active.
+
+The domain, repository and PostgreSQL integration tests passed, including audit
+verification and the emergency-stop checkout case. PostgreSQL 17 integration
+and restore comparison passed after adding the control migration. Live provider
+and tax values remain intentionally unconfigured until approved external
+integrations are available.
+
+### 30 December 2026 · Country preference and destination-price consistency
+
+The mobile storefront now persists an explicit India/US catalogue preference,
+uses it for country-aware search and product detail requests, and exposes an
+accessible currency/country selector while retaining India as the default. The
+web product detail and public mobile product detail now project the approved US
+retail listing price onto variant choices instead of reverting to the shared
+INR variant price. The focused regression test, complete Go suite, `go vet`,
+template check, OpenAPI generation, mobile typecheck and all 28 mobile tests
+passed.
+
+The rebuilt Docker candidate passed the full phase-0 verification again. The
+latest browser evidence is `.tmp/phase0/run-1798608955247` (Chromium) and
+`.tmp/phase0/run-1798608965489` (WebKit); storefront, cart, role, storage,
+search, mail, Redis/PostgreSQL, parity, zero-overflow and sanitized monitoring
+checks all passed. No production write, provider call, GitHub push or
+deployment occurred.
+
+The mobile public product-detail related-products path now uses the same
+country-aware catalogue service as the main listing. US responses therefore
+exclude India-only products rather than leaking unapproved related items, with
+a focused application-service regression test passing.
+
+After that correction, the complete Go/vet/template/API/mobile suite passed
+again (28 mobile tests), followed by a fresh Docker rebuild and phase-0 run.
+Chromium evidence is `.tmp/phase0/run-1798609503178` and WebKit evidence is
+`.tmp/phase0/run-1798609511698`; all browser, storage, role, parity, search,
+mail, Redis/PostgreSQL and monitoring checks passed. PostgreSQL 17 and 18
+integration suites also passed with 11-table restore matches. No production
+write, provider call, GitHub push or deployment occurred.
+
+The controls candidate was rebuilt and verified with Docker. Chromium evidence
+is `.tmp/phase0/run-1798610290952` and WebKit evidence is
+`.tmp/phase0/run-1798610298208`; storefront, cart, storage, roles, parity,
+search, mail, Redis/PostgreSQL and sanitized monitoring checks passed. The
+PostgreSQL 18 integration suite and 11-table restore comparison also passed.
+No production write, provider call, GitHub push or deployment occurred.
+
+The exact candidate was rebuilt and verified again with `bash scripts/phase0.sh
+up && bash scripts/phase0.sh verify`. Chromium evidence is
+`.tmp/phase0/run-1798610845357` and WebKit evidence is
+`.tmp/phase0/run-1798610852487`; storefront, cart, role, storage, search,
+mail, Redis/PostgreSQL, parity, zero-overflow and sanitized monitoring checks
+passed. The final `go test ./...`, `go vet ./...`, templ check, mobile
+typecheck and 28 mobile tests also passed. No production write, provider call,
+GitHub push or deployment occurred.
+
+### 30 December 2026 · US order-policy UX alignment
+
+Customer order detail now exposes the customer-owned shipping country to the
+mobile client and shows a DDP/claims explanation for US orders. The claim sheet
+does not offer change-of-mind claims for US destinations, matching the server's
+policy enforcement; damage, defect and wrong-item evidence guidance remains
+visible. Focused Go and mobile checks passed after this contract/UI change.
+No production write, provider call, GitHub push or deployment occurred.
+
+### 30 December 2026 · Currency-aware US checkout and final local gate
+
+US quotes and orders now use the approved USD retail listing price, convert
+policy shipping with the locked local FX rate, include configured DDP duty/tax/
+brokerage components in the payable total, persist the currency/rate/DDP
+breakdown, and reject carts without an individually approved US listing. Web
+and Expo checkout summaries now format the quote currency correctly and expose
+the DDP components without double-counting delivery. The existing seller and
+Super Admin controls remain unchanged; no live FX, tax, carrier, or payment
+provider call is made by local QA.
+
+The final local candidate passed `go test ./...`, `go vet ./...`, templ
+generation/check, CSS build, asset tests, mobile typecheck/lint and all 28
+mobile tests. The Docker phase-0 integration suite passed on PostgreSQL 17 and
+18, including role isolation, web/mobile quote parity, US DDP/USD order and
+payment currency persistence, unapproved-listing rejection, international
+listing review, India handover verification, payment recovery, and 11-table
+restore comparisons. The mobile lint run has one existing exhaustive-deps
+warning in the address auto-check effect but no errors. Physical Android/iPhone
+checks, live provider sandboxes, and deployment remain BLOCKED by the release
+rules. No production write, provider call, GitHub push, or deployment occurred.
+
+The rebuilt Docker/browser candidate also passed `bash scripts/phase0.sh up &&
+bash scripts/phase0.sh verify`. Chromium evidence is
+`.tmp/phase0/run-1798612289704` and WebKit evidence is
+`.tmp/phase0/run-1798612296298`; home, listing, detail, cart, login, empty
+states, category filters, mobile-to-web cart parity, role access, storage,
+search, mail, Redis/PostgreSQL, and sanitized monitoring checks passed. The
+only output was the repository's existing Node module-type and Browserslist
+advisories. No production write, provider call, GitHub push, or deployment
+occurred.
+
+After the fail-closed country correction, Docker was rebuilt and the complete
+phase-0 browser matrix passed again. Chromium evidence is
+`.tmp/phase0/run-1798613331490` and WebKit evidence is
+`.tmp/phase0/run-1798613338791`; storefront, cart, category, mobile-to-web
+parity, role, storage, search, mail, Redis/PostgreSQL and sanitized monitoring
+checks all passed. No production write, provider call, GitHub push or
+deployment occurred.
+
+The US return-economics workflow was then rebuilt and verified locally. Super
+Admin can record recovery value, estimated return shipping cost, and whether a
+physical return is required; approved claims may resolve without a physical
+return when the recorded economics support that decision, while physical-return
+claims retain pickup and inspection controls. The focused PostgreSQL 18
+integration suite, complete `go test ./...`, `go vet ./...`, and `git diff
+--check` passed. The latest Docker/browser matrix passed with Chromium evidence
+`.tmp/phase0/run-1798614275866` and WebKit evidence
+`.tmp/phase0/run-1798614284238`; storefront, cart, category, mobile-to-web
+parity, role, storage, search, mail, Redis/PostgreSQL and sanitized monitoring
+checks all passed. No production write, provider call, GitHub push or
+deployment occurred.
+
+The next local increment added a PayPal recovery and webhook contract plus
+audited US price recommendations. PayPal now exposes a read-only order lookup
+for dropped-capture recovery and a dedicated signed-fixture callback adapter;
+the endpoint is intentionally local/test-only until PayPal's official
+verification API and credentials are approved. International listings now
+persist recommendation components and the recommended USD price, with seller
+and Super Admin actions available in the listing queue. PostgreSQL 18
+integration passed, including the recommendation persistence test and the
+11-table restore comparison. No production write, provider call, GitHub push
+or deployment occurred.
+
+The candidate was rebuilt once more after generated template output and passed
+the complete browser matrix. Chromium evidence is
+`.tmp/phase0/run-1798615324727` and WebKit evidence is
+`.tmp/phase0/run-1798615331861`; home, listing, detail, cart, login, empty
+state, category filters, mobile-to-web cart parity, role access, storage,
+search, mail, Redis/PostgreSQL and sanitized monitoring all passed. The final
+`go test ./...`, `go vet ./...`, templ generation, and mobile typecheck/lint plus
+28 tests also passed. The mobile lint warning at `customer.tsx:606` remains the
+existing exhaustive-deps warning with no lint errors. No production write,
+provider call, GitHub push or deployment occurred.
+
+The fulfilment increment added a role-scoped carrier update contract across Go,
+server-rendered web and Expo mobile. Super Admin can move an international
+fulfilment through strict states, require carrier/tracking data for transit,
+record an exception reason, and keep the seller payout state independent from
+customer delivery state. The OpenAPI contract and generated mobile schema now
+include the route. Docker PostgreSQL 18 integration passed the new strict
+transition test and the complete matrix, including the 11-table restore check.
+The rebuilt browser matrix passed in Chromium
+`.tmp/phase0/run-1798615958944` and WebKit
+`.tmp/phase0/run-1798615965328`. The full Go test/vet/diff gate passed, and all
+28 mobile tests passed after regenerating the API schema. Mobile lint retains
+one existing exhaustive-deps warning at `customer.tsx:606`, with no errors.
+Physical Android/iPhone checks, live PayPal/FX/DDP/carrier sandboxes, GitHub
+push and deployment remain BLOCKED by the release rules.
+
+### 30 December 2026 · Final responsive and finance UI gate
+
+The checkout layout contract was made deterministic across browser engines by
+measuring the coupon input and apply button in one layout snapshot; the
+rendered product layout remains unchanged. The complete customer/recovery
+Playwright suite passed **57/57** in Chromium, Firefox, and WebKit, including
+320px and 390px checkout widths. The finance-control suite passed **3/3** with
+keyboard checks at 390px and 1440px and the mobile reconciliation view.
+
+The final rebuilt Docker candidate passed `bash scripts/phase0.sh up` and
+`bash scripts/phase0.sh verify`. The latest Chromium evidence is
+`.tmp/phase0/run-1798646833496` and WebKit evidence is
+`.tmp/phase0/run-1798646840170`; isolated services were healthy and storage,
+mail, search, role access, mobile-to-web cart parity, and sanitized monitoring
+checks passed. No production write, provider call, GitHub push, or deployment
+occurred. Physical-device verification and live provider credentials/sandbox
+reconciliation remain release gates.
+
+The country SEO slice was then completed locally. Public catalogue/product
+pages now emit explicit `en-IN`, `en-US`, and `x-default` alternates; a US
+destination canonical includes `country_code=US`, and the sitemap adds the US
+catalogue and only individually approved, priced US products. Existing
+Cloudflare country-hint precedence, analytics suppression in previews, bounded
+rate limiting, payment-review holds, and fixed-cardinality operational metrics
+remain intact. `templ-check`, focused SEO/handler Go tests, CSS checks, and
+`git diff --check` passed after regeneration. Live fraud scoring, provider
+dashboards, Search Console crawl evidence, physical devices, provider
+credentials, GitHub push and deployment remain outside the local gate.
+
+After regenerating the country metadata templates, the candidate was rebuilt
+again and `bash scripts/phase0.sh verify` passed. Latest evidence is Chromium
+`.tmp/phase0/run-1798647409429` and WebKit `.tmp/phase0/run-1798647421711`;
+both engines passed home/list/detail/cart/login/empty states, category
+filters, mobile-to-web cart parity, storage, search, mail, role access and
+sanitized monitoring. The app and all isolated dependencies were healthy.
+The final PostgreSQL 18 integration rerun also passed the complete role,
+quote, payment-recovery, US DDP/USD, fulfilment, listing-approval and restore
+matrix; the restore comparison matched 11 tables. No production write,
+provider call, push, or deployment occurred.

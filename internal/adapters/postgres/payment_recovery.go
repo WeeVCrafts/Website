@@ -13,7 +13,7 @@ func (r *PaymentRepository) RecordPaymentLookup(ctx context.Context, order int64
 			unresolved = true
 		}
 	}
-	_, err := r.pool.Exec(ctx, `UPDATE payment_attempts SET expiry_checked_at=now(),expiry_unresolved=$2 WHERE order_id=$1 AND provider='razorpay'`, order, unresolved)
+	_, err := r.pool.Exec(ctx, `UPDATE payment_attempts SET expiry_checked_at=now(),expiry_unresolved=$2 WHERE order_id=$1 AND provider IN ('razorpay','paypal','local')`, order, unresolved)
 	return err
 }
 
@@ -33,7 +33,7 @@ func (r *PaymentRepository) PaymentOrderPayable(ctx context.Context, userID int6
 
 func (r *PaymentRepository) ClaimPaymentReconciliation(ctx context.Context, limit int) ([]ports.PaymentOrderRecord, error) {
 	rows, err := r.pool.Query(ctx, `WITH due AS (
- SELECT id FROM payment_attempts WHERE provider='razorpay' AND provider_order_id IS NOT NULL AND status IN ('pending','authorized','failed') AND next_reconcile_at<=NOW()
+ SELECT id FROM payment_attempts WHERE provider IN ('razorpay','paypal','local') AND provider_order_id IS NOT NULL AND status IN ('pending','authorized','failed') AND next_reconcile_at<=NOW()
  ORDER BY next_reconcile_at,id LIMIT $1 FOR UPDATE SKIP LOCKED
  ), claimed AS (
  UPDATE payment_attempts pa SET next_reconcile_at=NOW()+LEAST(60,power(2,LEAST(reconcile_attempts,6)))*INTERVAL '1 minute',reconcile_attempts=reconcile_attempts+1
@@ -54,6 +54,6 @@ func (r *PaymentRepository) ClaimPaymentReconciliation(ctx context.Context, limi
 	return records, rows.Err()
 }
 func (r *PaymentRepository) ClaimOrderPaymentReconciliation(ctx context.Context, userID int64, number string) (bool, error) {
-	result, err := r.pool.Exec(ctx, `UPDATE payment_attempts pa SET next_reconcile_at=NOW()+INTERVAL '1 minute' FROM orders o WHERE o.id=pa.order_id AND o.user_id=$1 AND o.order_number=$2 AND pa.provider='razorpay' AND pa.provider_order_id IS NOT NULL AND pa.status IN ('pending','authorized','failed') AND pa.next_reconcile_at<=NOW()`, userID, number)
+	result, err := r.pool.Exec(ctx, `UPDATE payment_attempts pa SET next_reconcile_at=NOW()+INTERVAL '1 minute' FROM orders o WHERE o.id=pa.order_id AND o.user_id=$1 AND o.order_number=$2 AND pa.provider IN ('razorpay','paypal','local') AND pa.provider_order_id IS NOT NULL AND pa.status IN ('pending','authorized','failed') AND pa.next_reconcile_at<=NOW()`, userID, number)
 	return result.RowsAffected() == 1, err
 }

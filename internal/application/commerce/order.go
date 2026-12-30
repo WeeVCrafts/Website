@@ -15,6 +15,7 @@ var ErrInvalidAddress = errors.New("shipping address is invalid")
 var ErrInvalidPhone = fmt.Errorf("%w: phone number must contain 7 to 15 digits", ErrInvalidAddress)
 
 var indiaPostalCode = regexp.MustCompile(`^[1-9][0-9]{5}$`)
+var unitedStatesPostalCode = regexp.MustCompile(`^[0-9]{5}(?:[0-9]{4})?$`)
 var phoneNumber = regexp.MustCompile(`^\+?[0-9][0-9 ()-]{5,22}$`)
 var couponCodePattern = regexp.MustCompile(`^[A-Z0-9][A-Z0-9_-]{2,39}$`)
 
@@ -78,6 +79,7 @@ func (s *OrderService) CreateQuoted(ctx context.Context, userID, cartID int64, k
 	if err != nil {
 		return domaincommerce.Order{}, err
 	}
+	ctx = domaincommerce.WithDeliveryCountry(ctx, address.CountryCode)
 	coupon = strings.ToUpper(strings.TrimSpace(coupon))
 	if coupon != "" && !couponCodePattern.MatchString(coupon) {
 		return domaincommerce.Order{}, ports.ErrCouponInvalid
@@ -103,7 +105,7 @@ func NormalizeAddressInput(address domaincommerce.AddressInput) (domaincommerce.
 	if address.CountryCode == "" {
 		address.CountryCode = "IN"
 	}
-	if address.CountryCode != "IN" {
+	if address.CountryCode != "IN" && address.CountryCode != "US" {
 		return domaincommerce.AddressInput{}, ErrInvalidAddress
 	}
 	if address.RecipientName == "" || address.Line1 == "" || address.City == "" || address.State == "" || address.PostalCode == "" {
@@ -121,7 +123,8 @@ func NormalizeAddressInput(address domaincommerce.AddressInput) (domaincommerce.
 	if len(digits) < 7 || len(digits) > 15 {
 		return domaincommerce.AddressInput{}, ErrInvalidPhone
 	}
-	if !indiaPostalCode.MatchString(address.PostalCode) {
+	postalValid := address.CountryCode == "IN" && indiaPostalCode.MatchString(address.PostalCode) || address.CountryCode == "US" && unitedStatesPostalCode.MatchString(address.PostalCode)
+	if !postalValid {
 		return domaincommerce.AddressInput{}, ErrInvalidAddress
 	}
 	return address, nil
@@ -154,6 +157,7 @@ func (s *OrderService) create(ctx context.Context, userID, cartID int64, idempot
 	if err != nil {
 		return domaincommerce.Order{}, err
 	}
+	ctx = domaincommerce.WithDeliveryCountry(ctx, address.CountryCode)
 	if couponCode != "" {
 		couponRepository, ok := s.repository.(ports.CouponOrderRepository)
 		if !ok {

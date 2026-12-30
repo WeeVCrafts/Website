@@ -512,6 +512,7 @@ templ StorefrontSettings(m viewmodels.StorefrontEditor) {
 			<div class="sf-number-grid">
 				@EditorMoney("Shipping fee (₹ INR)", "shipping_cents", m.Draft.Config.Settings.Policy.ShippingCents)
 				@EditorMoney("Free shipping threshold (₹ INR)", "free_shipping_cents", m.Draft.Config.Settings.Policy.FreeShippingCents)
+				@EditorMoney("US DDP delivery fee (₹ INR equivalent)", "international_shipping_cents", m.Draft.Config.Settings.Policy.InternationalShippingCents)
 				@EditorNumber("Return request window (days; 0 preserves current eligibility)", "return_days", m.Draft.Config.Settings.Policy.ReturnDays, 0, 365)
 			</div>
 			@EditorCheck("Restrict delivery to the PIN codes below", "pin_restricted", m.Draft.Config.Settings.Policy.PINRestricted)

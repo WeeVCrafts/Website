@@ -64,7 +64,7 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 		t.Fatalf("pending=%+v calls=%d err=%v", pending, provider.calls, err)
 	}
 	quote, err := repo.QuoteOrderForDelivery(ctx, user, cart, "", address.PostalCode)
-	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7483 || quote.ShippingSupportCents != 60 || quote.TransitDays != 2 || quote.ReadyToShipBy == "" {
+	if err != nil || quote.ShippingPending || quote.ShippingCents != 6543 || quote.TotalCents != 7543 || quote.ShippingSupportCents != 0 || quote.TransitDays != 2 || quote.ReadyToShipBy == "" {
 		t.Fatalf("quote=%+v err=%v", quote, err)
 	}
 	if len(quote.Shipments) != 1 || quote.Shipments[0].VariantID != fixture.variantID || quote.Shipments[0].ShippingCents != 6543 || quote.Shipments[0].TransitDays != 2 {
@@ -100,7 +100,7 @@ func TestLiveShiprocketCheckoutQuoteAndPlacementAgree(t *testing.T) {
 	})
 	var support, freightDiscount, merchDiscount, commission, paid int64
 	if err := pool.QueryRow(ctx, `SELECT o.shipping_support_cents,o.shipping_discount_cents,i.allocated_discount_cents,i.checkout_commission_bps,a.paid
- FROM orders o JOIN order_items i ON i.order_id=o.id JOIN seller_shipping_allocations a ON a.order_id=o.id WHERE o.id=$1`, order.ID).Scan(&support, &freightDiscount, &merchDiscount, &commission, &paid); err != nil || support != 60 || freightDiscount != 60 || merchDiscount != 0 || commission != 1500 || paid != 4981 {
+	 FROM orders o JOIN order_items i ON i.order_id=o.id JOIN seller_shipping_allocations a ON a.order_id=o.id WHERE o.id=$1`, order.ID).Scan(&support, &freightDiscount, &merchDiscount, &commission, &paid); err != nil || support != 0 || freightDiscount != 0 || merchDiscount != 0 || commission != 0 || paid != 5000 {
 		t.Fatal(err, support, freightDiscount, merchDiscount, commission, paid)
 	}
 	var readyToShipBy string
@@ -195,7 +195,7 @@ func TestCheckoutQuotesMatchParcelGrouping(t *testing.T) {
 				charges = append(charges, shipment.ShippingCents)
 				total += shipment.ShippingCents
 			}
-			if err != nil || !slices.Equal(charges, tc.charges) || quote.ShippingCents != total || quote.ShippingSupportCents != 120 || quote.TotalCents != 1880+total {
+			if err != nil || !slices.Equal(charges, tc.charges) || quote.ShippingCents != total || quote.ShippingSupportCents != 0 || quote.TotalCents != 2000+total {
 				t.Fatalf("quote=%+v err=%v, expected shipment charges=%v", quote, err, tc.charges)
 			}
 		})

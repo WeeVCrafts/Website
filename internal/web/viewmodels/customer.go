@@ -13,6 +13,7 @@ import (
 type Product struct {
 	ID, VariantID                                                                                                           int64
 	PriceCents, CompareAtCents                                                                                              int64
+	Currency                                                                                                                string
 	Available, PreparationDays, ReturnWindowDays                                                                            int
 	Slug, Name, Description, DeliveryLabel, Seller, SellerSlug, BrandName, Location, Category, ImageURL, ImageSrcSet, Badge string
 	SKU                                                                                                                     string
@@ -175,6 +176,7 @@ type CustomerPage struct {
 	Notifications                                     []CustomerNotification
 	NotificationsNextURL                              string
 	Route, Title, Query, Category, Sort, Notice       string
+	DestinationCountry                                string
 	AuthError, FormUsername, FormEmail                string
 	FormName, FormPhone                               string
 	FormRole                                          string

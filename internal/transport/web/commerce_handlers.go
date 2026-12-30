@@ -743,6 +743,7 @@ func (h *Handler) sellerEditProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	input.Returnable = returnable
 	input.ReturnWindowDays = returnWindowDays
+	input.CustomizationRequired = formCustomizationRequired(r)
 	saved, updateErr := h.commerceCatalog.UpdateDraft(r.Context(), session.UserID, productID, input)
 	if updateErr != nil {
 		if errors.Is(updateErr, ports.ErrDraftStockConflict) {
@@ -898,7 +899,7 @@ func (h *Handler) sellerProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	product, err := h.commerceCatalog.CreateDraft(r.Context(), session.UserID, domaincommerce.ProductDraftInput{
 		ShippingParcel: parcel, UseSellerParcelDefault: parcelChoice == "default", PreparationDays: preparationDays,
-		Returnable: returnable, ReturnWindowDays: returnWindowDays,
+		Returnable: returnable, ReturnWindowDays: returnWindowDays, CustomizationRequired: formCustomizationRequired(r),
 		SearchTags: strings.Split(r.FormValue("search_tags"), ","), Slug: productSlugValue, BrandSlug: brandSlug, BrandName: brandName, CategorySlug: r.FormValue("category_slug"), CategoryName: r.FormValue("category_name"), Name: name, Description: productDescriptionFromForm(r), PriceCents: price, CompareAtCents: compareAt, CostPriceCents: costPrice, SKU: r.FormValue("sku"), InitialStock: stock, DeliveryLabel: r.FormValue("delivery_label"), ImageURL: imageURL, ProductType: productType, CraftAttributes: craftAttrs,
 		InitialVariantName: initialVariantName, InitialVariantAttributes: initialVariantAttrs, Variants: stagedVariants,
 	})
@@ -965,6 +966,11 @@ func readSellerReturnPolicy(w http.ResponseWriter, r *http.Request) (bool, int, 
 		return false, 0, false
 	}
 	return true, days, true
+}
+
+func formCustomizationRequired(r *http.Request) bool {
+	raw := strings.ToLower(strings.TrimSpace(r.FormValue("customization_required")))
+	return raw == "1" || raw == "true" || raw == "yes" || raw == "on"
 }
 
 func productSlug(value string) string {
@@ -1625,6 +1631,7 @@ func productDraftMetadataFromForm(r *http.Request) (domaincommerce.ProductDraftI
 		return domaincommerce.ProductDraftInput{}, err
 	}
 	productType, craftAttrs := craftAttributesFromForm(r)
+	customizationRequired := formCustomizationRequired(r)
 	returnable := strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "1") || strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "true")
 	returnWindowDays, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("return_window_days")))
 	if !returnable {
@@ -1633,10 +1640,11 @@ func productDraftMetadataFromForm(r *http.Request) (domaincommerce.ProductDraftI
 		returnWindowDays = 7
 	}
 	return domaincommerce.ProductDraftInput{
-		Returnable:       returnable,
-		ReturnWindowDays: returnWindowDays,
-		SearchTags:       strings.Split(r.FormValue("search_tags"), ","),
-		Slug:             slug, BrandSlug: brandSlug, BrandName: brandName,
+		Returnable:            returnable,
+		ReturnWindowDays:      returnWindowDays,
+		CustomizationRequired: customizationRequired,
+		SearchTags:            strings.Split(r.FormValue("search_tags"), ","),
+		Slug:                  slug, BrandSlug: brandSlug, BrandName: brandName,
 		CategorySlug: categorySlug, CategoryName: categoryName, Name: name,
 		Description: description, DeliveryLabel: deliveryLabel, ImageURL: imageURL,
 		ProductType: productType, CraftAttributes: craftAttrs,
@@ -1731,6 +1739,7 @@ func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.Pr
 	}
 	useDefault := r.FormValue("listing_parcel") == "default"
 	productType, craftAttrs := craftAttributesFromForm(r)
+	customizationRequired := formCustomizationRequired(r)
 	returnable := strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "1") || strings.EqualFold(strings.TrimSpace(r.FormValue("returnable")), "true")
 	returnWindowDays, _ := strconv.Atoi(strings.TrimSpace(r.FormValue("return_window_days")))
 	if !returnable {
@@ -1743,6 +1752,7 @@ func productDraftFromForm(r *http.Request, includeStock bool) (domaincommerce.Pr
 		UseSellerParcelDefault: useDefault,
 		Returnable:             returnable,
 		ReturnWindowDays:       returnWindowDays,
+		CustomizationRequired:  customizationRequired,
 		SearchTags:             strings.Split(r.FormValue("search_tags"), ","),
 		Slug:                   slug, BrandSlug: brandSlug, BrandName: brandName,
 		CategorySlug: categorySlug, CategoryName: categoryName, Name: name,

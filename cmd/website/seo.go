@@ -166,6 +166,62 @@ func seoHandler(pool *pgxpool.Pool, publicURL string) (http.HandlerFunc, http.Ha
 					return
 				}
 			}
+			// A US catalogue URL is only discoverable when at least one product
+			// has passed the per-product international approval workflow. This
+			// prevents the sitemap from advertising draft/rejected export items.
+			var usListings int
+			if err := pool.QueryRow(r.Context(), `
+				SELECT COUNT(*) FROM products p
+				JOIN sellers s ON s.id=p.seller_id
+				JOIN international_product_listings ipl ON ipl.product_id=p.id
+				WHERE p.status='approved' AND s.status='active'
+				  AND ipl.country_code='US' AND ipl.status='approved'
+				  AND ipl.retail_price_minor>0`).Scan(&usListings); err != nil {
+				w.Header().Set("Retry-After", "300")
+				http.Error(w, "Sitemap temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if usListings > 0 {
+				set.URLs = append(set.URLs,
+					sitemapEntry{Loc: base + "/products?country_code=US", ChangeFreq: "daily", Priority: "0.9"},
+					sitemapEntry{Loc: base + "/categories?country_code=US", ChangeFreq: "daily", Priority: "0.8"},
+				)
+				usRows, err := pool.Query(r.Context(), `
+					SELECT p.slug, p.updated_at
+					FROM products p
+					JOIN sellers s ON s.id=p.seller_id
+					JOIN international_product_listings ipl ON ipl.product_id=p.id
+					WHERE p.status='approved' AND s.status='active'
+					  AND ipl.country_code='US' AND ipl.status='approved'
+					  AND ipl.retail_price_minor>0
+					ORDER BY p.id LIMIT 5000`)
+				if err != nil {
+					w.Header().Set("Retry-After", "300")
+					http.Error(w, "Sitemap temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				for usRows.Next() {
+					var slug string
+					var updatedAt time.Time
+					if err := usRows.Scan(&slug, &updatedAt); err != nil {
+						usRows.Close()
+						w.Header().Set("Retry-After", "300")
+						http.Error(w, "Sitemap temporarily unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					set.URLs = append(set.URLs, sitemapEntry{
+						Loc: base + "/products/" + url.PathEscape(slug) + "?country_code=US",
+						LastMod: updatedAt.UTC().Format("2006-01-02"), ChangeFreq: "weekly", Priority: "0.8",
+					})
+				}
+				if err := usRows.Err(); err != nil {
+					usRows.Close()
+					w.Header().Set("Retry-After", "300")
+					http.Error(w, "Sitemap temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				usRows.Close()
+			}
 		}
 		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=300, s-maxage=900")
