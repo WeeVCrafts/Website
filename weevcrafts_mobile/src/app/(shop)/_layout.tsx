@@ -1,4 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { router, Tabs } from 'expo-router';
 import { Image } from 'expo-image';
@@ -16,9 +17,9 @@ function CustomerBrand() {
     logoUri = undefined;
   }
   return (
-    <View style={styles.brand} accessible accessibilityLabel="WeevCrafts">
+    <View style={styles.brand} accessible accessibilityLabel="Weevcrafts">
       {logoUri ? <Image source={{ uri: logoUri }} style={styles.brandMark} contentFit="contain" /> : null}
-      <Text style={styles.brandWordmark}>WeevCrafts</Text>
+      <Text style={styles.brandWordmark}>Weevcrafts</Text>
     </View>
   );
 }
@@ -80,7 +81,7 @@ export default function ShopLayout() {
         options={{
           title: customerShell ? 'Home' : 'Browse',
           tabBarAccessibilityLabel: customerShell ? 'Home and featured crafts' : 'Browse crafts',
-          headerTitle: customerShell ? () => <CustomerBrand /> : 'WeevCrafts',
+          headerTitle: customerShell ? () => <CustomerBrand /> : 'Weevcrafts',
           headerTitleAlign: 'left',
           headerRight: customerShell ? () => <CustomerHeaderActions bagCount={bagCount} unread={account?.unreadCount ?? 0} /> : undefined,
           tabBarIcon: ({ focused, size }) => (
@@ -108,7 +109,9 @@ export default function ShopLayout() {
           headerTitle: customerShell ? () => <CustomerBrand /> : 'Saved',
           headerTitleAlign: 'left',
           headerRight: customerShell ? () => <CustomerHeaderActions bagCount={bagCount} unread={account?.unreadCount ?? 0} /> : undefined,
-          tabBarIcon: ({ focused, size }) => <Feather name="heart" size={size} color={focused ? colors.forest : colors.muted} />,
+          tabBarIcon: ({ focused, size }) => (
+            <Ionicons name={focused ? 'heart' : 'heart-outline'} size={size} color={focused ? colors.forest : colors.muted} />
+          ),
         }}
       />
       <Tabs.Screen

@@ -79,6 +79,12 @@ export type CustomerOrder = {
   order_number: string;
   status: string;
   payment_status?: string;
+  can_pay?: boolean;
+  item_count?: number;
+  total_quantity?: number;
+  first_item_name?: string;
+  first_item_image?: string;
+  first_item_seller?: string;
   total_cents: number;
   subtotal_cents?: number;
   shipping_cents?: number;
@@ -186,6 +192,9 @@ export type WishlistItem = {
   brand?: string;
   image_url: string;
   price_cents: number;
+  compare_at_cents?: number;
+  has_compare_at?: boolean;
+  currency?: 'INR' | 'USD' | string;
   available?: number;
 };
 

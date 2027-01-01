@@ -1,8 +1,6 @@
-import Feather from '@expo/vector-icons/Feather';
 import { useQuery } from '@tanstack/react-query';
-import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { getGiftFinder } from '@/api/catalog';
 import { ProductTile } from '@/features/catalog';
 import { colors, fonts } from '@/ui/theme';
@@ -16,6 +14,9 @@ const occasions = [
 ];
 
 export default function GiftFinderScreen() {
+  const { width } = useWindowDimensions();
+  const gridGap = 10;
+  const tileWidth = Math.floor((Math.min(width, 960) - 36 - gridGap) / 2);
   const [occasion, setOccasion] = useState('');
   const [budget, setBudget] = useState('2500');
   const [postalCode, setPostalCode] = useState('');
@@ -38,10 +39,6 @@ export default function GiftFinderScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to home" onPress={() => router.back()} style={styles.back}>
-        <Feather name="arrow-left" size={18} color={colors.forest} />
-        <Text style={styles.backText}>Back</Text>
-      </Pressable>
       <Text accessibilityRole="header" style={styles.title}>Find a gift that arrives in time</Text>
       <Text style={styles.subtitle}>A short list of handmade pieces, filtered by your moment and budget.</Text>
 
@@ -72,7 +69,11 @@ export default function GiftFinderScreen() {
       {products.length > 0 ? (
         <View style={styles.results}>
           <Text style={styles.resultsTitle}>Gift ideas</Text>
-          <View style={styles.grid}>{products.map((product) => <ProductTile key={product.id} product={product} />)}</View>
+          <View style={[styles.grid, { gap: gridGap }]}>
+            {products.map((product) => (
+              <ProductTile key={product.id} product={product} tileWidth={tileWidth} />
+            ))}
+          </View>
         </View>
       ) : submitted && !query.isPending && !query.isError ? <Text style={styles.empty}>No gifts matched yet. Try a wider budget or a later date.</Text> : null}
     </ScrollView>

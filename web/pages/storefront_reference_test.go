@@ -121,3 +121,61 @@ func TestWishlistFragmentKeepsCardPresentation(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderActionHidesZeroBadgeVisualWhileKeepingText(t *testing.T) {
+	var zeroBuf, oneBuf bytes.Buffer
+	if err := components.ShoppingHeaderAction("wishlist-count", "/wishlist", "Wishlist", "favorite_border", 0, false, false).Render(context.Background(), &zeroBuf); err != nil {
+		t.Fatal(err)
+	}
+	if err := components.ShoppingHeaderAction("wishlist-count", "/wishlist", "Wishlist", "favorite", 2, true, false).Render(context.Background(), &oneBuf); err != nil {
+		t.Fatal(err)
+	}
+	zeroHTML := zeroBuf.String()
+	if !strings.Contains(zeroHTML, `<em hidden>0</em>`) {
+		t.Fatalf("expected hidden zero badge preserving text '0', got %s", zeroHTML)
+	}
+	oneHTML := oneBuf.String()
+	if strings.Contains(oneHTML, `<em hidden`) || !strings.Contains(oneHTML, `<em>2</em>`) {
+		t.Fatalf("expected visible non-zero badge, got %s", oneHTML)
+	}
+}
+
+func TestProductDetailRendersGroupedSpecificationsAndHidesEmptySKU(t *testing.T) {
+	page := viewmodels.CustomerPage{
+		Title: "Ceramic cup",
+		Brand: "Weevcrafts",
+		Route: "/products/ceramic-cup",
+		Product: viewmodels.Product{
+			ID:              10,
+			Slug:            "ceramic-cup",
+			Name:            "Ceramic cup",
+			Category:        "Crafts",
+			Seller:          "Sari Blooms",
+			SellerSlug:      "sari-blooms",
+			Description:     "Handcrafted mug.\nMaterials: Stoneware\nCare: Hand wash",
+			DeliveryLabel:   "Delivery to serviceable PIN codes in India",
+			PreparationDays: 2,
+			Variants:        []viewmodels.ProductVariant{{ID: "1", Name: "Standard"}},
+		},
+	}
+	var out bytes.Buffer
+	if err := ProductDetail(page).Render(context.Background(), &out); err != nil {
+		t.Fatal(err)
+	}
+	html := out.String()
+	for _, want := range []string{
+		"Specifications",
+		"General &amp; Craft",
+		"Shipping &amp; Aftercare",
+		"Highlights &amp; Quick Access",
+		"Delivery to serviceable PIN codes in India",
+		"data-selected-variant-sku",
+		"data-spec-sku-row hidden",
+		"Craft &amp; care",
+		"Shipping &amp; returns",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("expected PDP HTML to contain %q", want)
+		}
+	}
+}

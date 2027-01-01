@@ -3,7 +3,7 @@
     "name": "WeevCrafts",
     "slug": "weevcrafts-mobile",
     "owner": "weevcrafts",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "weevcrafts",
@@ -22,7 +22,7 @@
     "android": {
       "package": "com.weevcrafts.mobile",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 5,
+      "versionCode": 6,
       "intentFilters": [
         {
           "action": "VIEW",
@@ -58,7 +58,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.weevcrafts.mobile",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "supportsTablet": false,
       "googleServicesFile": "./GoogleService-Info.plist",
       "associatedDomains": [

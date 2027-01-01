@@ -81,7 +81,7 @@ export function WorkspacePage({
         }
         contentContainerStyle={[
           styles.page,
-          { paddingHorizontal: horizontalPadding, paddingBottom: Math.max(42, insets.bottom + 24) },
+          { paddingHorizontal: horizontalPadding, paddingBottom: Math.max(48, insets.bottom + 28) },
         ]}
       >
         {children}
@@ -568,6 +568,9 @@ export function AccountAvatar({
   avatarVersion = 0,
   token,
   size = 44,
+  showEditBadge = false,
+  onPress,
+  accessibilityLabel,
 }: {
   role?: string;
   hasAvatar?: boolean;
@@ -575,37 +578,91 @@ export function AccountAvatar({
   avatarVersion?: number;
   token?: string;
   size?: number;
+  showEditBadge?: boolean;
+  onPress?: () => void;
+  accessibilityLabel?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedKey, setFailedKey] = useState('');
+  const avatarKey = `${avatarVersion}:${hasAvatar ? 1 : 0}:${token ?? ''}`;
+  const failed = failedKey === avatarKey;
   const initial = (displayName?.trim() || 'W')[0].toUpperCase();
   const radius = size / 2;
-  if (hasAvatar && token && !failed && Platform.OS !== 'web') {
-    return (
+  const circle =
+    hasAvatar && token && !failed && Platform.OS !== 'web' ? (
       <Image
-        key={`${avatarVersion}:${hasAvatar ? 1 : 0}`}
+        key={avatarKey}
         source={{
           uri: `${catalogOrigin()}/api/v1/mobile${avatarPathForRole(role)}?v=${avatarVersion}`,
           headers: { Authorization: `Bearer ${token}` },
         }}
-        style={{ width: size, height: size, borderRadius: radius, backgroundColor: colors.forest }}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: colors.forest,
+          borderWidth: showEditBadge ? 2 : 0,
+          borderColor: colors.surface,
+        }}
         accessibilityLabel={`${displayName || 'Account'} profile photo`}
-        onError={() => setFailed(true)}
+        onError={() => setFailedKey(avatarKey)}
       />
+    ) : (
+      <View
+        style={{
+          width: size,
+          height: size,
+          borderRadius: radius,
+          backgroundColor: colors.forest,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderWidth: showEditBadge ? 2 : 0,
+          borderColor: colors.surface,
+        }}
+      >
+        <Text style={{ fontFamily: fonts.strong, fontSize: Math.round(size * 0.4), color: '#FFFFFF' }}>{initial}</Text>
+      </View>
     );
-  }
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: radius,
-        backgroundColor: colors.forest,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text style={{ fontFamily: fonts.strong, fontSize: Math.round(size * 0.4), color: '#FFFFFF' }}>{initial}</Text>
+
+  const badgeSize = Math.max(22, Math.round(size * 0.36));
+  const content = (
+    <View style={{ width: size, height: size, position: 'relative' }}>
+      {circle}
+      {showEditBadge ? (
+        <View
+          style={{
+            position: 'absolute',
+            right: -2,
+            bottom: -2,
+            width: badgeSize,
+            height: badgeSize,
+            borderRadius: badgeSize / 2,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.border,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Feather name="camera" size={Math.max(11, Math.round(badgeSize * 0.54))} color={colors.forest} aria-hidden />
+        </View>
+      ) : null}
     </View>
+  );
+
+  if (!onPress) return content;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || 'Upload profile photo'}
+      hitSlop={6}
+      onPress={() => {
+        hapticLight();
+        onPress();
+      }}
+      style={({ pressed }) => [pressed && { opacity: 0.8 }]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -732,10 +789,10 @@ const styles = StyleSheet.create({
   },
   inputMultiline: { minHeight: 82, textAlignVertical: 'top' },
   fieldError: { color: colors.clay, fontFamily: fonts.body, fontSize: 13 },
-  chipRow: { gap: 8, paddingVertical: 2 },
+  chipRow: { gap: 6, paddingVertical: 2 },
   chip: {
-    minHeight: 36,
-    paddingHorizontal: 14,
+    minHeight: 33,
+    paddingHorizontal: 10,
     justifyContent: 'center',
     borderRadius: 999,
     backgroundColor: colors.surface,
@@ -743,7 +800,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   chipSelected: { backgroundColor: colors.forest, borderColor: colors.forest },
-  chipText: { fontFamily: fonts.strong, fontSize: 13, color: colors.ink },
+  chipText: { fontFamily: fonts.strong, fontSize: 12.5, color: colors.ink },
   chipTextSelected: { color: colors.surface },
   badge: {
     paddingHorizontal: 10,

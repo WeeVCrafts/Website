@@ -208,7 +208,7 @@
     const cartCount = document.querySelector("#cart-count em");
     if (cart) {
       const count = cartItemCount(cart.items);
-      if (cartCount) { cartCount.textContent = String(count); cartCount.closest('a').setAttribute('aria-label','Cart, '+count+' items'); }
+      if (cartCount) { cartCount.textContent = String(count); cartCount.hidden = Number(count) <= 0; cartCount.closest('a').setAttribute('aria-label','Cart, '+count+' items'); }
       markReady(document.getElementById("cart-count"));
     }
     if (wishlist) updateWishlistCount(wishlist.length);
@@ -217,7 +217,10 @@
   function updateWishlistCount(count) {
     const link = document.getElementById('wishlist-count');
     const counter = link?.querySelector('em');
-    if (counter) counter.textContent = String(count);
+    if (counter) {
+      counter.textContent = String(count);
+      counter.hidden = Number(count) <= 0;
+    }
     if (link) {
       link.setAttribute('aria-label', 'Wishlist, ' + count + ' items');
       link.classList.toggle('is-active', count > 0);
@@ -286,6 +289,7 @@
     const badge = document.querySelector('#cart-count em');
     if (badge && count != null) {
       badge.textContent = count;
+      badge.hidden = Number(String(count).trim()) <= 0;
       badge.closest('a')?.setAttribute('aria-label', 'Cart, ' + count + ' items');
     }
     const cart = document.querySelector('[data-backend-cart]');
@@ -1158,7 +1162,7 @@
       button.dataset.orderCreated='true';
       global.sessionStorage.removeItem(CHECKOUT_KEY);
       const cartBadge = document.querySelector("#cart-count em");
-      if (cartBadge && !checkoutIntent) { cartBadge.textContent = "0"; cartBadge.closest('a').setAttribute('aria-label','Cart, 0 items'); markReady(document.getElementById("cart-count")); }
+      if (cartBadge && !checkoutIntent) { cartBadge.textContent = "0"; cartBadge.hidden = true; cartBadge.closest('a').setAttribute('aria-label','Cart, 0 items'); markReady(document.getElementById("cart-count")); }
       if (result.status==='paid') {
         paymentReceipt(orderNumber,'pending',false);
       } else if (noPaymentDemo) {

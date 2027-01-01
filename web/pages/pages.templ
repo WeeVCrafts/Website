@@ -178,7 +178,12 @@ templ Document(p viewmodels.CustomerPage) {
               var available = limit > 0;
               if (stock) stock.textContent = option.dataset.stockMessage || "Currently unavailable";
               if (badge) badge.textContent = available ? "In stock" : "Sold out";
-              if (sku) sku.textContent = option.dataset.sku || "";
+              if (sku) {
+                var nextSku = (option.dataset.sku || "").trim();
+                sku.textContent = nextSku;
+                var skuRow = sku.closest("[data-spec-sku-row]");
+                if (skuRow) skuRow.hidden = !nextSku;
+              }
               if (dimensions && option.dataset.dimensions) { dimensions.textContent = option.dataset.dimensions; }
               if (weight && option.dataset.weight) weight.textContent = option.dataset.weight;
               if (option.dataset.mediaId) {
@@ -285,7 +290,7 @@ templ Document(p viewmodels.CustomerPage) {
       <div id="ui-toast" role="status" aria-live="polite"></div>
       if p.Route == "/checkout" {
         <header class="adaptive-checkout-header" data-checkout-signed-in?={ p.Authenticated }>
-          <div class="container"><a href="/" class="checkout-brand">WeevCrafts</a><span>@components.Icon("lock") Secure checkout</span><a href="/cart">Back to cart</a></div>
+          <div class="container"><a href="/" class="checkout-brand">Weevcrafts</a><span>@components.Icon("lock") Secure checkout</span><a href="/cart">Back to cart</a></div>
         </header>
       } else {
         @components.Header(shoppingShell(p))
@@ -986,18 +991,110 @@ templ ProductDetail(p viewmodels.CustomerPage) {
         <nav role="tablist" aria-label="Product information">
           <button id="product-tab-description" type="button" role="tab" aria-controls="product-panel-description" :tabindex="tab === 'description' ? 0 : -1" :class="tab === 'description' ? 'active' : ''" :aria-selected="tab === 'description'" @click="tab='description'">Product description</button>
           <button id="product-tab-details" type="button" role="tab" aria-controls="product-panel-details" :tabindex="tab === 'details' ? 0 : -1" :class="tab === 'details' ? 'active' : ''" :aria-selected="tab === 'details'" @click="tab='details'">Product details</button>
+          <button id="product-tab-craft" type="button" role="tab" aria-controls="product-panel-craft" :tabindex="tab === 'craft' ? 0 : -1" :class="tab === 'craft' ? 'active' : ''" :aria-selected="tab === 'craft'" @click="tab='craft'">Craft &amp; care</button>
+          <button id="product-tab-shipping" type="button" role="tab" aria-controls="product-panel-shipping" :tabindex="tab === 'shipping' ? 0 : -1" :class="tab === 'shipping' ? 'active' : ''" :aria-selected="tab === 'shipping'" @click="tab='shipping'">Shipping &amp; returns</button>
           if storefrontFeatureValue(p,"reviews")=="true" {
  <button id="product-tab-reviews" type="button" role="tab" aria-controls="product-panel-reviews" :tabindex="tab === 'reviews' ? 0 : -1" :class="tab === 'reviews' ? 'active' : ''" :aria-selected="tab === 'reviews'" @click="tab='reviews'">Reviews ({ p.Product.Reviews })</button>
  }
         </nav>
-        <div id="product-panel-description" role="tabpanel" aria-labelledby="product-tab-description" x-show="tab==='description'"><p class="product-story">{ components.ProductStory(productDescription(p.Product)) }</p></div>
+        <div id="product-panel-description" role="tabpanel" aria-labelledby="product-tab-description" x-show="tab==='description'">
+          <div class="pdp-story-panel">
+            <p class="product-story">{ components.ProductStory(productDescription(p.Product)) }</p>
+          </div>
+        </div>
         <div id="product-panel-details" role="tabpanel" aria-labelledby="product-tab-details" x-show="tab==='details'" x-cloak>
-          if p.Product.SKU != "" || len(p.Product.Variants)>0 {
-            <dl class="spec-grid"><div><dt>SKU</dt><dd data-selected-variant-sku>{ p.Product.SKU }</dd></div></dl>
-          }
-          <dl class="spec-grid"><div><dt>Category</dt><dd>{ p.Product.Category }</dd></div><div><dt>Seller</dt><dd>{ p.Product.Seller }</dd></div>for _, spec := range components.ProductSpecifications(p.Product.Description) {
-            <div><dt>{ spec.Name }</dt><dd>{ spec.Value }</dd></div>
-          }<div><dt>Delivery</dt><dd>{ p.Product.DeliveryLabel }</dd></div></dl>
+          <div class="pdp-specs-workspace">
+            <div class="pdp-spec-sheet">
+              <h2>Specifications</h2>
+              <div class="pdp-spec-group">
+                <h3>General &amp; Craft</h3>
+                <dl class="spec-grid">
+                  if p.Product.SKU != "" || len(p.Product.Variants) > 0 {
+                    <div data-spec-sku-row hidden?={ strings.TrimSpace(p.Product.SKU) == "" }><dt>SKU</dt><dd data-selected-variant-sku>{ p.Product.SKU }</dd></div>
+                  }
+                  <div><dt>Category</dt><dd>{ p.Product.Category }</dd></div>
+                  <div class="spec-row-action"><dt>Maker studio</dt><dd><span>{ p.Product.Seller }</span><a class="spec-inline-link" href={ sellerPath(p.Product) }>Visit studio
+                  	@components.Icon("arrow_forward")</a></dd></div>
+                  if p.Product.Location != "" {
+                    <div><dt>Origin</dt><dd>{ p.Product.Location }</dd></div>
+                  }
+                  for _, spec := range components.ProductSpecifications(p.Product.Description) {
+                    <div><dt>{ spec.Name }</dt><dd>{ spec.Value }</dd></div>
+                  }
+                </dl>
+              </div>
+              <div class="pdp-spec-group">
+                <h3>Shipping &amp; Aftercare</h3>
+                <dl class="spec-grid">
+                  <div><dt>Making time</dt><dd>Ready to ship in { productPreparationText(p.Product.PreparationDays) }</dd></div>
+                  <div><dt>Delivery</dt><dd>{ p.Product.DeliveryLabel }</dd></div>
+                  <div>
+                    <dt>Returns</dt>
+                    if p.DestinationCountry == "US" {
+                      <dd>Prepaid US duties; 48h claim for damage/defects</dd>
+                    } else if p.Product.Returnable {
+                      <dd>Eligible within { fmt.Sprint(productReturnDays(p.Product)) } days · 48h unboxing claim for damage/defects</dd>
+                    } else {
+                      <dd>48h unboxing claim for damage/defects</dd>
+                    }
+                  </div>
+                </dl>
+              </div>
+            </div>
+            <aside class="pdp-highlights-card" aria-label="Highlights and quick access">
+              <h3>Highlights &amp; Quick Access</h3>
+              <p class="pdp-highlights-sub">Craft Highlights</p>
+              <ul class="pdp-highlights-list">
+                <li>@components.Icon("check")<span>Ready to ship in { productPreparationText(p.Product.PreparationDays) } from studio</span></li>
+                <li>@components.Icon("check")<span>Protective craft packaging for transit</span></li>
+                <li>@components.Icon("check")<span>Direct from verified maker { p.Product.Seller }</span></li>
+              </ul>
+              <nav class="pdp-quick-links" aria-label="Quick product actions">
+                if len(p.Product.Variants) > 0 {
+                  <button type="button" class="pdp-quick-link" onclick="var f=document.querySelector('[data-product-delivery]');if(f){f.hidden=false;f.scrollIntoView({behavior:'smooth',block:'center'});}var pin=document.getElementById('product-delivery-pin');if(pin)pin.focus();">Check delivery PIN
+                  	@components.Icon("arrow_forward")</button>
+                }
+                <button type="button" class="pdp-quick-link" @click="tab='description'">Read full description
+                	@components.Icon("arrow_forward")</button>
+                <a class="pdp-quick-link" href="/returns-replacements-authenticity">Returns &amp; authenticity policy
+                	@components.Icon("arrow_forward")</a>
+                <a class="pdp-quick-link" href={ sellerPath(p.Product) }>Visit studio
+                	@components.Icon("arrow_forward")</a>
+              </nav>
+            </aside>
+          </div>
+        </div>
+        <div id="product-panel-craft" role="tabpanel" aria-labelledby="product-tab-craft" x-show="tab==='craft'" x-cloak>
+          <div class="pdp-spec-sheet">
+            <h2>Craft &amp; Care</h2>
+            <dl class="spec-grid">
+              <div><dt>Maker studio</dt><dd><span>{ p.Product.Seller }</span><a class="spec-inline-link" href={ sellerPath(p.Product) }>Visit studio
+              	@components.Icon("arrow_forward")</a></dd></div>
+              for _, spec := range components.ProductSpecifications(p.Product.Description) {
+                <div><dt>{ spec.Name }</dt><dd>{ spec.Value }</dd></div>
+              }
+            </dl>
+          </div>
+        </div>
+        <div id="product-panel-shipping" role="tabpanel" aria-labelledby="product-tab-shipping" x-show="tab==='shipping'" x-cloak>
+          <div class="pdp-spec-sheet">
+            <h2>Shipping &amp; Returns</h2>
+            <dl class="spec-grid">
+              <div><dt>Making time</dt><dd>Ready to ship in { productPreparationText(p.Product.PreparationDays) } (Mon–Fri)</dd></div>
+              <div><dt>Delivery coverage</dt><dd>{ p.Product.DeliveryLabel }</dd></div>
+              <div><dt>Shipping region</dt><dd>{ productShippingRegion(p.DestinationCountry) }</dd></div>
+              <div>
+                <dt>Returns policy</dt>
+                if p.DestinationCountry == "US" {
+                  <dd>US delivery includes prepaid import charges. No change-of-mind returns; report damage or defects within 48 hours of delivery.</dd>
+                } else if p.Product.Returnable {
+                  <dd>Eligible for change-of-mind returns within { fmt.Sprint(productReturnDays(p.Product)) } days of delivery. Report damage or defects within 48 hours.</dd>
+                } else {
+                  <dd>Handmade &amp; curated craft: report damage, defects, or incorrect items within 48 hours with unboxing proof.</dd>
+                }
+              </div>
+            </dl>
+          </div>
         </div>
         if storefrontFeatureValue(p,"reviews")=="true" {
         <div id="product-panel-reviews" role="tabpanel" aria-labelledby="product-tab-reviews" x-show="tab==='reviews'" x-cloak x-data="{ lightbox: '' }"><div class="review-highlight"><strong>{ p.Product.Rating }</strong><span>Published customer reviews<br/>{ p.Product.Reviews } reviews</span>

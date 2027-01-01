@@ -25,15 +25,6 @@ export default function CompareScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.back}>
-          <Feather name="arrow-left" size={20} color={colors.ink} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={styles.title}>Compare crafts</Text>
-          <Text style={styles.subtitle}>A private shortlist saved on this device.</Text>
-        </View>
-      </View>
       {items.length === 0 ? (
         <View style={styles.empty}>
           <Feather name="columns" size={30} color={colors.forest} />
@@ -46,7 +37,7 @@ export default function CompareScreen() {
           {items.map((item) => (
             <View key={item.slug} style={styles.card}>
               <Image source={{ uri: productImageURL(item.image_url, 320) }} style={styles.image} accessibilityLabel={item.name} />
-              <Text style={styles.brand}>{item.brand || item.category_name || 'WeevCrafts'}</Text>
+              <Text style={styles.brand}>{item.brand || item.category_name || 'Weevcrafts'}</Text>
               <Text style={styles.name}>{item.name}</Text>
               <Text style={styles.price}>{money(item.price_cents)}</Text>
               <Text style={styles.stock}>{item.available && item.available > 0 ? `${item.available} in stock` : 'Currently unavailable'}</Text>

@@ -10,11 +10,17 @@ export function ProductMedia({
   detail = false,
   aspectRatio,
   rounded = true,
+  fit = 'cover',
+  padding = 0,
+  backgroundColor,
 }: {
   path: string;
   detail?: boolean;
   aspectRatio?: number;
   rounded?: boolean;
+  fit?: 'cover' | 'contain';
+  padding?: number;
+  backgroundColor?: string;
 }) {
   const uri = productImageURL(path, detail ? 960 : 480);
   const [failedURI, setFailedURI] = useState<string>();
@@ -29,7 +35,7 @@ export function ProductMedia({
         source={{ uri }}
         recyclingKey={uri}
         style={styles.fill}
-        contentFit="cover"
+        contentFit={fit}
         transition={150}
         cachePolicy={detail ? 'disk' : 'memory-disk'}
         onError={() => setFailedURI(uri)}
@@ -38,9 +44,16 @@ export function ProductMedia({
       <Feather name="image" color={colors.muted} size={24} />
     );
 
+  const frameStyle = [
+    styles.frame,
+    { aspectRatio: ratio, borderRadius: radius },
+    padding ? { padding } : null,
+    backgroundColor ? { backgroundColor } : null,
+  ];
+
   if (!detail || !uri || failedURI === uri) {
     return (
-      <View accessible={false} style={[styles.frame, { aspectRatio: ratio, borderRadius: radius }]}>
+      <View accessible={false} style={frameStyle}>
         {img}
       </View>
     );
@@ -52,7 +65,7 @@ export function ProductMedia({
         accessibilityRole="button"
         accessibilityLabel="Tap to zoom product photo"
         onPress={() => setZoomed(true)}
-        style={[styles.frame, { aspectRatio: ratio, borderRadius: radius }]}
+        style={frameStyle}
       >
         {img}
       </Pressable>

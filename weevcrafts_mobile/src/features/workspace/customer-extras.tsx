@@ -5,7 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { catalogOrigin } from '@/api/catalog';
 import type {
   Address,
@@ -14,9 +14,11 @@ import type {
   SupportTicket,
   WishlistItem,
 } from '@/api/customer';
+import { cleanDisplayText, formatDisplayBrand } from '@/i18n';
 import { money } from '@/features/catalog/catalog-grid';
 import { ProductMedia } from '@/features/catalog/product-media';
-import { hapticError, hapticSuccess } from '@/platform/haptics';
+import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
+import { colors, fonts } from '@/ui/theme';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
   Action,
@@ -34,7 +36,7 @@ import {
 } from './ui';
 
 export function WishlistScreen() {
-  const { account, request } = useAccount();
+  const { account, preferredLanguage, request } = useAccount();
   const client = useQueryClient();
   const query = useWorkspaceQuery<WishlistItem[]>('/customer/wishlist');
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -46,6 +48,7 @@ export function WishlistScreen() {
     try {
       await request(`/customer/wishlist/${productId}`, { method: 'DELETE' });
       hapticSuccess();
+      void client.invalidateQueries({ queryKey: ['customer-wishlist-preview'] });
       await query.refetch();
     } catch (e) {
       hapticError();
@@ -71,41 +74,127 @@ export function WishlistScreen() {
     }
   };
 
+  const savedItems = query.data ?? [];
+
   return (
     <>
+      {savedItems.length > 0 ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+          <Text style={[workspaceStyles.muted, { fontFamily: fonts.strong }]}>
+            {savedItems.length} {savedItems.length === 1 ? 'item' : 'items'}
+          </Text>
+        </View>
+      ) : null}
       <Alert>{error}</Alert>
       <ReadResult query={query} empty="You haven't saved any items yet.">
         {(items) =>
           items.map((item) => {
             const busy = busyId === item.product_id;
+            const currency = item.currency === 'USD' ? 'USD' : 'INR';
+            const hasDiscount = Boolean(
+              item.has_compare_at && item.compare_at_cents && item.compare_at_cents > item.price_cents,
+            );
+            const pct = hasDiscount && item.compare_at_cents
+              ? Math.round(((item.compare_at_cents - item.price_cents) / item.compare_at_cents) * 100)
+              : 0;
+            const inStock = (item.available ?? 1) > 0;
             return (
               <Card key={item.product_id}>
-                {item.image_url ? <ProductMedia path={item.image_url} /> : null}
-                <Text style={workspaceStyles.emphasis}>{item.name}</Text>
-                <Copy>{money(item.price_cents)}</Copy>
-                <View style={workspaceStyles.row}>
-                  <Action
-                    label="View"
-                    secondary
-                    compact
-                    disabled={busy}
-                    onPress={() => router.push({ pathname: '/products/[slug]', params: { slug: item.slug } })}
-                  />
-                  {item.variant_id ? (
-                    <Action
-                      label={busy ? 'Adding…' : 'Move to bag'}
-                      compact
-                      disabled={busy}
-                      onPress={() => void addToBag(item.product_id, item.variant_id!)}
-                    />
-                  ) : null}
-                  <Action
-                    label={busy ? 'Removing…' : 'Remove'}
-                    secondary
-                    compact
-                    disabled={busy}
-                    onPress={() => void remove(item.product_id)}
-                  />
+                <View style={{ flexDirection: 'row', gap: 14, alignItems: 'flex-start' }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View ${cleanDisplayText(item.name)}`}
+                    onPress={() => {
+                      hapticLight();
+                      router.push({ pathname: '/products/[slug]', params: { slug: item.slug } });
+                    }}
+                    style={{ width: 104, flexShrink: 0 }}
+                  >
+                    <ProductMedia path={item.image_url} aspectRatio={0.88} fit="contain" padding={4} />
+                  </Pressable>
+                  <View style={{ flex: 1, gap: 5 }}>
+                    {item.brand ? (
+                      <Text style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.muted }} numberOfLines={1}>
+                        {formatDisplayBrand(item.brand)}
+                      </Text>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        hapticLight();
+                        router.push({ pathname: '/products/[slug]', params: { slug: item.slug } });
+                      }}
+                    >
+                      <Text style={{ fontFamily: fonts.strong, fontSize: 16, lineHeight: 21, color: colors.ink }} numberOfLines={2}>
+                        {cleanDisplayText(item.name)}
+                      </Text>
+                    </Pressable>
+                    <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                      <Text style={{ fontFamily: fonts.strong, fontSize: 17, color: colors.ink }}>
+                        {money(item.price_cents, preferredLanguage, currency)}
+                      </Text>
+                      {hasDiscount && item.compare_at_cents ? (
+                        <Text
+                          style={{
+                            fontFamily: fonts.body,
+                            fontSize: 13,
+                            color: colors.muted,
+                            textDecorationLine: 'line-through',
+                          }}
+                        >
+                          {money(item.compare_at_cents, preferredLanguage, currency)}
+                        </Text>
+                      ) : null}
+                      {pct >= 5 ? (
+                        <Text style={{ fontFamily: fonts.strong, fontSize: 12.5, color: colors.clay }}>
+                          {pct}% off
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 }}>
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: inStock ? '#1B6B46' : colors.clay,
+                        }}
+                      />
+                      <Text
+                        style={{
+                          fontFamily: fonts.strong,
+                          fontSize: 12.5,
+                          color: inStock ? '#1B6B46' : colors.clay,
+                        }}
+                      >
+                        {inStock ? 'In stock' : 'Sold out'}
+                      </Text>
+                    </View>
+                    <View style={[workspaceStyles.row, { marginTop: 6 }]}>
+                      {item.variant_id && inStock ? (
+                        <Action
+                          label={busy ? 'Adding…' : 'Move to bag'}
+                          compact
+                          disabled={busy}
+                          onPress={() => void addToBag(item.product_id, item.variant_id!)}
+                        />
+                      ) : (
+                        <Action
+                          label="View craft"
+                          compact
+                          disabled={busy}
+                          onPress={() => router.push({ pathname: '/products/[slug]', params: { slug: item.slug } })}
+                        />
+                      )}
+                      <Action
+                        label={busy ? 'Removing…' : 'Remove'}
+                        secondary
+                        compact
+                        disabled={busy}
+                        onPress={() => void remove(item.product_id)}
+                      />
+                    </View>
+                  </View>
                 </View>
               </Card>
             );

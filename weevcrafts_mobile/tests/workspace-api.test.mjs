@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readSession, requiresSignIn, workspaceRequest } from '../src/api/workspace.ts';
 import { canOpenSection, isCompanyRole, workspaceFor } from '../src/features/workspace/roles.ts';
-import { formatINR, localizedSectionTitle, supportedLanguages, translate } from '../src/i18n/index.ts';
+import { cleanDisplayText, formatDisplayBrand, formatINR, localizedSectionTitle, supportedLanguages, translate } from '../src/i18n/index.ts';
 
 const roles = {
   customer: [
@@ -197,7 +197,17 @@ test('regional language catalog keeps navigation, currency and fallback text usa
   for (const language of ['en', 'hi', 'te']) {
     assert.notEqual(translate('language', language), 'language');
     assert.match(formatINR(125050, language), /1,250|१,२५०|1,250/);
-    assert.notEqual(localizedSectionTitle('orders', language), 'orders');
+    for (const sec of ['orders', 'cart', 'returns', 'reviews', 'following', 'payments', 'profile', 'sessions', 'privacy']) {
+      assert.notEqual(localizedSectionTitle(sec, language), sec);
+    }
   }
+  assert.equal(localizedSectionTitle('payments', 'en'), 'Payments');
+  assert.equal(localizedSectionTitle('profile', 'en'), 'Profile & security');
+  assert.equal(cleanDisplayText('Royal Burgundy Floral Elegance Bouquet ❤️'), 'Royal Burgundy Floral Elegance Bouquet');
+  assert.equal(cleanDisplayText('Forever Love Red Rose 🌹'), 'Forever Love Red Rose');
+  assert.equal(cleanDisplayText('हस्तनिर्मित दीया ❤️'), 'हस्तनिर्मित दीया');
+  assert.equal(formatDisplayBrand('Sari blooms'), 'Sari Blooms');
+  assert.equal(formatDisplayBrand("Weaver's Touch"), "Weaver's Touch");
+  assert.equal(formatDisplayBrand('WeevCrafts'), 'Weevcrafts');
   assert.equal(translate('missing_key', 'te'), 'missing_key');
 });

@@ -11823,11 +11823,18 @@ export interface components {
             data: {
                 /** Format: int64 */
                 product_id?: number;
+                /** Format: int64 */
+                variant_id?: number;
                 slug?: string;
                 name?: string;
                 brand?: string;
+                image_url?: string;
                 /** Format: int64 */
                 price_cents?: number;
+                /** Format: int64 */
+                compare_at_cents?: number;
+                has_compare_at?: boolean;
+                currency?: string;
                 available?: number;
             }[] | null;
         };

@@ -1181,6 +1181,17 @@ func (h *Handler) customerPrivacy(w http.ResponseWriter, r *http.Request, s port
 	}
 }
 
+type mobileCustomerOrderSummary struct {
+	domaincommerce.Order
+	PaymentStatus   string `json:"payment_status,omitempty"`
+	CanPay          bool   `json:"can_pay,omitempty"`
+	ItemCount       int    `json:"item_count,omitempty"`
+	TotalQuantity   int    `json:"total_quantity,omitempty"`
+	FirstItemName   string `json:"first_item_name,omitempty"`
+	FirstItemImage  string `json:"first_item_image,omitempty"`
+	FirstItemSeller string `json:"first_item_seller,omitempty"`
+}
+
 func (h *Handler) customerOrdersList(w http.ResponseWriter, r *http.Request, s ports.SessionRecord) {
 	if r.Method != http.MethodGet || h.deps.Orders == nil {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET is required.")
@@ -1197,10 +1208,14 @@ func (h *Handler) customerOrdersList(w http.ResponseWriter, r *http.Request, s p
 		for _, o := range orders {
 			switch statusFilter {
 			case "active":
-				if o.Status != "delivered" && o.Status != "cancelled" {
+				if o.Status != "delivered" && o.Status != "cancelled" && o.Status != "payment_failed" && o.Status != "refunded" {
 					filtered = append(filtered, o)
 				}
-			case "delivered", "cancelled":
+			case "failed_refunded", "issues":
+				if o.Status == "payment_failed" || o.Status == "refunded" || o.Status == "cancelled" {
+					filtered = append(filtered, o)
+				}
+			case "delivered", "cancelled", "payment_failed", "refunded":
 				if o.Status == statusFilter {
 					filtered = append(filtered, o)
 				}
@@ -1210,10 +1225,58 @@ func (h *Handler) customerOrdersList(w http.ResponseWriter, r *http.Request, s p
 		}
 		orders = filtered
 	}
-	if orders == nil {
-		orders = []domaincommerce.Order{}
+	enriched := make([]mobileCustomerOrderSummary, 0, len(orders))
+	byID := make(map[int64]*mobileCustomerOrderSummary, len(orders))
+	ids := make([]int64, 0, len(orders))
+	for _, o := range orders {
+		enriched = append(enriched, mobileCustomerOrderSummary{Order: o})
+		byID[o.ID] = &enriched[len(enriched)-1]
+		ids = append(ids, o.ID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": orders})
+	if h.deps.Pool != nil && len(ids) > 0 {
+		rows, err := h.deps.Pool.Query(r.Context(), `
+			SELECT o.id,
+			       COALESCE(CASE WHEN pa.status='pending' AND lp.status='failed' THEN 'failed' ELSE pa.status END, ''),
+			       COALESCE(o.status IN ('pending_payment','payment_failed') AND COALESCE(pa.status,'') NOT IN ('captured','refunded'), false),
+			       COALESCE(it.item_count, 0),
+			       COALESCE(it.total_qty, 0),
+			       COALESCE(it.first_name, ''),
+			       COALESCE(it.first_image, ''),
+			       COALESCE(it.first_seller, '')
+			FROM orders o
+			LEFT JOIN LATERAL (SELECT id, status FROM payment_attempts WHERE order_id = o.id ORDER BY id DESC LIMIT 1) pa ON TRUE
+			LEFT JOIN LATERAL (SELECT status FROM provider_payment_attempts WHERE payment_attempt_id = pa.id ORDER BY (status='pending') DESC, updated_at DESC, provider_payment_id DESC LIMIT 1) lp ON TRUE
+			LEFT JOIN LATERAL (
+				SELECT COUNT(*)::int AS item_count,
+				       COALESCE(SUM(oi.quantity), 0)::int AS total_qty,
+				       (SELECT opd.name FROM order_product_display opd WHERE opd.order_id = o.id ORDER BY opd.id ASC LIMIT 1) AS first_name,
+				       (SELECT opd.image FROM order_product_display opd WHERE opd.order_id = o.id ORDER BY opd.id ASC LIMIT 1) AS first_image,
+				       (SELECT COALESCE(s.display_name, '') FROM order_items oi2 LEFT JOIN sellers s ON s.id = oi2.seller_id WHERE oi2.order_id = o.id ORDER BY oi2.id ASC LIMIT 1) AS first_seller
+				FROM order_items oi WHERE oi.order_id = o.id
+			) it ON TRUE
+			WHERE o.id = ANY($1::bigint[]) AND o.user_id = $2`, ids, s.UserID)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var orderID int64
+				var paymentStatus, firstName, firstImage, firstSeller string
+				var canPay bool
+				var itemCount, totalQty int
+				if scanErr := rows.Scan(&orderID, &paymentStatus, &canPay, &itemCount, &totalQty, &firstName, &firstImage, &firstSeller); scanErr == nil {
+					if target := byID[orderID]; target != nil {
+						target.PaymentStatus = paymentStatus
+						target.CanPay = canPay
+						target.ItemCount = itemCount
+						target.TotalQuantity = totalQty
+						target.FirstItemName = firstName
+						target.FirstItemImage = firstImage
+						target.FirstItemSeller = firstSeller
+					}
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": enriched})
 }
 
 func (h *Handler) customerOrderRoute(w http.ResponseWriter, r *http.Request, s ports.SessionRecord, sub string) {

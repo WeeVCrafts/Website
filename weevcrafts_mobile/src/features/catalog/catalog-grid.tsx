@@ -1,4 +1,5 @@
 import Feather from '@expo/vector-icons/Feather';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Link, router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactElement, useState } from 'react';
@@ -17,7 +18,7 @@ import type { WishlistItem } from '@/api/customer';
 import { useAccount } from '@/features/workspace/session';
 import { hapticLight } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
-import { formatCurrency, type SupportedLanguage } from '@/i18n';
+import { cleanDisplayText, formatCurrency, formatDisplayBrand, type SupportedLanguage } from '@/i18n';
 import { useCatalog } from './catalog-data';
 import { ProductMedia } from './product-media';
 
@@ -196,13 +197,13 @@ export function ProductTile({
           onPress={hapticLight}
           style={({ pressed }) => [styles.tileCard, pressed && { opacity: 0.9 }]}
         >
-          <ProductMedia path={product.image_url} rounded={false} />
+          <ProductMedia path={product.image_url} rounded={false} fit="contain" backgroundColor={colors.surfaceSoft} />
           <View style={styles.info}>
             <Text style={styles.brand} numberOfLines={1}>
-              {product.brand || product.category_name}
+              {formatDisplayBrand(product.brand || product.category_name)}
             </Text>
             <Text style={styles.name} numberOfLines={2}>
-              {product.name}
+              {cleanDisplayText(product.name)}
             </Text>
             <View style={styles.priceRow}>
               <Text style={styles.price}>{money(product.price_cents, preferredLanguage, product.currency)}</Text>
@@ -259,13 +260,13 @@ function SaveProductButton({ product, initialSaved }: { product: Product; initia
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={saved ? `Remove ${product.name} from saved items` : `Save ${product.name}`}
+      accessibilityLabel={saved ? `Remove ${cleanDisplayText(product.name)} from saved items` : `Save ${cleanDisplayText(product.name)}`}
       accessibilityState={{ selected: saved, busy }}
       disabled={busy}
       onPress={() => void toggle()}
       style={({ pressed }) => [styles.saveButton, saved && styles.saveButtonSelected, pressed && { opacity: 0.78 }]}
     >
-      <Feather name="heart" size={17} color={saved ? colors.clay : colors.forest} />
+      <Ionicons name={saved ? 'heart' : 'heart-outline'} size={19} color={saved ? '#B4432E' : colors.forest} />
     </Pressable>
   );
 }
@@ -283,29 +284,36 @@ const styles = StyleSheet.create({
     width: '100%',
     backgroundColor: colors.surface,
     borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
     overflow: 'hidden',
     shadowColor: '#000',
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.035,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
   },
   saveButton: {
     position: 'absolute',
-    top: 9,
-    right: 9,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    top: 8,
+    right: 8,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.94)',
+    backgroundColor: 'rgba(255,253,248,0.95)',
+    borderWidth: 1,
+    borderColor: colors.border,
     shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
-  saveButtonSelected: { backgroundColor: '#FBECE8' },
+  saveButtonSelected: {
+    backgroundColor: '#FFFDF8',
+    borderColor: '#E8C5BD',
+  },
   info: { padding: 10, gap: 3 },
   brand: { color: colors.muted, fontFamily: fonts.body, fontSize: 11.5 },
   name: { color: colors.ink, fontFamily: fonts.strong, fontSize: 13.5, lineHeight: 18 },

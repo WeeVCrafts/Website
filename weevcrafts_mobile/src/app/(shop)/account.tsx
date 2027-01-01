@@ -1,13 +1,15 @@
 import { StudioPage, StudioTools } from '@/features/workspace/studio';
 import Feather from '@expo/vector-icons/Feather';
+import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SignInView } from '@/features/workspace/auth';
+import { avatarUploadEndpointForRole, pickAndUploadAvatar } from '@/features/workspace/avatar';
 import { roleTitle, workspaceFor, type Role, type Section } from '@/features/workspace/roles';
 import { useAccount, useWorkspaceQuery } from '@/features/workspace/session';
 import { AccountAvatar, Action, Alert, ChipBar, Loading, StatusBadge, WorkspacePage } from '@/features/workspace/ui';
-import { hapticLight } from '@/platform/haptics';
+import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
 import { colors, fonts } from '@/ui/theme';
 import { localizedSectionTitle, supportedLanguages, translate, type SupportedLanguage } from '@/i18n';
 
@@ -20,7 +22,7 @@ const SECTION_ICONS: Partial<Record<Section, keyof typeof Feather.glyphMap>> = {
   addresses: 'map-pin',
   returns: 'rotate-ccw',
   reviews: 'star',
-  payments: 'dollar-sign',
+  payments: 'credit-card',
   customerSupport: 'message-circle',
   sellerOverview: 'bar-chart-2',
   fulfillment: 'truck',
@@ -69,10 +71,10 @@ const SECTION_ICONS: Partial<Record<Section, keyof typeof Feather.glyphMap>> = {
 
 const QUICK_SHORTCUTS: Record<Role, { section: Section; label: string }[]> = {
   customer: [
-    { section: 'orders', label: 'Orders' },
-    { section: 'wishlist', label: 'Wishlist' },
     { section: 'addresses', label: 'Addresses' },
-    { section: 'customerSupport', label: 'Help' },
+    { section: 'payments', label: 'Payments' },
+    { section: 'returns', label: 'Returns & claims' },
+    { section: 'customerSupport', label: 'Customer help' },
   ],
   seller: [
     { section: 'fulfillment', label: 'Orders to pack' },
@@ -152,10 +154,14 @@ function MenuRow({ section, badgeCount, language }: { section: Section; badgeCou
 
 export default function AccountScreen() {
   const { resetToken = '', oobCode = '' } = useLocalSearchParams<{ resetToken?: string; oobCode?: string }>();
-  const { account, avatarVersion, booting, sessionNotice, signOut, preferredLanguage, setPreferredLanguage } = useAccount();
+  const { account, avatarVersion, bumpAvatarVersion, booting, request, refreshSession, sessionNotice, signOut, preferredLanguage, setPreferredLanguage } = useAccount();
+  const client = useQueryClient();
   const isOps = account?.role === 'shipping_support' || account?.role === 'admin' || account?.role === 'super_admin';
   const opsDash = useWorkspaceQuery<Record<string, number>>('/ops/dashboard', !!isOps);
   const [groupFilter, setGroupFilter] = useState<'all' | 'ops' | 'platform' | 'account'>('all');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState('');
+  const [avatarError, setAvatarError] = useState('');
 
   if (booting) {
     return (
@@ -180,10 +186,35 @@ export default function AccountScreen() {
   const allowed = new Set<Section>(workspace?.sections ?? []);
   const shortcuts = QUICK_SHORTCUTS[role] ?? [];
   const shortcutSet = new Set(shortcuts.map((s) => s.section));
+  const profileBase = avatarUploadEndpointForRole(role).replace(/\/avatar$/, '');
+
+  const handleUploadAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarBusy(true);
+    setAvatarError('');
+    setAvatarNotice('');
+    try {
+      const outcome = await pickAndUploadAvatar(profileBase, request);
+      if (outcome === 'uploaded') {
+        hapticSuccess();
+        setAvatarNotice('Profile photo updated.');
+        bumpAvatarVersion();
+        await refreshSession();
+        await client.invalidateQueries({ queryKey: ['workspace', account.generation, profileBase] });
+      }
+    } catch (e) {
+      hapticError();
+      setAvatarError((e as Error).message);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   return (
     <WorkspacePage>
       <Alert tone="info">{sessionNotice}</Alert>
+      <Alert>{avatarError}</Alert>
+      <Alert tone="success">{avatarNotice}</Alert>
 
       {/* Clean profile banner */}
       <View style={styles.profileCard}>
@@ -193,45 +224,42 @@ export default function AccountScreen() {
           displayName={account.displayName}
           avatarVersion={avatarVersion}
           token={account.token}
-          size={52}
+          size={56}
+          showEditBadge
+          accessibilityLabel="Change profile photo"
+          onPress={() => void handleUploadAvatar()}
         />
         <View style={styles.profileInfo}>
           <Text style={styles.profileName} numberOfLines={1}>
             {account.displayName || 'Account'}
           </Text>
-          <View style={styles.roleRow}>
-            <StatusBadge status={roleTitle(role)} tone="forest" />
-          </View>
+          {role !== 'customer' ? (
+            <View style={styles.roleRow}>
+              <StatusBadge status={roleTitle(role)} tone="forest" />
+            </View>
+          ) : null}
           {account.email ? (
             <Text numberOfLines={1} ellipsizeMode="middle" style={styles.email}>
               {account.email}
             </Text>
           ) : null}
+          <Text style={styles.editHint} numberOfLines={1}>
+            {avatarBusy ? 'Updating photo…' : 'Tap photo to update'}
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Notifications"
+          accessibilityLabel="Edit profile and security"
           onPress={() => {
             hapticLight();
-            router.push({ pathname: '/workspace/[section]', params: { section: 'notifications' } });
+            router.push({ pathname: '/workspace/[section]', params: { section: 'profile' } });
           }}
-          style={styles.bellBtn}
+          style={({ pressed }) => [styles.editPill, pressed && { opacity: 0.78 }]}
         >
-          <Feather name="bell" size={19} color={colors.ink} />
-          {account.unreadCount && account.unreadCount > 0 ? <View style={styles.bellDot} /> : null}
+          <Text style={styles.editPillText}>Edit</Text>
+          <Feather name="chevron-right" size={14} color={colors.forest} aria-hidden />
         </Pressable>
       </View>
-
-      {role === 'customer' ? (
-        <Action
-          secondary
-          label={translate('browseProducts', preferredLanguage)}
-          onPress={() => {
-            hapticLight();
-            router.replace('/');
-          }}
-        />
-      ) : null}
 
       {/* 2x2 Quick Grid (Amazon / Flipkart clarity) */}
       <View style={styles.quickGrid}>
@@ -250,7 +278,7 @@ export default function AccountScreen() {
               <View style={styles.quickIconWrap}>
                 <Feather name={icon} size={18} color={colors.forest} aria-hidden />
               </View>
-              <Text style={styles.quickLabel} numberOfLines={1}>
+              <Text style={styles.quickLabel} numberOfLines={2}>
                 {item.label}
               </Text>
             </Pressable>
@@ -376,24 +404,21 @@ const styles = StyleSheet.create({
   profileInfo: { flex: 1, gap: 3 },
   profileName: { fontFamily: fonts.title, fontSize: 20, color: colors.ink },
   email: { fontFamily: fonts.body, fontSize: 13, color: colors.muted },
+  editHint: { fontFamily: fonts.body, fontSize: 11.5, color: colors.muted, marginTop: 1 },
   roleRow: { flexDirection: 'row', alignItems: 'center' },
-  bellBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: colors.paper,
+  editPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 2,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.paper,
+    minHeight: 34,
   },
-  bellDot: {
-    position: 'absolute',
-    top: 9,
-    right: 10,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.clay,
-  },
+  editPillText: { fontFamily: fonts.strong, fontSize: 12.5, color: colors.forest },
   quickGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -403,24 +428,25 @@ const styles = StyleSheet.create({
     width: '48.3%',
     backgroundColor: colors.surface,
     borderRadius: 14,
-    padding: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     shadowColor: '#000',
     shadowOpacity: 0.035,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
   },
   quickIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     backgroundColor: colors.surfaceSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickLabel: { flex: 1, fontFamily: fonts.strong, fontSize: 14, color: colors.ink },
+  quickLabel: { flex: 1, fontFamily: fonts.strong, fontSize: 12.5, lineHeight: 16, color: colors.ink },
   group: { gap: 6 },
   groupTitle: { fontFamily: fonts.strong, fontSize: 13, color: colors.muted, paddingLeft: 4 },
   menuCard: {

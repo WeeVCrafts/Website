@@ -297,7 +297,7 @@ templ CategoryCard(category viewmodels.Category) {
 // Initial rendering and out-of-band count updates share the same geometry.
 templ ShoppingHeaderAction(id, href, label, icon string, count int, active, oob bool) {
  <a href={href} id={id} class={templ.KV("wishlist-action",id=="wishlist-count"),templ.KV("is-active",active)} data-backend-counter title={label} hx-swap-oob={headerActionSwap(oob)}>
-  @Icon(icon)<span class="header-action-label">{label}{ " " }<em>{count}</em><span class="sr-only"> items</span></span>
+  @Icon(icon)<span class="header-action-label">{label}{ " " }<em hidden?={ count == 0 }>{count}</em><span class="sr-only"> items</span></span>
  </a>
 }
 

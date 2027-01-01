@@ -2,10 +2,9 @@ import { StudioRow, studioTitle } from './studio';
 import { StudioState } from './studio-parts';
 import Feather from '@expo/vector-icons/Feather';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import * as ImageManipulator from 'expo-image-manipulator';
-import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { type ComponentRef, useRef, useState } from 'react';
+import { deleteAvatarPhoto, pickAndUploadAvatar } from './avatar';
 import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { catalogOrigin } from '@/api/catalog';
 import type {
@@ -220,7 +219,7 @@ export function SignInView({ initialResetToken = '', initialOobCode = '' }: { in
         />
       </Card>
       <Card>
-        <Text accessibilityRole="header" style={studioTitle}>Welcome back</Text><Copy>Sign in to WeevCrafts</Copy>
+        <Text accessibilityRole="header" style={studioTitle}>Welcome back</Text><Copy>Sign in to Weevcrafts</Copy>
         <Copy>Shop handcrafted goods or open your artisan studio.</Copy>
         <Alert>{error || sessionNotice}</Alert>
         <Field
@@ -744,6 +743,9 @@ export function ProfileAndSecurityScreen() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
@@ -756,7 +758,7 @@ export function ProfileAndSecurityScreen() {
     setError('');
     setNotice('');
     try {
-      await request(profilePath + '/avatar', { method: 'DELETE' });
+      await deleteAvatarPhoto(profilePath, request);
       hapticSuccess();
       setNotice('Profile photo removed.');
       bumpAvatarVersion();
@@ -789,43 +791,17 @@ export function ProfileAndSecurityScreen() {
   });
 
   const uploadAvatar = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setError('Photo library permission is required to upload an avatar.');
-      return;
-    }
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
-    if (picked.canceled || !picked.assets[0]) return;
-    const asset = picked.assets[0];
     setError('');
     setNotice('');
     try {
-      const resizeAction =
-        asset.width && asset.height && (asset.width > 512 || asset.height > 512)
-          ? [asset.height > asset.width ? { resize: { height: 512 } } : { resize: { width: 512 } }]
-          : [];
-      const manipulated = await ImageManipulator.manipulateAsync(asset.uri, resizeAction, {
-        compress: 0.85,
-        format: ImageManipulator.SaveFormat.JPEG,
-      });
-      const form = new FormData();
-      if (Platform.OS === 'web') {
-        const resp = await fetch(manipulated.uri);
-        const blob = await resp.blob();
-        form.append('photo', blob, 'avatar.jpg');
-      } else {
-        form.append('photo', {
-          uri: manipulated.uri,
-          name: 'avatar.jpg',
-          type: 'image/jpeg',
-        } as unknown as Blob);
+      const outcome = await pickAndUploadAvatar(profilePath, request);
+      if (outcome === 'uploaded') {
+        hapticSuccess();
+        setNotice('Profile photo updated.');
+        bumpAvatarVersion();
+        await refreshSession();
+        await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
       }
-      await request(profilePath + '/avatar', { method: 'POST', body: form });
-      hapticSuccess();
-      setNotice('Profile photo updated.');
-      bumpAvatarVersion();
-      await refreshSession();
-      await client.invalidateQueries({ queryKey: ['workspace', account?.generation, profilePath] });
     } catch (e) {
       hapticError();
       setError((e as Error).message);
@@ -870,65 +846,96 @@ export function ProfileAndSecurityScreen() {
       </> : null}
       {!seller || panel==='profile' ? (
         <ReadResult query={profileQuery}>
-          {(p) => (
-            <Card>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                <AccountAvatar
-                  role={account?.role}
-                  hasAvatar={p.has_avatar ?? account?.hasAvatar}
-                  displayName={effectiveDisplayName}
-                  avatarVersion={avatarVersion}
-                  token={account?.token}
-                  size={64}
-                />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Subheading>{seller ? 'My profile' : 'Profile details'}</Subheading>
-                  {p.username ? <Copy>@{p.username}</Copy> : null}
-                  <Copy>{p.email} ({p.email_verified ? 'Verified' : 'Unverified'})</Copy>
+          {(p) => {
+            const hasAvatarPhoto = Boolean(p.has_avatar || account?.hasAvatar);
+            return (
+              <Card>
+                <Subheading>{seller ? 'My profile' : 'Profile details'}</Subheading>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                  <AccountAvatar
+                    role={account?.role}
+                    hasAvatar={hasAvatarPhoto}
+                    displayName={effectiveDisplayName}
+                    avatarVersion={avatarVersion}
+                    token={account?.token}
+                    size={68}
+                    showEditBadge
+                    accessibilityLabel="Upload profile photo"
+                    onPress={() => void uploadAvatar()}
+                  />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={{ fontFamily: fonts.strong, fontSize: 17, color: colors.ink }} numberOfLines={1}>
+                      {effectiveDisplayName || (p.username ? `@${p.username}` : 'Account')}
+                    </Text>
+                    <Text style={workspaceStyles.muted} numberOfLines={1} ellipsizeMode="middle">
+                      {p.email}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                      <StatusBadge status={p.email_verified ? 'Verified' : 'Unverified'} tone={p.email_verified ? 'forest' : 'muted'} />
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          hapticLight();
+                          void uploadAvatar();
+                        }}
+                        style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+                      >
+                        <Text style={{ fontFamily: fonts.strong, fontSize: 13.5, color: colors.forest }}>Change photo</Text>
+                      </Pressable>
+                      {hasAvatarPhoto ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            hapticLight();
+                            void removeAvatar();
+                          }}
+                          style={({ pressed }) => [pressed && { opacity: 0.7 }]}
+                        >
+                          <Text style={{ fontFamily: fonts.strong, fontSize: 13, color: colors.clay }}>Remove</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
                 </View>
-              </View>
-              {!p.email_verified ? (
-                <Action
-                  label="Send verification email"
-                  secondary
-                  compact
-                  onPress={() => {
-                    void request('/auth/email-verification/request', { method: 'POST' })
-                      .then(() => setNotice('Verification email sent.'))
-                      .catch((e: Error) => setError(e.message));
-                  }}
+                {!p.email_verified ? (
+                  <Action
+                    label="Send verification email"
+                    secondary
+                    compact
+                    onPress={() => {
+                      void request('/auth/email-verification/request', { method: 'POST' })
+                        .then(() => setNotice('Verification email sent.'))
+                        .catch((e: Error) => setError(e.message));
+                    }}
+                  />
+                ) : null}
+                <Field
+                  label="Display name"
+                  value={effectiveDisplayName}
+                  onChangeText={setDisplayName}
                 />
-              ) : null}
-              <Field
-                label="Display name"
-                value={effectiveDisplayName}
-                onChangeText={setDisplayName}
-              />
-              <Field
-                label="Phone (optional)"
-                value={effectivePhone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-              />
-              <Text style={{ color: colors.ink, fontFamily: 'DMSans_600SemiBold', fontSize: 14 }}>{translate('language', effectiveLanguage)}</Text>
-              <ChipBar
-                value={effectiveLanguage}
-                onChange={(value) => setLanguage(value as SupportedLanguage)}
-                options={supportedLanguages.map((item) => ({ label: item.nativeLabel, value: item.value }))}
-              />
-              <View style={workspaceStyles.row}>
+                <Field
+                  label="Phone (optional)"
+                  value={effectivePhone}
+                  onChangeText={setPhone}
+                  keyboardType="phone-pad"
+                  placeholder="+91 98765 43210"
+                  hint="Used for delivery and courier updates"
+                />
+                <Text style={{ color: colors.ink, fontFamily: 'DMSans_600SemiBold', fontSize: 14 }}>{translate('language', effectiveLanguage)}</Text>
+                <ChipBar
+                  value={effectiveLanguage}
+                  onChange={(value) => setLanguage(value as SupportedLanguage)}
+                  options={supportedLanguages.map((item) => ({ label: item.nativeLabel, value: item.value }))}
+                />
                 <Action
                   label={saveProfile.isPending ? 'Saving…' : 'Save profile'}
                   disabled={saveProfile.isPending}
                   onPress={() => saveProfile.mutate()}
                 />
-                <Action label="Upload photo" secondary onPress={() => void uploadAvatar()} />
-                {(p.has_avatar || account?.hasAvatar) ? (
-                  <Action label="Remove photo" secondary danger onPress={() => void removeAvatar()} />
-                ) : null}
-              </View>
-            </Card>
-          )}
+              </Card>
+            );
+          }}
         </ReadResult>
       ) : null}
 
@@ -940,10 +947,55 @@ export function ProfileAndSecurityScreen() {
             : 'You signed in with Google. Add a password of at least 12 characters so you can also sign in with your email address.'}
         </Copy>
         {hasPassword ? (
-          <Field label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
+          <Field
+            label="Current password"
+            value={currentPassword}
+            onChangeText={setCurrentPassword}
+            secureTextEntry={!showCurrentPassword}
+            rightAccessory={
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                hitSlop={8}
+                onPress={() => setShowCurrentPassword((v) => !v)}
+              >
+                <Feather name={showCurrentPassword ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
+              </Pressable>
+            }
+          />
         ) : null}
-        <Field label="New password (min 12 chars)" value={newPassword} onChangeText={setNewPassword} secureTextEntry />
-        <Field label="Confirm new password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry />
+        <Field
+          label="New password (min 12 chars)"
+          value={newPassword}
+          onChangeText={setNewPassword}
+          secureTextEntry={!showNewPassword}
+          rightAccessory={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showNewPassword ? 'Hide new password' : 'Show new password'}
+              hitSlop={8}
+              onPress={() => setShowNewPassword((v) => !v)}
+            >
+              <Feather name={showNewPassword ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
+            </Pressable>
+          }
+        />
+        <Field
+          label="Confirm new password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          secureTextEntry={!showConfirmPassword}
+          rightAccessory={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+              hitSlop={8}
+              onPress={() => setShowConfirmPassword((v) => !v)}
+            >
+              <Feather name={showConfirmPassword ? 'eye-off' : 'eye'} size={18} color={colors.muted} />
+            </Pressable>
+          }
+        />
         <Action
           label={changePassword.isPending ? 'Updating…' : hasPassword ? 'Update password' : 'Set password'}
           disabled={changePassword.isPending || (hasPassword && !currentPassword) || newPassword.length < 12 || newPassword !== confirmPassword}

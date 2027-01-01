@@ -19,14 +19,16 @@ import type {
   Quote,
 } from '@/api/customer';
 import { makeIdempotencyKey } from '@/api/workspace';
+import { cleanDisplayText, formatDisplayBrand } from '@/i18n';
 import { money } from '@/features/catalog/catalog-grid';
+import { ProductMedia } from '@/features/catalog/product-media';
 import { hapticError, hapticLight, hapticSuccess } from '@/platform/haptics';
 import {
   openRazorpayCheckout,
   RazorpayCancelledError,
   RazorpayUnavailableError,
 } from '@/platform/payments';
-import { colors } from '@/ui/theme';
+import { colors, fonts } from '@/ui/theme';
 import { useAccount, useWorkspaceQuery } from './session';
 import {
   Action,
@@ -999,14 +1001,26 @@ export function CheckoutScreen() {
   );
 }
 
+function formatCompactOrderRef(orderNumber: string): string {
+  const m = /^WC-\d{2}(\d{6})-[^.]*\.?\d*?(\d{4})(?:-\d+)?$/.exec(orderNumber.trim());
+  if (m) return `#WC-${m[1]}-${m[2]}`;
+  return orderNumber.startsWith('#') ? orderNumber : `#${orderNumber}`;
+}
+
 export function CustomerOrders() {
   const { orderNumber } = useLocalSearchParams<{ orderNumber?: string }>();
-  const [filter, setFilter] = useState<'all' | 'active' | 'delivered' | 'cancelled'>('all');
+  const [filter, setFilter] = useState<'all' | 'active' | 'delivered' | 'failed_refunded'>('all');
   const query = useWorkspaceQuery<CustomerOrder[]>(`/customer/orders?status=${filter}`);
 
   if (orderNumber) {
     return <CustomerOrderDetail number={orderNumber} />;
   }
+
+  const openOrder = (num: string) =>
+    router.push({
+      pathname: '/workspace/[section]',
+      params: { section: 'orders', orderNumber: num },
+    });
 
   return (
     <>
@@ -1018,46 +1032,124 @@ export function CustomerOrders() {
         value={filter}
         onChange={setFilter}
         options={[
-          { label: 'All', value: 'all' },
+          { label: 'All', value: 'all', count: filter === 'all' ? query.data?.length : undefined },
           { label: 'Active', value: 'active' },
           { label: 'Delivered', value: 'delivered' },
-          { label: 'Cancelled', value: 'cancelled' },
+          { label: 'Failed & Refunded', value: 'failed_refunded' },
         ]}
       />
       <ReadResult query={query} empty="No orders match this filter.">
         {(orders) =>
-          orders.map((order) => (
-            <Card key={order.id}>
-              <View style={workspaceStyles.between}>
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={workspaceStyles.emphasis}>{order.order_number}</Text>
-                  {order.created_at ? <Copy>{new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Copy> : null}
+          orders.map((order) => {
+            const isFailed = order.status === 'payment_failed' || order.payment_status === 'failed';
+            const isRefunded = order.status === 'refunded';
+            const isCancelled = order.status === 'cancelled';
+            const isDelivered = order.status === 'delivered';
+            const isPendingPay = order.status === 'pending' || order.status === 'pending_payment';
+            const dateStr = order.created_at
+              ? new Date(order.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+              : '';
+            const statusMessage = isFailed
+              ? 'Payment unsuccessful · No amount charged'
+              : isRefunded
+                ? 'Refund processed to original payment method'
+                : isCancelled
+                  ? 'Order cancelled'
+                  : isDelivered
+                    ? 'Delivered · Eligible for review or support'
+                    : isPendingPay
+                      ? 'Awaiting payment confirmation'
+                      : 'In progress · Track shipment & delivery';
+            const bannerBg = isFailed ? '#FDF1EE' : isDelivered ? '#EAF4EF' : isRefunded || isCancelled || isPendingPay ? '#F2EFE9' : '#EAF4EF';
+            const bannerColor = isFailed ? colors.clay : isRefunded || isCancelled || isPendingPay ? colors.muted : colors.forest;
+            const showRetry = !isRefunded && !isCancelled && (order.can_pay || isFailed || isPendingPay);
+
+            return (
+              <Card key={order.id}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <Text
+                    numberOfLines={1}
+                    ellipsizeMode="middle"
+                    style={{ flex: 1, fontFamily: fonts.body, fontSize: 13, color: colors.muted }}
+                  >
+                    {formatCompactOrderRef(order.order_number)}
+                    {dateStr ? ` · ${dateStr}` : ''}
+                  </Text>
+                  <StatusBadge status={order.status} />
                 </View>
-                <StatusBadge status={order.status} />
-              </View>
-              <View style={{ backgroundColor: colors.surfaceSoft, borderRadius: 10, padding: 11, gap: 4 }}>
-                <View style={workspaceStyles.between}>
-                  <Text style={workspaceStyles.muted}>Total</Text>
-                  <Text style={workspaceStyles.emphasis}>{money(order.total_cents)}</Text>
+
+                {order.first_item_name ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={{ width: 58, flexShrink: 0 }}>
+                      <ProductMedia path={order.first_item_image || ''} aspectRatio={1} fit="contain" padding={3} />
+                    </View>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text numberOfLines={2} style={{ fontFamily: fonts.strong, fontSize: 15, lineHeight: 20, color: colors.ink }}>
+                        {cleanDisplayText(order.first_item_name)}
+                        {order.item_count && order.item_count > 1 ? ` +${order.item_count - 1} more` : ''}
+                      </Text>
+                      <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: 12.5, color: colors.muted }}>
+                        {order.first_item_seller ? `By ${formatDisplayBrand(order.first_item_seller)} · ` : ''}
+                        Qty {order.total_quantity || 1}
+                      </Text>
+                    </View>
+                    <Text style={{ fontFamily: fonts.strong, fontSize: 16, color: colors.ink }}>
+                      {money(order.total_cents)}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={workspaceStyles.between}>
+                    <Text style={workspaceStyles.muted}>Total</Text>
+                    <Text style={workspaceStyles.emphasis}>{money(order.total_cents)}</Text>
+                  </View>
+                )}
+
+                <View style={{ backgroundColor: bannerBg, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 }}>
+                  <Text style={{ color: bannerColor, fontFamily: fonts.strong, fontSize: 13 }}>
+                    {statusMessage}
+                  </Text>
                 </View>
-                {order.payment_status ? <Text style={workspaceStyles.muted}>Payment {statusLabel(order.payment_status)}</Text> : null}
-                <Text style={{ color: colors.forest, fontFamily: 'DMSans_600SemiBold', fontSize: 13.5 }}>
-                  {order.status === 'delivered' ? 'Delivered · Need anything else?' : order.status === 'cancelled' ? 'Order cancelled' : 'Next: view delivery status'}
-                </Text>
-              </View>
-              <Action
-                label={order.status === 'delivered' ? 'View order & review' : 'Track order'}
-                accessibilityLabel={'View order ' + order.order_number}
-                secondary
-                onPress={() =>
-                  router.push({
-                    pathname: '/workspace/[section]',
-                    params: { section: 'orders', orderNumber: order.order_number },
-                  })
-                }
-              />
-            </Card>
-          ))
+
+                {showRetry ? (
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <View style={{ flex: 1 }}>
+                      <Action
+                        compact
+                        label={isFailed ? 'Retry payment' : 'Complete payment'}
+                        accessibilityLabel={`${isFailed ? 'Retry' : 'Complete'} payment for ${order.order_number}`}
+                        onPress={() => openOrder(order.order_number)}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Action
+                        compact
+                        secondary
+                        label="View details"
+                        accessibilityLabel={`View order ${order.order_number}`}
+                        onPress={() => openOrder(order.order_number)}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <Action
+                    compact
+                    label={
+                      isRefunded
+                        ? 'View refund details'
+                        : isDelivered
+                          ? 'View order & review'
+                          : isCancelled
+                            ? 'View details'
+                            : 'Track order'
+                    }
+                    accessibilityLabel={`View order ${order.order_number}`}
+                    secondary
+                    onPress={() => openOrder(order.order_number)}
+                  />
+                )}
+              </Card>
+            );
+          })
         }
       </ReadResult>
     </>
@@ -1236,14 +1328,14 @@ function CustomerOrderDetail({ number }: { number: string }) {
           const creditNotes = workspace?.view?.CreditNotes ?? [];
           const claims = workspace?.view?.Claims ?? [];
           const newPolicy = Boolean(workspace?.view?.NewReturnPolicy);
-          const payable = detail.status === 'pending' || detail.status === 'pending_payment';
+          const payable = detail.can_pay || detail.status === 'pending' || detail.status === 'pending_payment' || detail.status === 'payment_failed';
           const paidOrShipped = detail.status === 'paid' || detail.status === 'delivered';
           const progress = ['pending', 'paid', 'shipped', 'delivered'];
           const progressLabels = ['Placed', 'Paid', 'Shipped', 'Delivered'];
           const currentProgress = detail.status === 'pending_payment' ? 0 : progress.indexOf(detail.status);
           return (
             <>
-              {detail.status !== 'cancelled' ? (
+              {!['cancelled', 'payment_failed', 'refunded'].includes(detail.status) ? (
                 <Card accent>
                   <Subheading>Order progress</Subheading>
                   <View style={{ flexDirection: 'row', gap: 4 }} accessibilityLabel={`Order progress: ${statusLabel(detail.status)}`}>

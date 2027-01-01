@@ -164,17 +164,19 @@ export function HeroBannerCarousel({
         {items.map((slide, index) => {
           const imageUri = productImageURL(slide.mobile_image || slide.image, 960);
           return (
-            <Pressable
+            <View
               key={slide.id || String(index)}
-              accessibilityRole="button"
-              accessibilityLabel={`${slide.title}. ${slide.button?.label ?? 'Explore'}`}
-              onPress={() => {
-                hapticLight();
-                onNavigateUrl(slide.button?.url || '/products');
-              }}
               style={[styles.card, { width: cardWidth }]}
             >
-              <View style={styles.imagePanel}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${slide.title}. ${slide.button?.label ?? 'Explore'}`}
+                onPress={() => {
+                  hapticLight();
+                  onNavigateUrl(slide.button?.url || '/products');
+                }}
+                style={styles.imagePanel}
+              >
                 {imageUri ? (
                   <Image
                     source={{ uri: imageUri }}
@@ -184,8 +186,8 @@ export function HeroBannerCarousel({
                     accessibilityLabel={slide.alt || slide.title}
                   />
                 ) : null}
-              </View>
-              <View style={styles.copyPanel} />
+              </Pressable>
+              <View pointerEvents="none" style={styles.copyPanel} />
               <View style={styles.cardInner}>
                 <View style={styles.topRow}>
                   <View style={styles.kickerPill}>
@@ -193,16 +195,7 @@ export function HeroBannerCarousel({
                       {slide.kicker || 'HANDMADE · AUTHENTIC · MEANINGFUL'}
                     </Text>
                   </View>
-                  {items[activeIndex]?.secondary?.url && items[activeIndex]?.secondary?.label ? (
-        <Pressable
-          accessibilityRole="button"
-          style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}
-          onPress={() => onNavigateUrl(items[activeIndex]?.secondary?.url ?? '/products')}
-        >
-          <Text style={{ color: colors.forest, fontFamily: fonts.strong }}>{items[activeIndex].secondary?.label}</Text>
-        </Pressable>
-      ) : null}
-      {items.length > 1 ? (
+                  {items.length > 1 ? (
                     <View style={styles.counterPill}>
                       <Text style={styles.counterText}>
                         {index + 1} / {items.length}
@@ -212,21 +205,48 @@ export function HeroBannerCarousel({
                 </View>
 
                 <View style={styles.copyBlock}>
-                  <Text numberOfLines={2} style={styles.title}>
-                    {slide.title}
-                  </Text>
-                  <Text numberOfLines={2} style={styles.subtitle}>
-                    {slide.text}
-                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      hapticLight();
+                      onNavigateUrl(slide.button?.url || '/products');
+                    }}
+                  >
+                    <Text numberOfLines={2} style={styles.title}>
+                      {slide.title}
+                    </Text>
+                    <Text numberOfLines={2} style={styles.subtitle}>
+                      {slide.text}
+                    </Text>
+                  </Pressable>
                   <View style={styles.ctaRow}>
-                    <View style={styles.ctaButton}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.ctaButton, pressed && { opacity: 0.85 }]}
+                      onPress={() => {
+                        hapticLight();
+                        onNavigateUrl(slide.button?.url || '/products');
+                      }}
+                    >
                       <Text style={styles.ctaLabel}>{slide.button?.label || 'Shop collections'}</Text>
-                      <Feather name="arrow-right" size={14} color={colors.forest} aria-hidden />
-                    </View>
+                      <Feather name="arrow-right" size={14} color={colors.surface} aria-hidden />
+                    </Pressable>
+                    {slide.secondary?.url && slide.secondary?.label ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        style={({ pressed }) => [styles.secondaryCta, pressed && { opacity: 0.78 }]}
+                        onPress={() => {
+                          hapticLight();
+                          onNavigateUrl(slide.secondary?.url ?? '/products');
+                        }}
+                      >
+                        <Text style={styles.secondaryCtaLabel}>{slide.secondary.label}</Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
               </View>
-            </Pressable>
+            </View>
           );
         })}
       </ScrollView>
@@ -345,6 +365,9 @@ const styles = StyleSheet.create({
   ctaRow: {
     paddingTop: 4,
     flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
   },
   ctaButton: {
     flexDirection: 'row',
@@ -359,6 +382,21 @@ const styles = StyleSheet.create({
     color: colors.surface,
     fontFamily: fonts.strong,
     fontSize: 12.5,
+  },
+  secondaryCta: {
+    minHeight: 34,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  secondaryCtaLabel: {
+    color: colors.forest,
+    fontFamily: fonts.strong,
+    fontSize: 12,
   },
   dotsRow: {
     flexDirection: 'row',

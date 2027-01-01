@@ -2150,20 +2150,30 @@ func ShoppingHeaderAction(id, href, label, icon string, count int, active, oob b
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 170, "<em>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 170, "<em")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		if count == 0 {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 171, " hidden")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 172, ">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var104 string
 		templ_7745c5c3_Var104, templ_7745c5c3_Err = templ.JoinStringErrs(count)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/components/components.templ`, Line: 300, Col: 71}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `web/components/components.templ`, Line: 300, Col: 94}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var104))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 171, "</em><span class=\"sr-only\">items</span></span></a>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 173, "</em><span class=\"sr-only\">items</span></span></a>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2193,7 +2203,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 		}
 		ctx = templ.ClearChildren(ctx)
 		if info, ok := ProductDimensionInfo(p); ok {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 172, "<div class=\"product-dimension-card\" role=\"img\" aria-label=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 174, "<div class=\"product-dimension-card\" role=\"img\" aria-label=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2206,7 +2216,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 173, "\"><svg viewBox=\"0 0 500 500\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><marker id=\"dim-arrow-start\" markerWidth=\"8\" markerHeight=\"8\" refX=\"2\" refY=\"4\" orient=\"auto\"><path d=\"M6,1 L2,4 L6,7\" fill=\"none\" stroke=\"#124534\" stroke-width=\"1.5\"></path></marker> <marker id=\"dim-arrow-end\" markerWidth=\"8\" markerHeight=\"8\" refX=\"6\" refY=\"4\" orient=\"auto\"><path d=\"M2,1 L6,4 L2,7\" fill=\"none\" stroke=\"#124534\" stroke-width=\"1.5\"></path></marker></defs> <rect width=\"500\" height=\"500\" fill=\"#fcfbf8\" rx=\"8\"></rect> <g transform=\"translate(40, 20)\"><polygon points=\"120,160 270,160 350,110 200,110\" fill=\"#f5f0e6\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <polygon points=\"120,160 270,160 270,320 120,320\" fill=\"#fffdf8\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <polygon points=\"270,160 350,110 350,270 270,320\" fill=\"#ede5d8\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <line x1=\"120\" y1=\"345\" x2=\"270\" y2=\"345\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"195\" y=\"370\" text-anchor=\"middle\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 175, "\"><svg viewBox=\"0 0 500 500\" width=\"100%\" height=\"100%\" xmlns=\"http://www.w3.org/2000/svg\"><defs><marker id=\"dim-arrow-start\" markerWidth=\"8\" markerHeight=\"8\" refX=\"2\" refY=\"4\" orient=\"auto\"><path d=\"M6,1 L2,4 L6,7\" fill=\"none\" stroke=\"#124534\" stroke-width=\"1.5\"></path></marker> <marker id=\"dim-arrow-end\" markerWidth=\"8\" markerHeight=\"8\" refX=\"6\" refY=\"4\" orient=\"auto\"><path d=\"M2,1 L6,4 L2,7\" fill=\"none\" stroke=\"#124534\" stroke-width=\"1.5\"></path></marker></defs> <rect width=\"500\" height=\"500\" fill=\"#fcfbf8\" rx=\"8\"></rect> <g transform=\"translate(40, 20)\"><polygon points=\"120,160 270,160 350,110 200,110\" fill=\"#f5f0e6\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <polygon points=\"120,160 270,160 270,320 120,320\" fill=\"#fffdf8\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <polygon points=\"270,160 350,110 350,270 270,320\" fill=\"#ede5d8\" stroke=\"#124534\" stroke-width=\"2\"></polygon> <line x1=\"120\" y1=\"345\" x2=\"270\" y2=\"345\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"195\" y=\"370\" text-anchor=\"middle\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2219,7 +2229,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 174, " cm (Length)</text> <line x1=\"285\" y1=\"328\" x2=\"365\" y2=\"278\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"345\" y=\"320\" text-anchor=\"start\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 176, " cm (Length)</text> <line x1=\"285\" y1=\"328\" x2=\"365\" y2=\"278\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"345\" y=\"320\" text-anchor=\"start\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2232,7 +2242,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 175, " cm (Width)</text> <line x1=\"95\" y1=\"160\" x2=\"95\" y2=\"320\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"80\" y=\"245\" text-anchor=\"end\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 177, " cm (Width)</text> <line x1=\"95\" y1=\"160\" x2=\"95\" y2=\"320\" stroke=\"#124534\" stroke-width=\"1.5\" marker-start=\"url(#dim-arrow-start)\" marker-end=\"url(#dim-arrow-end)\"></line> <text x=\"80\" y=\"245\" text-anchor=\"end\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"16\" font-weight=\"600\" fill=\"#124534\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2245,7 +2255,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 176, " cm (Height)</text></g> <text x=\"250\" y=\"50\" text-anchor=\"middle\" font-family=\"'Playfair Display', Georgia, serif\" font-size=\"20\" font-weight=\"600\" fill=\"#124534\">Product Scale &amp; Dimensions</text> <text x=\"250\" y=\"465\" text-anchor=\"middle\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"14\" fill=\"#625e54\">Total size: ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 178, " cm (Height)</text></g> <text x=\"250\" y=\"50\" text-anchor=\"middle\" font-family=\"'Playfair Display', Georgia, serif\" font-size=\"20\" font-weight=\"600\" fill=\"#124534\">Product Scale &amp; Dimensions</text> <text x=\"250\" y=\"465\" text-anchor=\"middle\" font-family=\"'DM Sans', Arial, sans-serif\" font-size=\"14\" fill=\"#625e54\">Total size: ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2258,7 +2268,7 @@ func ProductDimensionDiagram(p viewmodels.Product) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 177, " · Proportionate craft measurement</text></svg></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 179, " · Proportionate craft measurement</text></svg></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2288,7 +2298,7 @@ func DestinationMenu(p viewmodels.CustomerPage) templ.Component {
 			templ_7745c5c3_Var111 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 178, "<details class=\"destination-menu\" @click.outside=\"$el.open = false\" @keydown.escape=\"$el.open = false; $el.querySelector('summary').focus()\"><summary aria-label=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 180, "<details class=\"destination-menu\" @click.outside=\"$el.open = false\" @keydown.escape=\"$el.open = false; $el.querySelector('summary').focus()\"><summary aria-label=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2301,7 +2311,7 @@ func DestinationMenu(p viewmodels.CustomerPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 179, "\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 181, "\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2309,22 +2319,22 @@ func DestinationMenu(p viewmodels.CustomerPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 180, "<span><small>Deliver to</small> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 182, "<span><small>Deliver to</small> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if p.DestinationCountry == "US" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 181, "<strong>United States · USD</strong>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 183, "<strong>United States · USD</strong>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 182, "<strong>India · INR</strong>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 184, "<strong>India · INR</strong>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 183, "</span>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 185, "</span>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2332,7 +2342,7 @@ func DestinationMenu(p viewmodels.CustomerPage) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 184, "</summary><nav aria-label=\"Choose delivery country\"><a href=\"/?country_code=IN\">India · INR</a> <a href=\"/?country_code=US\">United States · USD</a> <a href=\"/?country_code=auto\">Detect automatically</a></nav></details>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 186, "</summary><nav aria-label=\"Choose delivery country\"><a href=\"/?country_code=IN\">India · INR</a> <a href=\"/?country_code=US\">United States · USD</a> <a href=\"/?country_code=auto\">Detect automatically</a></nav></details>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

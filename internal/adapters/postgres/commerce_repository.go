@@ -1105,14 +1105,34 @@ func (r *CommerceRepository) RemoveWishlist(ctx context.Context, userID, product
 
 func (r *CommerceRepository) ListWishlist(ctx context.Context, userID int64) ([]domaincommerce.WishlistItem, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT wi.product_id, p.slug, p.name, b.name, p.price_cents,
+		SELECT wi.product_id,
+		       COALESCE(pv.id, 0),
+		       p.slug,
+		       p.name,
+		       b.name,
+		       COALESCE(
+		         NULLIF(NULLIF(trim(p.image_url), ''), '/assets/images/product-unavailable.svg'),
+		         (SELECT NULLIF(pm.public_url, '')
+		          FROM product_media pm
+		          WHERE pm.product_id = p.id
+		            AND pm.status = 'ready'
+		            AND pm.visibility = 'public'
+		            AND pm.content_type LIKE 'image/%'
+		          ORDER BY pm.is_primary DESC, pm.sort_order ASC, pm.id ASC
+		          LIMIT 1),
+		         '/assets/images/product-unavailable.svg'
+		       ),
+		       COALESCE(NULLIF(pv.price_cents, 0), p.price_cents),
+		       COALESCE(pv.compare_at_cents, p.compare_at_cents, 0),
+		       COALESCE(pv.compare_at_cents, p.compare_at_cents, 0) > COALESCE(NULLIF(pv.price_cents, 0), p.price_cents),
+		       'INR',
 		       COALESCE(i.available_quantity, 0)
 		FROM wishlist_items wi
 		JOIN products p ON p.id = wi.product_id AND p.status = 'approved'
 		JOIN sellers s ON s.id = p.seller_id AND s.status = 'active'
 		JOIN brands b ON b.slug = p.brand_slug
 		LEFT JOIN LATERAL (
-			SELECT pv.id
+			SELECT pv.id, pv.price_cents, pv.compare_at_cents
 			FROM product_variants pv
 			WHERE pv.product_id = p.id AND pv.status = 'active'
 			ORDER BY pv.id
@@ -1128,7 +1148,19 @@ func (r *CommerceRepository) ListWishlist(ctx context.Context, userID int64) ([]
 	items := make([]domaincommerce.WishlistItem, 0)
 	for rows.Next() {
 		var item domaincommerce.WishlistItem
-		if err := rows.Scan(&item.ProductID, &item.Slug, &item.Name, &item.Brand, &item.PriceCents, &item.Available); err != nil {
+		if err := rows.Scan(
+			&item.ProductID,
+			&item.VariantID,
+			&item.Slug,
+			&item.Name,
+			&item.Brand,
+			&item.ImageURL,
+			&item.PriceCents,
+			&item.CompareAtCents,
+			&item.HasCompareAt,
+			&item.Currency,
+			&item.Available,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, item)

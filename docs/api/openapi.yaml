@@ -3213,10 +3213,15 @@ components:
             type: object
             properties:
               product_id: {type: integer, format: int64}
+              variant_id: {type: integer, format: int64}
               slug: {type: string}
               name: {type: string}
               brand: {type: string}
+              image_url: {type: string}
               price_cents: {type: integer, format: int64}
+              compare_at_cents: {type: integer, format: int64}
+              has_compare_at: {type: boolean}
+              currency: {type: string}
               available: {type: integer}
     WebOrderResponse:
       type: object

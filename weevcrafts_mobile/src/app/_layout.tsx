@@ -8,6 +8,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { AppState, Linking, Platform, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { CatalogError } from '@/api/catalog';
 import { SessionProvider, useAccount } from '@/features/workspace/session';
 import { subscribeNotificationTaps } from '@/platform/notifications';
@@ -117,10 +118,12 @@ function RootShell({ fontsReady }: { fontsReady: boolean }) {
           contentStyle: { backgroundColor: colors.paper },
         }}
       >
-        <Stack.Screen name="(shop)" options={{ title: 'WeevCrafts', headerShown: false }} />
+        <Stack.Screen name="(shop)" options={{ title: 'Weevcrafts', headerShown: false }} />
         <Stack.Screen name="products/[slug]" options={{ title: 'Craft details' }} />
         <Stack.Screen name="makers/index" options={{ title: 'Meet the makers' }} />
         <Stack.Screen name="makers/[id]" options={{ title: 'Artisan studio' }} />
+        <Stack.Screen name="gift-finder" options={{ title: 'Gift finder' }} />
+        <Stack.Screen name="compare" options={{ title: 'Compare crafts' }} />
         <Stack.Screen name="policies" options={{ title: 'Policies & Support' }} />
         <Stack.Screen name="workspace/[section]" options={{ title: 'Workspace' }} />
       </Stack>
@@ -155,10 +158,12 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <RootShell fontsReady={loaded || Boolean(fontError)} />
-      </SessionProvider>
-    </QueryClientProvider>
+    <SafeAreaProvider>
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <RootShell fontsReady={loaded || Boolean(fontError)} />
+        </SessionProvider>
+      </QueryClientProvider>
+    </SafeAreaProvider>
   );
 }

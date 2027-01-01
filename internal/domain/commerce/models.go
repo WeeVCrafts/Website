@@ -306,12 +306,17 @@ type CheckoutIntent struct {
 }
 
 type WishlistItem struct {
-	ProductID  int64  `json:"product_id"`
-	Slug       string `json:"slug"`
-	Name       string `json:"name"`
-	Brand      string `json:"brand"`
-	PriceCents int64  `json:"price_cents"`
-	Available  int    `json:"available"`
+	ProductID      int64  `json:"product_id"`
+	VariantID      int64  `json:"variant_id,omitempty"`
+	Slug           string `json:"slug"`
+	Name           string `json:"name"`
+	Brand          string `json:"brand"`
+	ImageURL       string `json:"image_url"`
+	PriceCents     int64  `json:"price_cents"`
+	CompareAtCents int64  `json:"compare_at_cents,omitempty"`
+	HasCompareAt   bool   `json:"has_compare_at,omitempty"`
+	Currency       string `json:"currency"`
+	Available      int    `json:"available"`
 }
 
 type AddressInput struct {
