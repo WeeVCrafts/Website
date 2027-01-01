@@ -34,3 +34,18 @@ weevcrafts_mobile/dist/
 weevcrafts_mobile/coverage/
 weevcrafts_mobile/*.log
 weevcrafts_mobile/expo-env.d.ts
+
+# Never upload local secrets, env files, or signing/service-account keys.
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.pem
+*service-account*.json
+*-adminsdk-*.json
+firebase-admin*.json
+.firebase/
+.DS_Store

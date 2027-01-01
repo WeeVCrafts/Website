@@ -1,0 +1,20 @@
+name: Android Closed Testing
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build_android:
+    name: Build Android AAB
+    type: build
+    params:
+      platform: android
+      profile: closed
+
+  submit_android_closed:
+    name: Submit AAB to Closed Testing
+    type: submit
+    needs: [build_android]
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
+      profile: closed

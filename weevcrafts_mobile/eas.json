@@ -32,6 +32,12 @@
         "EAS_USE_CACHE": "1"
       },
       "channel": "production"
+    },
+    "closed": {
+      "extends": "production",
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {
@@ -42,6 +48,12 @@
       },
       "android": {
         "track": "production",
+        "releaseStatus": "completed"
+      }
+    },
+    "closed": {
+      "android": {
+        "track": "alpha",
         "releaseStatus": "completed"
       }
     }

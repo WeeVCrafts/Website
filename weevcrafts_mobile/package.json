@@ -12,6 +12,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "build:android:closed": "npx --yes eas-cli@latest build --platform android --profile closed --auto-submit",
+    "workflow:android:closed": "npx --yes eas-cli@latest workflow:run .eas/workflows/android-closed-testing.yml",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "api:generate": "npm exec --yes --package=typescript@5.9.3 --package=openapi-typescript@7.13.0 -- openapi-typescript '../docs/api/openapi.yaml' -o src/api/schema.ts",
